@@ -115,7 +115,6 @@ export const addService = createAsyncThunk(
         serviceImage: imageUrls,
         video: videoUrl,
       };
-      // ponytail: media still via supabase storage until admin upload API exists
       const res = await adminFetch('/api/admin/services', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
