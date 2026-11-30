@@ -1,5 +1,4 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { getSupabase } from '@/lib/supabaseClient';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { adminFetch } from '@/lib/admin-api';
 
@@ -455,20 +454,43 @@ export const fetchSettings = createAsyncThunk<
     'settings/fetchSettings',
     async (_, { rejectWithValue }) => {
         try {
-            const { data: rows, error } = await getSupabase()
-                .from('app_settings')
-                .select('id, data');
-            if (error)
-                throw error;
-            const { data: languageRows, error: languageError } = await getSupabase()
-                .from('languages')
-                .select('id, code, name, active');
-            if (languageError)
-                throw languageError;
-            return buildSettingsFromRows(
-                (rows as AppSettingsRow[]) ?? null,
-                (languageRows as LanguageRow[]) ?? null
-            );
+            const response = await adminFetch('/api/admin/settings');
+            const payload = (await response.json()) as {
+                error?: string;
+                detail?: string;
+                appSettings?: Record<string, unknown>;
+                generalSettings?: Record<string, unknown>;
+                policySettings?: Record<string, unknown>;
+                paymentSettings?: Record<string, unknown>;
+                contactUs?: Record<string, unknown>;
+                adminCommission?: Record<string, unknown>;
+                statusOptions?: unknown;
+                constants?: Record<string, unknown>;
+                languageSettings?: LanguageRow[];
+                languages?: LanguageRow[];
+            };
+            if (!response.ok) {
+                throw new Error(payload.error || payload.detail || 'Failed to fetch settings');
+            }
+            const contactUs = payload.contactUs ? parseContactUs(payload.contactUs) : undefined;
+            const adminCommission = payload.adminCommission
+                ? parseAdminCommission(payload.adminCommission)
+                : undefined;
+            const constants = payload.constants ? parseConstants(payload.constants) : undefined;
+            const statusOptions = parseStatusOptions(payload.statusOptions);
+            return {
+                appSettings: (payload.appSettings ?? {}) as AppSettings,
+                generalSettings: (payload.generalSettings ?? {}) as GeneralSettings,
+                policySettings: (payload.policySettings ?? {}) as PolicySettings,
+                paymentSettings: buildPaymentSettingsFromRow(payload.paymentSettings ?? {}),
+                languageSettings: parseLanguageRows(payload.languageSettings ?? payload.languages ?? null),
+                ...(contactUs && Object.values(contactUs).some((v) => v !== undefined) ? { contactUs } : {}),
+                ...(adminCommission && Object.values(adminCommission).some((v) => v !== undefined)
+                    ? { adminCommission }
+                    : {}),
+                ...(statusOptions !== undefined ? { statusOptions } : {}),
+                ...(constants ? { constants } : {}),
+            };
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch settings';
             return rejectWithValue(msg);

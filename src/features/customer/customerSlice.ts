@@ -1,10 +1,5 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import { getSupabase } from "@/lib/supabaseClient";
 import { adminFetch } from '@/lib/admin-api';
-import {
-    getClientSupabaseTarget,
-    getEdgeFunctionsBaseUrl,
-} from "@/lib/supabase-env";
 
 export interface Customer {
     id?: string;
@@ -62,11 +57,47 @@ const initialState: CustomerListState = {
     convertSuccess: false,
 };
 
+function normalizeCustomerApiRow(row: Record<string, unknown>): Customer {
+    return {
+        id: String(row.id),
+        first_name: typeof row.firstName === "string" ? row.firstName : typeof row.first_name === "string" ? row.first_name : undefined,
+        last_name: typeof row.lastName === "string" ? row.lastName : typeof row.last_name === "string" ? row.last_name : undefined,
+        email: typeof row.email === "string" ? row.email : undefined,
+        phone: typeof row.phone === "string" ? row.phone : undefined,
+        mobile_number: typeof row.phone === "string" ? row.phone : undefined,
+        phoneNumber: typeof row.phone === "string" ? row.phone : undefined,
+        country_code: typeof row.countryCode === "string" ? row.countryCode : typeof row.country_code === "string" ? row.country_code : undefined,
+        wallet_amount: typeof row.walletAmount === "number" ? row.walletAmount : typeof row.wallet_amount === "number" ? row.wallet_amount : undefined,
+        created_at: typeof row.createdAt === "string" ? row.createdAt : typeof row.created_at === "string" ? row.created_at : undefined,
+        updated_at: typeof row.updatedAt === "string" ? row.updatedAt : typeof row.updated_at === "string" ? row.updated_at : undefined,
+        archived_at: typeof row.archivedAt === "string" ? row.archivedAt : typeof row.archived_at === "string" ? row.archived_at : null,
+        admin_note: typeof row.adminNote === "string" ? row.adminNote : typeof row.admin_note === "string" ? row.admin_note : null,
+        user_id: typeof row.userId === "string" ? row.userId : typeof row.user_id === "string" ? row.user_id : null,
+        last_request_at: null,
+    };
+}
+
+async function readCustomerError(res: Response): Promise<string> {
+    const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+    return payload?.error || payload?.detail || `Request failed (${res.status})`;
+}
+
 export const addCustomer = createAsyncThunk(
     "customer/addCustomer",
     async (customer: Customer, { rejectWithValue }) => {
-        const { error } = await getSupabase().from("customer").insert(customer);
-        if (error) return rejectWithValue(error.message);
+        const res = await adminFetch("/api/admin/customers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                firstName: customer.first_name,
+                lastName: customer.last_name,
+                phone: customer.phone || customer.mobile_number || customer.phoneNumber,
+                email: customer.email,
+                countryCode: customer.country_code,
+                password: customer.password,
+            }),
+        });
+        if (!res.ok) return rejectWithValue(await readCustomerError(res));
         return true;
     }
 );
@@ -91,36 +122,24 @@ export const addCustomerWithFunction = createAsyncThunk(
         },
         { rejectWithValue }
     ) => {
-        const sessionRes = await getSupabase().auth.getSession();
-        const token = sessionRes.data.session?.access_token;
-        if (!token) return rejectWithValue("User not authenticated");
-
+        void provider_id;
+        void address;
         const password = Math.random().toString(36).slice(-8);
-
-        const edgeBase = getEdgeFunctionsBaseUrl(getClientSupabaseTarget());
-        const res = await fetch(`${edgeBase}/add_customer`, {
+        const res = await adminFetch("/api/admin/customers", {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-            },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                first_name,
-                last_name,
+                firstName: first_name,
+                lastName: last_name,
                 email,
                 phone,
                 password,
-                provider_id,
-                address,
             }),
         });
-
         const result = await res.json();
-
         if (!res.ok) {
-            return rejectWithValue(result.error || "Failed to add customer");
+            return rejectWithValue(result.error || result.detail || "Failed to add customer");
         }
-
         return result;
     }
 );
@@ -128,133 +147,23 @@ export const addCustomerWithFunction = createAsyncThunk(
 export const fetchCustomersByProviderId = createAsyncThunk(
     "customer/fetchCustomersByProviderId",
     async (provider_id: string, { rejectWithValue }) => {
-        const { data: customers, error: customerError } = await getSupabase()
-            .from("customer")
-            .select("*")
-            .eq("provider_id", provider_id);
-
-        if (customerError) return rejectWithValue(customerError.message);
-        if (!customers || customers.length === 0) return [] as Customer[];
-
-        const customerIds = customers.map((c) => c.id).filter(Boolean) as string[];
-
-        if (customerIds.length === 0) {
-            return (customers as Customer[]).map((c) => ({ ...c, last_request_at: null }));
-        }
-
-        const { data: providers, error: providerError } = await getSupabase()
-            .from("provider")
-            .select("id")
-            .in("id", customerIds);
-
-        if (providerError) return rejectWithValue(providerError.message);
-
-        const { data: bookings, error: bookingError } = await getSupabase()
-            .from("booked_service")
-            .select("customer_id, createdAt")
-            .in("customer_id", customerIds);
-
-        if (bookingError) return rejectWithValue(bookingError.message);
-
-        const lastRequestMap: Record<string, string> = {};
-        type BookingRow = { customer_id: string; createdAt: string };
-        (bookings as BookingRow[] | null | undefined ?? []).forEach((b) => {
-            const existing = lastRequestMap[b.customer_id];
-            if (!existing || new Date(b.createdAt) > new Date(existing)) {
-                lastRequestMap[b.customer_id] = b.createdAt;
-            }
-        });
-        const providerIdSet = new Set(
-            ((providers as Array<{ id: string }> | null | undefined) ?? [])
-                .map((provider) => provider.id)
-        );
-
-        const enriched = (customers as Customer[]).map((c) => {
-            // Parse default_address if it's a JSON string
-            let defaultAddress = c.default_address;
-            if (defaultAddress && typeof defaultAddress === 'string') {
-                try {
-                    defaultAddress = JSON.parse(defaultAddress);
-                } catch {
-                    // If parsing fails, keep as is
-                    defaultAddress = null;
-                }
-            }
-            
-            return {
-                ...c,
-                provider_id: c.provider_id || (c.id && providerIdSet.has(c.id) ? c.id : undefined),
-                archived_at: c.archived_at ?? (c as { archivedAt?: string | null }).archivedAt ?? null,
-                default_address: defaultAddress,
-                last_request_at: (c.id && lastRequestMap[c.id]) || null,
-            };
-        });
-
-        return enriched;
+        const res = await adminFetch(`/api/admin/customers/by-provider/${encodeURIComponent(provider_id)}`);
+        if (!res.ok) return rejectWithValue(await readCustomerError(res));
+        const payload = (await res.json()) as { data?: Record<string, unknown>[] };
+        return (payload.data ?? []).map((row) => ({
+            ...normalizeCustomerApiRow(row),
+            provider_id,
+        }));
     }
 );
 
 export const fetchAllCustomers = createAsyncThunk(
     "customer/fetchAllCustomers",
     async (_, { rejectWithValue }) => {
-        const { data: customers, error } = await getSupabase().from("customer").select("*");
-        if (error) return rejectWithValue(error.message);
-        if (!customers || customers.length === 0) return [] as Customer[];
-
-        const customerIds = customers.map((c) => c.id).filter(Boolean) as string[];
-        if (customerIds.length === 0) {
-            return (customers as Customer[]).map((c) => ({ ...c, last_request_at: null }));
-        }
-
-        const { data: providers, error: providerError } = await getSupabase()
-            .from("provider")
-            .select("id")
-            .in("id", customerIds);
-
-        if (providerError) return rejectWithValue(providerError.message);
-
-        const { data: bookings, error: bookingError } = await getSupabase()
-            .from("booked_service")
-            .select("customer_id, createdAt")
-            .in("customer_id", customerIds);
-
-        if (bookingError) return rejectWithValue(bookingError.message);
-
-        const lastRequestMap: Record<string, string> = {};
-        type BookingRow = { customer_id: string; createdAt: string };
-        (bookings as BookingRow[] | null | undefined ?? []).forEach((b) => {
-            const existing = lastRequestMap[b.customer_id];
-            if (!existing || new Date(b.createdAt) > new Date(existing)) {
-                lastRequestMap[b.customer_id] = b.createdAt;
-            }
-        });
-        const providerIdSet = new Set(
-            ((providers as Array<{ id: string }> | null | undefined) ?? [])
-                .map((provider) => provider.id)
-        );
-
-        const enriched = (customers as Customer[]).map((c) => {
-            // Parse default_address if it's a JSON string
-            let defaultAddress = c.default_address;
-            if (defaultAddress && typeof defaultAddress === 'string') {
-                try {
-                    defaultAddress = JSON.parse(defaultAddress);
-                } catch {
-                    // If parsing fails, keep as is
-                    defaultAddress = null;
-                }
-            }
-            
-            return {
-                ...c,
-                provider_id: c.provider_id || (c.id && providerIdSet.has(c.id) ? c.id : undefined),
-                archived_at: c.archived_at ?? (c as { archivedAt?: string | null }).archivedAt ?? null,
-                default_address: defaultAddress,
-                last_request_at: (c.id && lastRequestMap[c.id]) || null,
-            };
-        });
-
-        return enriched;
+        const res = await adminFetch("/api/admin/customers?includeArchived=true");
+        if (!res.ok) return rejectWithValue(await readCustomerError(res));
+        const payload = (await res.json()) as { data?: Record<string, unknown>[] };
+        return (payload.data ?? []).map(normalizeCustomerApiRow);
     }
 );
 

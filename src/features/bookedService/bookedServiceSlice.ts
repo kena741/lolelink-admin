@@ -1,9 +1,5 @@
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { hasBookingCustomerRefund, resolveBookingServiceId, resolveBookingServiceImage } from '@/lib/booking-display';
-import { resolveServiceImage, resolveServiceName } from '@/lib/booking-pricing';
-import { BOOKING_PAYMENT_STATUS, resolveBookingPaymentStatus, type BookedServiceStatus } from '@/lib/booking-status';
-import { getSupabase } from '@/lib/supabaseClient';
-import { readAuthUserId } from '@/lib/wallet-transaction-user';
+import { type BookedServiceStatus } from '@/lib/booking-status';
 import { bookingsApi, type BookingDetailResponseItem } from './bookingsApi';
 import { adminFetch } from '@/lib/admin-api';
 
@@ -114,230 +110,11 @@ const initialState: BookedServiceState = {
     single: null,
 };
 
-// DB row shape (snake_case support)
-type BookedServiceRow = BookedService & { created_at?: string };
-
-const normalizeRows = (rows: BookedServiceRow[] | null | undefined): BookedService[] =>
-    (rows ?? []).map(({ created_at, ...rest }) => ({
-        ...rest,
-        createdAt: rest.createdAt ?? created_at,
-    }));
-
 function formatPersonName(...parts: (string | null | undefined)[]): string {
     return parts
         .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
         .join(' ')
         .trim();
-}
-
-function resolveProviderName(raw: Record<string, unknown>): string {
-    const full = formatPersonName(
-        raw.firstName as string | undefined,
-        raw.lastName as string | undefined,
-        raw.first_name as string | undefined,
-        raw.last_name as string | undefined
-    );
-    if (full) return full;
-    if (typeof raw.userName === 'string' && raw.userName.trim()) return raw.userName.trim();
-    return '';
-}
-
-function resolveCustomerName(raw: Record<string, unknown>): string {
-    const full = formatPersonName(
-        raw.first_name as string | undefined,
-        raw.last_name as string | undefined,
-        raw.firstName as string | undefined,
-        raw.lastName as string | undefined
-    );
-    if (full) return full;
-    if (typeof raw.user_name === 'string' && raw.user_name.trim()) return raw.user_name.trim();
-    return '';
-}
-
-async function fetchServiceMetaById(
-    serviceIds: string[]
-): Promise<Map<string, { name: string; image?: string }>> {
-    const map = new Map<string, { name: string; image?: string }>();
-    if (serviceIds.length === 0) return map;
-
-    const { data, error } = await getSupabase()
-        .from('service')
-        .select('id, serviceName, serviceImage')
-        .in('id', serviceIds);
-    if (error) throw error;
-
-    for (const row of (data ?? []) as Record<string, unknown>[]) {
-        const id = typeof row.id === 'string' ? row.id : '';
-        if (!id) continue;
-        const name = resolveServiceName(row);
-        const image = resolveServiceImage(row);
-        if (name || image) {
-            map.set(id, { name, image });
-        }
-    }
-
-    return map;
-}
-
-function bookingNeedsServiceLookup(row: BookedService): boolean {
-    const bookingRecord = row as unknown as Record<string, unknown>;
-    const hasName = typeof row.serviceName === 'string' && row.serviceName.trim().length > 0;
-    const hasImage = Boolean(resolveBookingServiceImage(bookingRecord));
-    return (!hasName || !hasImage) && resolveBookingServiceId(bookingRecord).length > 0;
-}
-
-async function enrichBookingsWithNames(rows: BookedService[]): Promise<BookedService[]> {
-    if (rows.length === 0) return rows;
-
-    const providerIds = Array.from(new Set(rows.map((row) => row.provider_id).filter(Boolean)));
-    const customerIds = Array.from(
-        new Set(
-            rows
-                .map((row) => row.customer_id)
-                .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-        )
-    );
-    const serviceIds = Array.from(
-        new Set(
-            rows
-                .filter(bookingNeedsServiceLookup)
-                .map((row) => resolveBookingServiceId(row as unknown as Record<string, unknown>))
-                .filter((id) => id.length > 0)
-        )
-    );
-
-    const [providersResult, customersResult, serviceMetaById] = await Promise.all([
-        providerIds.length > 0
-            ? getSupabase()
-                  .from('provider')
-                  .select('id, firstName, lastName, userName, user_id, email, phoneNumber')
-                  .in('id', providerIds)
-            : Promise.resolve({ data: [], error: null }),
-        customerIds.length > 0
-            ? getSupabase().from('customer').select('id, first_name, last_name, user_name, user_id').in('id', customerIds)
-            : Promise.resolve({ data: [], error: null }),
-        fetchServiceMetaById(serviceIds),
-    ]);
-
-    if (providersResult.error) throw providersResult.error;
-    if (customersResult.error) throw customersResult.error;
-
-    const providerMetaById = new Map<
-        string,
-        { name?: string; userId?: string; email?: string; phone?: string }
-    >();
-    for (const provider of (providersResult.data ?? []) as Record<string, unknown>[]) {
-        const id = typeof provider.id === 'string' ? provider.id : '';
-        if (!id) continue;
-        const name = resolveProviderName(provider);
-        const userId = typeof provider.user_id === 'string' && provider.user_id.trim() ? provider.user_id.trim() : undefined;
-        const email = typeof provider.email === 'string' && provider.email.trim() ? provider.email.trim() : undefined;
-        const phoneRaw =
-            (typeof provider.phoneNumber === 'string' && provider.phoneNumber.trim()
-                ? provider.phoneNumber.trim()
-                : null) ||
-            (typeof provider.phone === 'string' && provider.phone.trim() ? provider.phone.trim() : null);
-        providerMetaById.set(id, {
-            name: name || undefined,
-            userId,
-            email,
-            phone: phoneRaw || undefined,
-        });
-    }
-
-    const customerMetaById = new Map<string, { name?: string; userId?: string }>();
-    for (const customer of (customersResult.data ?? []) as Record<string, unknown>[]) {
-        const id = typeof customer.id === 'string' ? customer.id : '';
-        if (!id) continue;
-        const name = resolveCustomerName(customer);
-        const userId = typeof customer.user_id === 'string' && customer.user_id.trim() ? customer.user_id.trim() : undefined;
-        customerMetaById.set(id, { name: name || undefined, userId });
-    }
-
-    return rows.map((row) => {
-        const providerMeta = providerMetaById.get(row.provider_id);
-        const customerMeta = row.customer_id ? customerMetaById.get(row.customer_id) : undefined;
-        const serviceId = resolveBookingServiceId(row as unknown as Record<string, unknown>);
-        const serviceMeta = serviceId ? serviceMetaById.get(serviceId) : undefined;
-        const serviceName = row.serviceName?.trim() || serviceMeta?.name;
-        const serviceImage =
-            resolveBookingServiceImage(row as unknown as Record<string, unknown>) || serviceMeta?.image || undefined;
-
-        return {
-            ...row,
-            providerName: providerMeta?.name,
-            providerEmail: providerMeta?.email,
-            providerPhone: providerMeta?.phone,
-            customerName: customerMeta?.name,
-            provider_user_id: readAuthUserId(row.provider_user_id) ?? providerMeta?.userId ?? null,
-            customer_user_id: readAuthUserId(row.customer_user_id) ?? customerMeta?.userId ?? null,
-            ...(serviceName ? { serviceName } : {}),
-            ...(serviceImage ? { serviceImage } : {}),
-        };
-    });
-}
-
-function isRejectedPaidBookingRow(row: BookedService): boolean {
-    if (row.status !== 'rejected') return false;
-    return (
-        resolveBookingPaymentStatus(row.payment_status ?? '', row.paymentCompleted) ===
-        BOOKING_PAYMENT_STATUS.COMPLETED
-    );
-}
-
-async function enrichRejectedPaidRefundStatus(rows: BookedService[]): Promise<BookedService[]> {
-    const rejectedPaid = rows.filter(isRejectedPaidBookingRow);
-    if (rejectedPaid.length === 0) return rows;
-
-    const customerAuthUserIds = Array.from(
-        new Set(
-            rejectedPaid
-                .map((row) => readAuthUserId(row.customer_user_id))
-                .filter((id): id is string => Boolean(id))
-        )
-    );
-
-    if (customerAuthUserIds.length === 0) return rows;
-
-    const { data, error } = await getSupabase()
-        .from('wallet_transaction')
-        .select('userId, isCredit, note, transactionId')
-        .in('userId', customerAuthUserIds)
-        .eq('isCredit', true);
-
-    if (error) throw error;
-
-    const creditsByAuthUserId = new Map<string, Array<{ isCredit?: boolean | null; note?: string | null; transactionId?: string | null }>>();
-    for (const tx of (data ?? []) as Array<{
-        userId?: string | null;
-        isCredit?: boolean | null;
-        note?: string | null;
-        transactionId?: string | null;
-    }>) {
-        const authUserId = readAuthUserId(tx.userId);
-        if (!authUserId) continue;
-        const existing = creditsByAuthUserId.get(authUserId) ?? [];
-        existing.push(tx);
-        creditsByAuthUserId.set(authUserId, existing);
-    }
-
-    return rows.map((row) => {
-        if (!isRejectedPaidBookingRow(row)) {
-            return row;
-        }
-
-        const customerAuthUserId = readAuthUserId(row.customer_user_id);
-        const customerCredits = customerAuthUserId ? creditsByAuthUserId.get(customerAuthUserId) ?? [] : [];
-        return {
-            ...row,
-            customer_refund_recorded: hasBookingCustomerRefund(row.id, customerCredits),
-        };
-    });
-}
-
-async function enrichBookings(rows: BookedService[]): Promise<BookedService[]> {
-    const withNames = await enrichBookingsWithNames(rows);
-    return enrichRejectedPaidRefundStatus(withNames);
 }
 
 export function getBookingProviderDisplayName(booking: BookedService): string {
@@ -358,19 +135,22 @@ export const fetchProviderBookings = createAsyncThunk<
     { rejectValue: string }
 >(
     'bookedService/fetchProviderBookings',
-    async ({ statuses, includeArchived = false } = {}, { rejectWithValue }) => {
+    async ({ provider_id, statuses, includeArchived = false } = {}, { dispatch, rejectWithValue }) => {
         try {
-            // Fetch across all providers (no provider_id filter)
-            let query = getSupabase().from('booked_service').select('*');
-            if (!includeArchived) {
-                query = query.or('is_archived.is.null,is_archived.eq.false');
+            const result = await dispatch(
+                bookingsApi.endpoints.listBookings.initiate({
+                    statuses,
+                    includeArchived,
+                }),
+            );
+            if (result.error) {
+                return rejectWithValue(rtkErrorMessage(result.error, 'Failed to fetch bookings'));
             }
-            if (statuses && statuses.length) {
-                query = query.in('status', statuses);
+            let rows = (result.data ?? []).map(mapBookingDetailToBookedService);
+            if (provider_id) {
+                rows = rows.filter((row) => row.provider_id === provider_id);
             }
-            const { data, error } = await query.order('createdAt', { ascending: false });
-            if (error) throw error;
-            return enrichBookings(normalizeRows(data as BookedServiceRow[]));
+            return rows;
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch bookings';
             return rejectWithValue(msg);
