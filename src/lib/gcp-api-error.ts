@@ -21,14 +21,10 @@ export async function readFetchError(response: Response): Promise<string> {
 	return `Request failed (${response.status})`;
 }
 
-/** Use for leftover /api/admin/* calls — never silent on GCP branch. */
+/** Leftover /api/admin/* (and remapped) calls — always Bearer + /api/v1. */
 export async function legacyAdminFetch(input: string, init?: RequestInit): Promise<Response> {
-	const response = await fetch(input, init);
-	if (!response.ok) {
-		const message = await readFetchError(response.clone());
-		reportGcpApiError(message);
-	}
-	return response;
+	const { adminFetch } = await import('@/lib/admin-api');
+	return adminFetch(input, init);
 }
 
 export function supabaseDisabledMessage(): string {
