@@ -37,14 +37,13 @@ import {
 import {
     clampCommissionPercent,
     computePercentCommissionFee,
-    parseAdminCommissionConfig,
     resolveBookingAdminCommissionAmount,
     type AdminCommissionConfig,
 } from '@/lib/booking-admin-commission';
 import { computeProviderPayoutWithPercent } from '@/lib/booking-completion-payout';
 
 import { formatDisplayPhone } from '@/lib/phone-display';
-import { getSupabase } from '@/lib/supabaseClient';
+import { adminFetch } from '@/lib/admin-api';
 import {
     BOOKING_JOB_STATUS_OPTIONS,
     formatBookingJobStatusLabel,
@@ -383,13 +382,19 @@ export function BookingDetailModal({
         let cancelled = false;
         void (async () => {
             try {
-                const { data } = await getSupabase()
-                    .from('app_settings')
-                    .select('data')
-                    .eq('id', 'admin_commission')
-                    .maybeSingle();
+                const res = await adminFetch('/api/admin/bookings/commission-config');
+                if (!res.ok) throw new Error(`Request failed (${res.status})`);
+                const payload = (await res.json()) as {
+                    defaultCommissionRate?: number;
+                    default_commission_rate?: number;
+                };
                 if (cancelled) return;
-                setCommissionConfig(parseAdminCommissionConfig((data as { data?: unknown } | null)?.data));
+                const rate = Number(payload.defaultCommissionRate ?? payload.default_commission_rate ?? 10);
+                setCommissionConfig({
+                    value: Number.isFinite(rate) ? rate : 10,
+                    isFix: false,
+                    active: true,
+                });
             } catch {
                 if (!cancelled) setCommissionConfig(null);
             }
@@ -411,15 +416,13 @@ export function BookingDetailModal({
         async function loadWalletRows() {
             setWalletLoading(true);
             try {
-                const { data, error } = await getSupabase()
-                    .from('wallet_transaction')
-                    .select('id, amount, isCredit, note, type, paymentType, createdDate')
-                    .eq('transactionId', bookingId)
-                    .order('createdDate', { ascending: true });
-
+                const res = await adminFetch(
+                    `/api/admin/bookings/${encodeURIComponent(bookingId)}/wallet-ledger`
+                );
+                if (!res.ok) throw new Error(`Request failed (${res.status})`);
+                const payload = (await res.json()) as { data?: WalletLedgerRow[] };
                 if (cancelled) return;
-                if (error) throw error;
-                setWalletRows((data ?? []) as WalletLedgerRow[]);
+                setWalletRows(payload.data ?? []);
             } catch {
                 if (!cancelled) setWalletRows([]);
             } finally {
