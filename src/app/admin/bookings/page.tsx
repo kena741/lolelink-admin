@@ -5,13 +5,13 @@ import { fetchAllBookings, fetchBookingById, clearSingle, deleteBooking, verifyB
 import type { BookingSettlementPayload } from "./BookingSettlementPanel";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import AdminPageHeader, { adminHeaderButtonClassName } from "@/components/AdminPageHeader";
+import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
     AdminShell,
 } from "@/components/admin/admin-layout";
 import { AdminFilterSelect } from "@/components/admin/AdminFilterSelect";
 import { AdminListPagination } from "@/components/admin/AdminListPagination";
-import { getSupabase } from "@/lib/supabaseClient";
 import type { BookedService } from "@/features/bookedService/bookedServiceSlice";
 import { CreateBookingModal } from "./CreateBookingModal";
 import { BookingDetailModal } from "./BookingDetailModal";
@@ -100,21 +100,44 @@ const BookingDebugModal: React.FC<{
 
     const needsChapaVerify = useMemo(() => {
         const row = debugData?.booked_service;
-        const payment = debugData?.payments;
         if (!row) return false;
         const completed = row.paymentCompleted === true;
-        const paymentStatus = String(row.payment_status ?? '');
+        const paymentStatus = String(row.paymentStatus ?? row.payment_status ?? '');
         if (completed || paymentStatus === 'payment_completed') return false;
 
-        const paymentType = String(row.paymentType ?? '').toLowerCase();
-        const paymentMethod = String(payment?.payment_method ?? payment?.provider ?? '').toLowerCase();
-        const hasChapaPending =
-            paymentType === 'chapa' ||
-            paymentMethod === 'chapa' ||
-            Boolean(payment?.provider_ref);
-
-        return hasChapaPending && paymentStatus === 'pending_payment';
+        const paymentType = String(row.paymentType ?? row.payment_type ?? '').toLowerCase();
+        return paymentType === 'chapa' && paymentStatus === 'pending_payment';
     }, [debugData]);
+
+    const loadBookingDebug = useCallback(async () => {
+        if (!bookingId) return;
+        const [bookingRes, ledgerRes] = await Promise.all([
+            adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`),
+            adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/wallet-ledger`),
+        ]);
+        const bookingPayload = (await bookingRes.json().catch(() => null)) as
+            | { data?: Record<string, unknown>; error?: string; detail?: string }
+            | null;
+        const ledgerPayload = (await ledgerRes.json().catch(() => null)) as
+            | { data?: Record<string, unknown>[]; error?: string; detail?: string }
+            | null;
+
+        setDebugData({
+            listRow: listRow ? (listRow as unknown as Record<string, unknown>) : null,
+            booked_service: bookingRes.ok ? (bookingPayload?.data ?? null) : null,
+            // ponytail: no payments-by-booking admin route; ledger covers payment debug
+            payments: ledgerRes.ok ? { walletLedger: ledgerPayload?.data ?? [] } : null,
+            errors: {
+                booked_service: bookingRes.ok
+                    ? undefined
+                    : bookingPayload?.error || bookingPayload?.detail || `Request failed (${bookingRes.status})`,
+                payments: ledgerRes.ok
+                    ? undefined
+                    : ledgerPayload?.error || ledgerPayload?.detail || `Request failed (${ledgerRes.status})`,
+            },
+            fetchedAt: new Date().toISOString(),
+        });
+    }, [bookingId, listRow]);
 
     const reloadDebugData = useCallback(async () => {
         if (!bookingId) return;
@@ -122,29 +145,14 @@ const BookingDebugModal: React.FC<{
         setFetchError(null);
 
         try {
-            const supabase = getSupabase();
-            const [bookingRes, paymentsRes] = await Promise.all([
-                supabase.from('booked_service').select('*').eq('id', bookingId).single(),
-                supabase.from('payments').select('*').eq('booking_id', bookingId).maybeSingle(),
-            ]);
-
-            setDebugData({
-                listRow: listRow ? (listRow as unknown as Record<string, unknown>) : null,
-                booked_service: (bookingRes.data as Record<string, unknown> | null) ?? null,
-                payments: (paymentsRes.data as Record<string, unknown> | null) ?? null,
-                errors: {
-                    booked_service: bookingRes.error?.message,
-                    payments: paymentsRes.error?.message,
-                },
-                fetchedAt: new Date().toISOString(),
-            });
+            await loadBookingDebug();
         } catch (error: unknown) {
             const message = error instanceof Error ? error.message : 'Failed to load debug data';
             setFetchError(message);
         } finally {
             setLoading(false);
         }
-    }, [bookingId, listRow]);
+    }, [bookingId, loadBookingDebug]);
 
     useEffect(() => {
         if (!open || !bookingId) {
@@ -161,24 +169,8 @@ const BookingDebugModal: React.FC<{
             setFetchError(null);
 
             try {
-                const supabase = getSupabase();
-                const [bookingRes, paymentsRes] = await Promise.all([
-                    supabase.from('booked_service').select('*').eq('id', bookingId).single(),
-                    supabase.from('payments').select('*').eq('booking_id', bookingId).maybeSingle(),
-                ]);
-
+                await loadBookingDebug();
                 if (cancelled) return;
-
-                setDebugData({
-                    listRow: listRow ? (listRow as unknown as Record<string, unknown>) : null,
-                    booked_service: (bookingRes.data as Record<string, unknown> | null) ?? null,
-                    payments: (paymentsRes.data as Record<string, unknown> | null) ?? null,
-                    errors: {
-                        booked_service: bookingRes.error?.message,
-                        payments: paymentsRes.error?.message,
-                    },
-                    fetchedAt: new Date().toISOString(),
-                });
             } catch (error: unknown) {
                 if (cancelled) return;
                 const message = error instanceof Error ? error.message : 'Failed to load debug data';
@@ -193,7 +185,7 @@ const BookingDebugModal: React.FC<{
         return () => {
             cancelled = true;
         };
-    }, [open, bookingId, listRow]);
+    }, [open, bookingId, loadBookingDebug]);
 
     const runVerifyPayment = useCallback(async (options?: { auto?: boolean }) => {
         if (!bookingId || verifyInFlightRef.current) return;
@@ -593,7 +585,7 @@ const BookingsPage = () => {
     };
 
     const handleSaveFollowUp = async (id: string, note: string) => {
-        const response = await fetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
+        const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ admin_note: note || null }),

@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { GCP_NO_SUPABASE, IS_GCP_BRANCH } from '@/lib/gcp-branch';
 
 export type SupabaseTarget = 'prod' | 'staging';
 
@@ -176,6 +177,10 @@ export function getSupabaseTargetFromRequest(request: Request): SupabaseTarget {
 }
 
 export function getSupabaseAdmin(target?: SupabaseTarget): SupabaseClient {
+    if (IS_GCP_BRANCH) {
+        throw new Error(GCP_NO_SUPABASE);
+    }
+
     const resolved = target ?? 'prod';
     const cached = adminClients.get(resolved);
     if (cached) return cached;

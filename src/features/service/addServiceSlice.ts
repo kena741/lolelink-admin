@@ -1,5 +1,5 @@
 import { createSlice as createModalSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { getSupabase } from '@/lib/supabaseClient';
+import { adminFetch } from '@/lib/admin-api';
 import { validateServiceDiscount } from '@/lib/service-discount';
 import { withAdminUnpaidServiceTag } from '@/lib/service-posting-tiers';
 import { uploadFilesToSupabase } from '@/lib/upload';
@@ -115,12 +115,42 @@ export const addService = createAsyncThunk(
         serviceImage: imageUrls,
         video: videoUrl,
       };
-      // Insert into Supabase 'service' table
-      const { data, error } = await getSupabase().from('service').insert([serviceToSave]).select('id, serviceName').single();
-      if (error) {
-        return thunkAPI.rejectWithValue(error.message);
+      const res = await adminFetch('/api/admin/services', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider_id: serviceToSave.provider_id,
+          serviceName: serviceToSave.serviceName,
+          description: serviceToSave.description,
+          address: serviceToSave.address,
+          categoryId: serviceToSave.categoryId,
+          categoryModel: serviceToSave.categoryModel,
+          subCategoryId: serviceToSave.subCategoryId,
+          subCategoryModel: serviceToSave.subCategoryModel,
+          price: Number(serviceToSave.price),
+          discount: serviceToSave.discount ?? null,
+          serviceImage: serviceToSave.serviceImage ?? [],
+          video: serviceToSave.video ?? null,
+          duration: serviceToSave.duration ?? null,
+          prePayment: serviceToSave.prePayment ?? false,
+          prePaymentPercent: serviceToSave.prePaymentPercent ?? null,
+          pricing_type: serviceToSave.pricing_type ?? null,
+          billing_interval: serviceToSave.billing_interval ?? null,
+          billing_interval_count: serviceToSave.billing_interval_count ?? null,
+          feature: serviceToSave.feature ?? false,
+          status: serviceToSave.status ?? true,
+          active: serviceToSave.active ?? true,
+          type: serviceToSave.type,
+          serviceLocationMode: serviceToSave.serviceLocationMode,
+          location: serviceToSave.location,
+          approved: true,
+        }),
+      });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+        return thunkAPI.rejectWithValue(payload?.error || payload?.detail || `Request failed (${res.status})`);
       }
-      const row = data as { id?: string; serviceName?: string };
+      const row = (await res.json()) as { id?: string; serviceName?: string };
       const logged = await logClientAdminActivity({
         action: 'create',
         resource_type: 'service',

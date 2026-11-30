@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { adminFetch } from '@/lib/admin-api';
 
 export interface Document {
     id: string;
@@ -53,7 +54,7 @@ export const fetchDocuments = createAsyncThunk<
     'document/fetchDocuments',
     async (_, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/documents');
+            const response = await adminFetch('/api/admin/documents');
             const payload = (await response.json()) as { data?: DocumentRow[]; error?: string };
             if (!response.ok) {
                 throw new Error(payload.error || 'Failed to fetch documents');
@@ -74,7 +75,7 @@ export const createDocument = createAsyncThunk<
     'document/createDocument',
     async (documentData, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/documents', {
+            const response = await adminFetch('/api/admin/documents', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(documentData),
@@ -99,7 +100,7 @@ export const updateDocument = createAsyncThunk<
     'document/updateDocument',
     async ({ id, ...updates }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/documents', {
+            const response = await adminFetch('/api/admin/documents', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id, ...updates }),
@@ -124,7 +125,7 @@ export const deleteDocument = createAsyncThunk<
     'document/deleteDocument',
     async (id, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/documents', {
+            const response = await adminFetch('/api/admin/documents', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id }),

@@ -6,6 +6,7 @@ import { fetchAllCustomers, convertToProvider, resetConvertState, archiveCustome
 import { ChevronLeft, ChevronRight, ChevronDown, Download, Users, ArrowRightLeft, CheckCircle2, Loader2, Archive, ArchiveRestore, Trash2, MoreVertical, ExternalLink, Plus, KeyRound, Filter, RotateCcw, X } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { adminFetch } from '@/lib/admin-api';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -145,7 +146,7 @@ export default function CustomersPage() {
         setConfirmJobRequestLoading(true);
         setActionError(null);
         try {
-            const response = await fetch(`/api/admin/customers/${customerId}/job-requests`);
+            const response = await adminFetch(`/api/admin/customers/${customerId}/job-requests`);
             const payload = (await response.json()) as { data?: unknown[]; error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to load job requests');
             setConfirmJobRequestCount(Array.isArray(payload.data) ? payload.data.length : 0);
@@ -164,7 +165,7 @@ export default function CustomersPage() {
         setActionBusyId(customerId);
 
         if (jobRequestCount > 0) {
-            const deleteResponse = await fetch('/api/job-requests', {
+            const deleteResponse = await adminFetch('/api/job-requests', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ customerId }),
@@ -667,7 +668,7 @@ export default function CustomersPage() {
                                                         value={c.admin_note}
                                                         disabled={!canWriteCustomers}
                                                         onSave={async (note) => {
-                                                            const response = await fetch(`/api/admin/customers/${customerId}`, {
+                                                            const response = await adminFetch(`/api/admin/customers/${customerId}`, {
                                                                 method: 'PATCH',
                                                                 headers: { 'Content-Type': 'application/json' },
                                                                 body: JSON.stringify({ admin_note: note || null }),

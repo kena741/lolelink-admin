@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { getSupabase } from '@/lib/supabaseClient';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { formatWithdrawalAmountEtb } from '@/lib/payout-activity-log';
+import { adminFetch } from '@/lib/admin-api';
 
 export interface PayoutRequest {
     id: string;
@@ -125,7 +125,7 @@ async function createPayoutNotification(payload: {
     action_url?: string;
     dedupe_key?: string;
 }): Promise<void> {
-    await fetch('/api/payout/create-notification', {
+    await adminFetch('/api/payout/create-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -140,7 +140,7 @@ async function notifyPayoutPush(payload: {
 }): Promise<void> {
     if (!payload.providerId) return;
     try {
-        await fetch('/api/admin/push/notify', {
+        await adminFetch('/api/admin/push/notify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -194,7 +194,7 @@ function toBankDetailsFromPaymentMethod(method: ProviderPaymentMethodRow): BankD
 // to avoid client-side RLS restrictions.
 
 async function fetchPaymentMethodsByProviderIds(providerIds: string[]): Promise<Record<string, BankDetailsRow | null>> {
-    const response = await fetch('/api/payout/provider-payment-methods', {
+    const response = await adminFetch('/api/payout/provider-payment-methods', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ providerIds }),
@@ -230,6 +230,59 @@ const normalizeRows = (
         bankDetails: bankMap[normalizeProviderId(row.providerId)] || null,
     }));
 
+function mapWithdrawalApiRow(row: Record<string, unknown>): PayoutRequest {
+    const providerId = normalizeProviderId(String(row.providerId ?? row.provider_id ?? ''));
+    return {
+        id: String(row.id),
+        providerId,
+        provider_name:
+            typeof row.providerName === 'string'
+                ? row.providerName
+                : typeof row.provider_name === 'string'
+                  ? row.provider_name
+                  : undefined,
+        note: typeof row.note === 'string' ? row.note : undefined,
+        adminNote:
+            typeof row.adminNote === 'string'
+                ? row.adminNote
+                : typeof row.admin_note === 'string'
+                  ? row.admin_note
+                  : undefined,
+        rejectionReason:
+            typeof row.rejectionReason === 'string'
+                ? row.rejectionReason
+                : typeof row.rejection_reason === 'string'
+                  ? row.rejection_reason
+                  : undefined,
+        amount: row.amount as string | number,
+        paymentStatus: normalizePaymentStatus(
+            typeof row.paymentStatus === 'string'
+                ? row.paymentStatus
+                : typeof row.payment_status === 'string'
+                  ? row.payment_status
+                  : undefined
+        ),
+        createdDate:
+            typeof row.createdDate === 'string'
+                ? row.createdDate
+                : typeof row.created_date === 'string'
+                  ? row.created_date
+                  : undefined,
+        paymentDate:
+            typeof row.paymentDate === 'string'
+                ? row.paymentDate
+                : typeof row.payment_date === 'string'
+                  ? row.payment_date
+                  : undefined,
+        bankDetails: {
+            bankName: typeof row.bankName === 'string' ? row.bankName : undefined,
+            accountNumber: typeof row.accountNumber === 'string' ? row.accountNumber : undefined,
+            holderName: typeof row.holderName === 'string' ? row.holderName : undefined,
+            swiftCode: typeof row.swiftCode === 'string' ? row.swiftCode : undefined,
+        },
+    };
+}
+
 export const fetchPayoutRequests = createAsyncThunk<
     PayoutRequest[],
     void,
@@ -238,43 +291,17 @@ export const fetchPayoutRequests = createAsyncThunk<
     'payout/fetchPayoutRequests',
     async (_, { rejectWithValue }) => {
         try {
-            // Fetch withdrawal history
-            const { data: withdrawalData, error: withdrawalError } = await getSupabase()
-                .from('withdrawal_history')
-                .select('*')
-                .order('createdDate', { ascending: false });
-
-            if (withdrawalError) throw withdrawalError;
-
-            // Get unique provider IDs
-            const providerIds = [...new Set((withdrawalData || []).map((row: WithdrawalHistoryRow) => normalizeProviderId(row.providerId)).filter(Boolean))];
-            
-            // Fetch provider info using providerId == id from providers table
-            const providerMap: Record<string, string> = {};
-            const bankMap: Record<string, PayoutRequest['bankDetails']> = {};
-            if (providerIds.length > 0) {
-                const { data: providers, error: providerError } = await getSupabase()
-                    .from('provider')
-                    .select('id, firstName, lastName')
-                    .in('id', providerIds);
-
-                if (!providerError && providers) {
-                    providers.forEach((provider: { id: string; firstName?: string; lastName?: string }) => {
-                        const first = provider.firstName;
-                        const last = provider.lastName;
-                        const full = [first, last].filter(Boolean).join(' ');
-                        providerMap[normalizeProviderId(provider.id)] = full || 'Unknown Provider';
-                    });
-                }
-
-                const methodsByProviderId = await fetchPaymentMethodsByProviderIds(providerIds);
-                Object.entries(methodsByProviderId).forEach(([providerId, method]) => {
-                    if (!method) return;
-                    addBankToMap(bankMap, { ...method, providerID: providerId });
-                });
+            // ponytail: FastAPI max 100; page if payout queue grows
+            const response = await adminFetch('/api/admin/finance/payouts?limit=100&offset=0');
+            const payload = (await response.json()) as {
+                error?: string;
+                detail?: string;
+                data?: Array<Record<string, unknown>>;
+            };
+            if (!response.ok) {
+                throw new Error(payload.error || payload.detail || 'Failed to fetch payout requests');
             }
-
-            return normalizeRows(withdrawalData as WithdrawalHistoryRow[], providerMap, bankMap);
+            return (payload.data ?? []).map(mapWithdrawalApiRow);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch payout requests';
             return rejectWithValue(msg);
@@ -290,7 +317,7 @@ export const approvePayoutRequest = createAsyncThunk<
     'payout/approvePayoutRequest',
     async ({ id, adminNote }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/review', {
+            const response = await adminFetch('/api/payout/review', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -324,34 +351,7 @@ export const approvePayoutRequest = createAsyncThunk<
                 amount: withdrawalRow.amount,
             });
 
-            const providerMap: Record<string, string> = {};
-            const bankMap: Record<string, PayoutRequest['bankDetails']> = {};
-            if (withdrawalRow.providerId) {
-                const { data: provider, error: providerError } = await getSupabase()
-                    .from('provider')
-                    .select('id, firstName, lastName')
-                    .eq('id', withdrawalRow.providerId)
-                    .single();
-
-                if (!providerError && provider) {
-                    const first = provider.firstName;
-                    const last = provider.lastName;
-                    const full = [first, last].filter(Boolean).join(' ');
-                    providerMap[provider.id] = full || 'Unknown Provider';
-                }
-
-                const { data: bank, error: bankError } = await getSupabase()
-                    .from('provider_payment_methods')
-                    .select('*')
-                    .eq('providerID', withdrawalRow.providerId)
-                    .eq('is_active', true)
-                    .order('is_default', { ascending: false })
-                    .order('updated_at', { ascending: false })
-                    .maybeSingle();
-                if (!bankError && bank) addBankToMap(bankMap, toBankDetailsFromPaymentMethod(bank as ProviderPaymentMethodRow));
-            }
-
-            return normalizeRows([withdrawalRow], providerMap, bankMap)[0];
+            return mapWithdrawalApiRow(withdrawalRow as unknown as Record<string, unknown>);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to approve payout request';
             return rejectWithValue(msg);
@@ -372,7 +372,7 @@ export const rejectPayoutRequest = createAsyncThunk<
                 return rejectWithValue('Rejection reason is required');
             }
 
-            const response = await fetch('/api/payout/review', {
+            const response = await adminFetch('/api/payout/review', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -407,34 +407,7 @@ export const rejectPayoutRequest = createAsyncThunk<
                 rejectionReason: trimmedReason,
             });
 
-            const providerMap: Record<string, string> = {};
-            const bankMap: Record<string, PayoutRequest['bankDetails']> = {};
-            if (withdrawalRow.providerId) {
-                const { data: provider, error: providerError } = await getSupabase()
-                    .from('provider')
-                    .select('id, firstName, lastName')
-                    .eq('id', withdrawalRow.providerId)
-                    .single();
-
-                if (!providerError && provider) {
-                    const first = provider.firstName;
-                    const last = provider.lastName;
-                    const full = [first, last].filter(Boolean).join(' ');
-                    providerMap[provider.id] = full || 'Unknown Provider';
-                }
-
-                const { data: bank, error: bankError } = await getSupabase()
-                    .from('provider_payment_methods')
-                    .select('*')
-                    .eq('providerID', withdrawalRow.providerId)
-                    .eq('is_active', true)
-                    .order('is_default', { ascending: false })
-                    .order('updated_at', { ascending: false })
-                    .maybeSingle();
-                if (!bankError && bank) addBankToMap(bankMap, toBankDetailsFromPaymentMethod(bank as ProviderPaymentMethodRow));
-            }
-
-            return normalizeRows([withdrawalRow], providerMap, bankMap)[0];
+            return mapWithdrawalApiRow(withdrawalRow as unknown as Record<string, unknown>);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to reject payout request';
             return rejectWithValue(msg);
@@ -450,7 +423,7 @@ export const completePayoutRequest = createAsyncThunk<
     'payout/completePayoutRequest',
     async ({ id, adminNote }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/complete', {
+            const response = await adminFetch('/api/payout/complete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ withdrawalId: id, adminNote }),
@@ -485,34 +458,7 @@ export const completePayoutRequest = createAsyncThunk<
                 amount: data.amount,
             });
 
-            const providerMap: Record<string, string> = {};
-            const bankMap: Record<string, PayoutRequest['bankDetails']> = {};
-            if (data.providerId) {
-                const { data: provider, error: providerError } = await getSupabase()
-                    .from('provider')
-                    .select('id, firstName, lastName')
-                    .eq('id', data.providerId)
-                    .single();
-
-                if (!providerError && provider) {
-                    const first = provider.firstName;
-                    const last = provider.lastName;
-                    const full = [first, last].filter(Boolean).join(' ');
-                    providerMap[provider.id] = full || 'Unknown Provider';
-                }
-
-                const { data: bank, error: bankError } = await getSupabase()
-                    .from('provider_payment_methods')
-                    .select('*')
-                    .eq('providerID', data.providerId)
-                    .eq('is_active', true)
-                    .order('is_default', { ascending: false })
-                    .order('updated_at', { ascending: false })
-                    .maybeSingle();
-                if (!bankError && bank) addBankToMap(bankMap, toBankDetailsFromPaymentMethod(bank as ProviderPaymentMethodRow));
-            }
-
-            return normalizeRows([data], providerMap, bankMap)[0];
+            return mapWithdrawalApiRow(data as unknown as Record<string, unknown>);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to complete payout request';
             return rejectWithValue(msg);
@@ -540,7 +486,7 @@ export const sendPayoutViaChapa = createAsyncThunk<
     'payout/sendPayoutViaChapa',
     async ({ id }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/chapa-transfer', {
+            const response = await adminFetch('/api/payout/chapa-transfer', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ withdrawalId: id }),
@@ -609,19 +555,23 @@ export const fetchBookingPayoutStatus = createAsyncThunk<
     'payout/fetchBookingPayoutStatus',
     async ({ bookingId }, { rejectWithValue }) => {
         try {
-            const transactionId = `provider-payout:${bookingId}`;
-            const { data, error } = await getSupabase()
-                .from('wallet_transaction')
-                .select('id')
-                .eq('transactionId', transactionId)
-                .eq('type', 'provider_payout')
-                .maybeSingle();
-
-            if (error) throw error;
-            return {
-                bookingId,
-                isProcessed: Boolean((data as WalletTransactionRow | null)?.id),
+            const response = await adminFetch(
+                `/api/admin/bookings/${encodeURIComponent(bookingId)}/wallet-ledger`
+            );
+            const payload = (await response.json()) as {
+                error?: string;
+                detail?: string;
+                data?: Array<{ type?: string | null; note?: string | null }>;
             };
+            if (!response.ok) {
+                throw new Error(payload.error || payload.detail || 'Failed to fetch booking payout status');
+            }
+            const isProcessed = (payload.data ?? []).some((row) => {
+                const type = (row.type ?? '').toLowerCase();
+                const note = (row.note ?? '').toLowerCase();
+                return type === 'provider_payout' || note.includes(`provider-payout:${bookingId.toLowerCase()}`);
+            });
+            return { bookingId, isProcessed };
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch booking payout status';
             return rejectWithValue(msg);
@@ -637,7 +587,7 @@ export const processBookingPayout = createAsyncThunk<
     'payout/processBookingPayout',
     async ({ bookingId }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/process-booking', {
+            const response = await adminFetch('/api/payout/process-booking', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ bookingId }),

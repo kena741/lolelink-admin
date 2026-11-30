@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { adminFetch } from '@/lib/admin-api';
 
 interface VersionRule {
     version: string;
@@ -153,7 +154,7 @@ export default function MobileAppConfigPage() {
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch('/api/admin/mobile-app-config');
+            const response = await adminFetch('/api/admin/mobile-app-config');
             const payload = (await response.json()) as {
                 data?: MobileAppConfigItem[];
                 error?: string;
@@ -189,7 +190,7 @@ export default function MobileAppConfigPage() {
         setSavingKey(item.app_key);
         setError(null);
         try {
-            const response = await fetch('/api/admin/mobile-app-config', {
+            const response = await adminFetch('/api/admin/mobile-app-config', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

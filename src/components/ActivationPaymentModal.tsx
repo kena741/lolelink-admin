@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchProviderById, initiateActivationPayment } from '@/features/provider/providerSlice';
+import { adminFetch } from '@/lib/admin-api';
 import {
     DEFAULT_SERVICE_POSTING_TIERS,
     formatServicePostingTierLabel,
@@ -112,7 +113,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
         addDebugLog('verifyActivationPayment', { providerId, status: 'calling...' });
 
         try {
-            const rawResponse = await fetch('/api/provider/activate-payment/verify', {
+            const rawResponse = await adminFetch('/api/provider/activate-payment/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ providerId }),
@@ -172,7 +173,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
         });
 
         try {
-            const rawResponse = await fetch('/api/provider/activate-payment', {
+            const rawResponse = await adminFetch('/api/provider/activate-payment', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -231,7 +232,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
         setReconcilePreview(null);
         addDebugLog('reconcile lookup', { providerId, receiptRef: ref, status: 'calling...' });
         try {
-            const rawResponse = await fetch('/api/provider/activate-payment/reconcile', {
+            const rawResponse = await adminFetch('/api/provider/activate-payment/reconcile', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ providerId, receiptRef: ref, confirm: false }),
@@ -261,7 +262,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
         setError(null);
         addDebugLog('reconcile confirm', { providerId, receiptRef: ref, status: 'calling...' });
         try {
-            const rawResponse = await fetch('/api/provider/activate-payment/reconcile', {
+            const rawResponse = await adminFetch('/api/provider/activate-payment/reconcile', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ providerId, receiptRef: ref, confirm: true }),

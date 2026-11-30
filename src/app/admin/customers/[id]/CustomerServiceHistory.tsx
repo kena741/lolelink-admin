@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { adminFetch } from '@/lib/admin-api';
 import {
     CheckCircle2,
     ExternalLink,
@@ -131,7 +132,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`/api/admin/customers/${customerId}/bookings`);
+            const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`);
             const payload = (await response.json()) as {
                 data?: CustomerBookingRow[];
                 stats?: ServiceHistoryStats;
@@ -333,7 +334,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setAssigningBookingId(bookingId);
         try {
             const nextHandymanId = await resolveWorkerSelection(nextValue, targetProviderId);
-            const response = await fetch(`/api/admin/customers/${customerId}/bookings`, {
+            const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -375,7 +376,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setFormError(null);
         try {
             const resolvedHandymanId = await resolveHandymanIdForSubmit();
-            const response = await fetch(`/api/admin/customers/${customerId}/bookings`, {
+            const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -981,8 +982,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 value={item.followUp || ''}
                                                 disabled={!canWriteBookings}
                                                 onSave={async (followUp) => {
-                                                    const response = await fetch(
-                                                        `/api/admin/customers/${customerId}/bookings`,
+                                                    const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`,
                                                         {
                                                             method: 'PATCH',
                                                             headers: { 'Content-Type': 'application/json' },

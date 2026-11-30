@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
+import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
     AdminFilterPanel,
@@ -39,7 +40,7 @@ const ContactMessagesPage = () => {
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch('/api/contact-messages', { method: 'GET' });
+            const response = await adminFetch('/api/contact-messages', { method: 'GET' });
             const payload = (await response.json()) as {
                 data?: ContactMessageRow[];
                 error?: string;

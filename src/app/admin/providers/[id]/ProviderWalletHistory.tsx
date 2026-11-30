@@ -8,6 +8,7 @@ import { AdminStatusBadge } from '@/components/admin/data-table';
 import { getWalletTransactionEventTone } from '@/lib/wallet-transaction-display';
 import type { WalletTransactionEventId } from '@/lib/wallet-transaction-display';
 import { formatBookingShortId } from '@/lib/booking-display';
+import { adminFetch } from '@/lib/admin-api';
 
 interface ProviderWalletTransactionItem {
     id: string;
@@ -55,7 +56,7 @@ export function ProviderWalletHistory({ providerId, fallbackWalletAmount = 0 }: 
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`/api/admin/providers/${providerId}/wallet-transactions`);
+            const response = await adminFetch(`/api/admin/providers/${providerId}/wallet-transactions`);
             const payload = (await response.json()) as {
                 data?: ProviderWalletTransactionItem[];
                 stats?: ProviderWalletStats;

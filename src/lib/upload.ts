@@ -1,42 +1,45 @@
-import { getSupabase } from '@/lib/supabaseClient';
 import { compressImageFile } from '@/lib/compress-image';
-import { extractSupabaseStoragePath } from '@/lib/media-url';
-
-const BUCKET = 'betegnabucket';
-const CACHE_CONTROL = '31536000';
+import { adminFetch } from '@/lib/admin-api';
 
 export async function deleteStorageFilesFromUrls(urls: string[]): Promise<void> {
-    const paths = urls
-        .map(extractSupabaseStoragePath)
-        .filter((path): path is string => Boolean(path));
-
-    if (paths.length === 0) return;
-
-    const { error } = await getSupabase().storage.from(BUCKET).remove(paths);
-    if (error) {
-        console.warn('Storage delete failed:', error.message);
+    for (const url of urls) {
+        if (!url?.trim()) continue;
+        try {
+            const res = await adminFetch(
+                `/api/admin/storage/delete?url=${encodeURIComponent(url)}`,
+                { method: 'DELETE' }
+            );
+            if (!res.ok) {
+                console.warn('Storage delete failed:', url, res.status);
+            }
+        } catch (error) {
+            console.warn('Storage delete failed:', url, error);
+        }
     }
 }
 
 export async function uploadFilesToSupabase(files: File[], folderPath: string): Promise<string[]> {
-    const urls: string[] = [];
+    if (files.length === 0) return [];
 
+    const form = new FormData();
     for (const rawFile of files) {
         const file = rawFile.type.startsWith('image/')
             ? await compressImageFile(rawFile)
             : rawFile;
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_');
-        const filePath = `${folderPath}/${Date.now()}_${safeName || 'file'}`;
-        const { error } = await getSupabase().storage
-            .from(BUCKET)
-            .upload(filePath, file, { cacheControl: CACHE_CONTROL, upsert: false });
-
-        if (error) throw new Error(error.message);
-
-        const { data: publicUrlData } = getSupabase().storage.from(BUCKET).getPublicUrl(filePath);
-        if (!publicUrlData?.publicUrl) throw new Error('Failed to get public URL');
-        urls.push(publicUrlData.publicUrl);
+        form.append('files', file, file.name || 'file');
     }
 
+    const folder = folderPath.replace(/^\/+|\/+$/g, '') || 'media';
+    const res = await adminFetch(
+        `/api/admin/storage/upload-batch?folder=${encodeURIComponent(folder)}`,
+        { method: 'POST', body: form }
+    );
+    if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+        throw new Error(payload?.error || payload?.detail || `Upload failed (${res.status})`);
+    }
+    const payload = (await res.json()) as { urls?: string[] };
+    const urls = payload.urls ?? [];
+    if (urls.length === 0) throw new Error('Upload returned no URLs');
     return urls;
 }

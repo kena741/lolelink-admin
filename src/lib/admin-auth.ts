@@ -5,6 +5,7 @@ import {
     hasPermission,
     normalizePermissions,
 } from '@/lib/admin-permissions';
+import { GCP_API_NOT_READY, IS_GCP_BRANCH } from '@/lib/gcp-branch';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 import { createSupabaseServerClientFromRequest } from '@/lib/supabase-server';
 
@@ -85,6 +86,10 @@ async function resolveAdminAuthContext(request: Request): Promise<AdminAuthResul
 }
 
 export async function requireAdminSession(request: Request): Promise<AdminAuthResult> {
+    // ponytail: GCP branch — Next BFF/Supabase routes are off; clients must use /api/v1
+    if (IS_GCP_BRANCH) {
+        return { ok: false, status: 501, error: GCP_API_NOT_READY };
+    }
     return resolveAdminAuthContext(request);
 }
 
@@ -92,7 +97,7 @@ export async function requireAdminPermission(
     request: Request,
     permission: string
 ): Promise<AdminAuthResult> {
-    const auth = await resolveAdminAuthContext(request);
+    const auth = await requireAdminSession(request);
     if (!auth.ok) return auth;
 
     if (!hasPermission(auth.context.permissions, permission)) {

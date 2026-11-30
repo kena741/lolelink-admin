@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import type { AdminActivityLog } from '../../../type/activity-log';
+import { adminFetch } from '@/lib/admin-api';
 
 interface ActivityLogFilters {
     admin_id?: string;
@@ -39,7 +40,7 @@ export const fetchActivityLogs = createAsyncThunk<
             if (filters?.offset) params.set('offset', String(filters.offset));
 
             const query = params.toString();
-            const response = await fetch(`/api/admin/activity-logs${query ? `?${query}` : ''}`);
+            const response = await adminFetch(`/api/admin/activity-logs${query ? `?${query}` : ''}`);
             const payload = (await response.json()) as {
                 data?: AdminActivityLog[];
                 total?: number;

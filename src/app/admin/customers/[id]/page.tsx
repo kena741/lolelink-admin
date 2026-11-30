@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { adminFetch } from '@/lib/admin-api';
 import {
     Archive,
     ArchiveRestore,
@@ -170,7 +171,7 @@ export default function CustomerDetailPage() {
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`/api/admin/customers/${customerId}`);
+            const response = await adminFetch(`/api/admin/customers/${customerId}`);
             const payload = (await response.json()) as {
                 customer?: CustomerDetail;
                 stats?: CustomerStats;
@@ -194,7 +195,7 @@ export default function CustomerDetailPage() {
         if (!customerId) return;
         setTabLoading(true);
         try {
-            const response = await fetch(`/api/admin/customers/${customerId}/job-requests`);
+            const response = await adminFetch(`/api/admin/customers/${customerId}/job-requests`);
             const payload = (await response.json()) as { data?: CustomerJobRequestRow[]; error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to load job requests');
             setJobRequests(payload.data ?? []);
@@ -251,7 +252,7 @@ export default function CustomerDetailPage() {
         setNotifyStatusLoading(true);
         void (async () => {
             try {
-                const response = await fetch(`/api/admin/push/customers/${customerId}`);
+                const response = await adminFetch(`/api/admin/push/customers/${customerId}`);
                 const data = (await response.json()) as CustomerNotifyStatus;
                 if (!cancelled && response.ok) setNotifyStatus(data);
             } catch {
@@ -288,7 +289,7 @@ export default function CustomerDetailPage() {
 
         const jobRequestCount = stats?.jobRequestCount ?? jobRequests.length;
         if (jobRequestCount > 0) {
-            const deleteResponse = await fetch('/api/job-requests', {
+            const deleteResponse = await adminFetch('/api/job-requests', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ customerId }),
@@ -317,7 +318,7 @@ export default function CustomerDetailPage() {
         setActionBusy(true);
         setActionError(null);
         try {
-            const response = await fetch('/api/job-requests', {
+            const response = await adminFetch('/api/job-requests', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -354,7 +355,7 @@ export default function CustomerDetailPage() {
         setActionBusy(true);
         setActionError(null);
         try {
-            const response = await fetch('/api/job-requests', {
+            const response = await adminFetch('/api/job-requests', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: deletingJobRequest.id }),
@@ -515,7 +516,7 @@ export default function CustomerDetailPage() {
                                     value={customer.admin_note}
                                     disabled={!canWriteCustomers}
                                     onSave={async (note) => {
-                                        const response = await fetch(`/api/admin/customers/${customerId}`, {
+                                        const response = await adminFetch(`/api/admin/customers/${customerId}`, {
                                             method: 'PATCH',
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify({ admin_note: note || null }),

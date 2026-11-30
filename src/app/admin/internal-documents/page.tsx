@@ -5,6 +5,7 @@ import { ExternalLink, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { adminFetch } from '@/lib/admin-api';
 import {
     ADMIN_DOCUMENT_CATEGORY_LABELS,
     type AdminDocument,
@@ -51,7 +52,7 @@ export default function InternalDocumentsPage() {
         setLoading(true);
         setError(null);
         try {
-            const res = await fetch('/api/admin/internal-documents');
+            const res = await adminFetch('/api/admin/internal-documents');
             const payload = (await res.json()) as {
                 error?: string;
                 documents?: AdminDocumentRow[];
@@ -87,7 +88,7 @@ export default function InternalDocumentsPage() {
             formData.set('category', category);
             formData.set('file', file);
 
-            const res = await fetch('/api/admin/internal-documents', {
+            const res = await adminFetch('/api/admin/internal-documents', {
                 method: 'POST',
                 body: formData,
             });

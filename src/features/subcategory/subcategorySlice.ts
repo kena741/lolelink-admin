@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { getSupabase } from '@/lib/supabaseClient';
+import { adminFetch } from '@/lib/admin-api';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { buildChangeMetadata } from '@/lib/activity-log-changes';
 
@@ -7,7 +7,7 @@ export interface SubCategory {
     id: string;
     subCategoryName: string;
     categoryId: string;
-    categoryName?: string; // Joined from category table
+    categoryName?: string;
     isFree: boolean;
 }
 
@@ -25,245 +25,188 @@ const initialState: SubCategoryState = {
     documentIdsBySubCategoryId: {},
 };
 
-// DB row shape
-type SubCategoryRow = {
-    id: string;
-    subCategoryName: string;
-    categoryId: string;
-    isFree?: boolean | null;
-    category?: {
-        categoryName: string;
+function normalizeRow(row: Record<string, unknown>): SubCategory {
+    const docs = row.documentIds ?? row.document_ids;
+    return {
+        id: String(row.id),
+        subCategoryName: String(row.subCategoryName ?? row.sub_category_name ?? ''),
+        categoryId: String(row.categoryId ?? row.category_id ?? ''),
+        categoryName:
+            typeof row.categoryName === 'string'
+                ? row.categoryName
+                : typeof row.category_name === 'string'
+                  ? row.category_name
+                  : undefined,
+        isFree: row.isFree === true || row.is_free === true,
     };
-};
+}
 
-const normalizeRows = (rows: SubCategoryRow[] | null | undefined): SubCategory[] =>
-    (rows ?? []).map((row) => ({
-        id: row.id,
-        subCategoryName: row.subCategoryName,
-        categoryId: row.categoryId,
-        categoryName: row.category?.categoryName,
-        isFree: row.isFree === true,
-    }));
+function documentIdsFromRow(row: Record<string, unknown>): string[] {
+    const docs = row.documentIds ?? row.document_ids;
+    if (!Array.isArray(docs)) return [];
+    return docs.map((id) => String(id));
+}
 
-export const fetchSubCategories = createAsyncThunk<
-    SubCategory[],
-    void,
-    { rejectValue: string }
->(
+async function readError(res: Response): Promise<string> {
+    const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+    return payload?.error || payload?.detail || `Request failed (${res.status})`;
+}
+
+export const fetchSubCategories = createAsyncThunk<SubCategory[], void, { rejectValue: string }>(
     'subcategory/fetchSubCategories',
     async (_, { rejectWithValue }) => {
         try {
-            const { data, error } = await getSupabase()
-                .from('sub_category')
-                .select(`
-                    *,
-                    category:categoryId (
-                        categoryName
-                    )
-                `)
-                .order('subCategoryName', { ascending: true });
-
-            if (error) throw error;
-            return normalizeRows(data as SubCategoryRow[]);
+            const res = await adminFetch('/api/admin/subcategories');
+            if (!res.ok) return rejectWithValue(await readError(res));
+            const payload = (await res.json()) as { data?: Record<string, unknown>[] };
+            return (payload.data ?? []).map(normalizeRow);
         } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : 'Failed to fetch subcategories';
-            return rejectWithValue(msg);
+            return rejectWithValue(e instanceof Error ? e.message : 'Failed to fetch subcategories');
         }
     }
 );
-
-const JUNCTION_TABLE = 'sub_category_documents';
 
 export const fetchSubCategoryDocumentIds = createAsyncThunk<
     string[],
     string,
     { rejectValue: string }
->(
-    'subcategory/fetchSubCategoryDocumentIds',
-    async (subCategoryId, { rejectWithValue }) => {
-        try {
-            const { data, error } = await getSupabase()
-                .from(JUNCTION_TABLE)
-                .select('documentId')
-                .eq('subCategoryId', subCategoryId);
-
-            if (error) throw error;
-            return (data ?? []).map((row: { documentId: string }) => row.documentId);
-        } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : 'Failed to fetch subcategory documents';
-            return rejectWithValue(msg);
-        }
+>('subcategory/fetchSubCategoryDocumentIds', async (subCategoryId, { rejectWithValue, getState }) => {
+    try {
+        const cached = (getState() as { subcategory: SubCategoryState }).subcategory
+            .documentIdsBySubCategoryId[subCategoryId];
+        if (cached) return cached;
+        const res = await adminFetch('/api/admin/subcategories');
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as { data?: Record<string, unknown>[] };
+        const row = (payload.data ?? []).find((item) => String(item.id) === subCategoryId);
+        return row ? documentIdsFromRow(row) : [];
+    } catch (e: unknown) {
+        return rejectWithValue(
+            e instanceof Error ? e.message : 'Failed to fetch subcategory documents'
+        );
     }
-);
+});
 
 export const fetchAllSubCategoryDocumentIds = createAsyncThunk<
     Record<string, string[]>,
     void,
     { rejectValue: string }
->(
-    'subcategory/fetchAllSubCategoryDocumentIds',
-    async (_, { rejectWithValue }) => {
-        try {
-            const { data, error } = await getSupabase()
-                .from(JUNCTION_TABLE)
-                .select('id, subCategoryId, documentId');
-
-            if (error) throw error;
-            const bySub: Record<string, string[]> = {};
-            for (const row of data ?? []) {
-                const subId = (row as { subCategoryId: string }).subCategoryId;
-                const docId = (row as { documentId: string }).documentId;
-                if (!bySub[subId]) bySub[subId] = [];
-                bySub[subId].push(docId);
-            }
-            return bySub;
-        } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : 'Failed to fetch subcategory documents';
-            return rejectWithValue(msg);
-        }
+>('subcategory/fetchAllSubCategoryDocumentIds', async (_, { rejectWithValue }) => {
+    try {
+        const res = await adminFetch('/api/admin/subcategories/document-map');
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as Record<string, string[]>;
+        return payload ?? {};
+    } catch (e: unknown) {
+        return rejectWithValue(
+            e instanceof Error ? e.message : 'Failed to fetch subcategory documents'
+        );
     }
-);
+});
 
 export const createSubCategory = createAsyncThunk<
     SubCategory,
     { subCategoryName: string; categoryId: string; isFree?: boolean; documentIds?: string[] },
     { rejectValue: string }
->(
-    'subcategory/createSubCategory',
-    async ({ subCategoryName, categoryId, isFree = false, documentIds }, { rejectWithValue }) => {
-        try {
-            const { data, error } = await getSupabase()
-                .from('sub_category')
-                .insert({ subCategoryName, categoryId, isFree: isFree === true })
-                .select(`
-                    *,
-                    category:categoryId (
-                        categoryName
-                    )
-                `)
-                .single();
-
-            if (error) throw error;
-            const subCategory = normalizeRows([data as SubCategoryRow])[0];
-            if (subCategory.id && documentIds?.length) {
-                const { error: junctionError } = await getSupabase()
-                    .from(JUNCTION_TABLE)
-                    .insert(documentIds.map((documentId) => ({ subCategoryId: subCategory.id, documentId })));
-                if (junctionError) throw junctionError;
-            }
-            logClientAdminActivity({
-                action: 'create',
-                resource_type: 'settings',
-                resource_id: subCategory.id,
-                summary: `Created subcategory ${subCategory.subCategoryName}`,
-                metadata: documentIds?.length ? { documentIds, isFree: subCategory.isFree } : { isFree: subCategory.isFree },
-            });
-            return subCategory;
-        } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : 'Failed to create subcategory';
-            return rejectWithValue(msg);
-        }
+>('subcategory/createSubCategory', async (body, { rejectWithValue }) => {
+    try {
+        const res = await adminFetch('/api/admin/subcategories', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                subCategoryName: body.subCategoryName,
+                categoryId: body.categoryId,
+                isFree: body.isFree === true,
+                documentIds: body.documentIds ?? [],
+            }),
+        });
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as { data?: Record<string, unknown> };
+        const created = normalizeRow(payload.data ?? {});
+        logClientAdminActivity({
+            action: 'create',
+            resource_type: 'settings',
+            resource_id: created.id,
+            summary: `Created subcategory ${created.subCategoryName}`,
+            metadata: {
+                isFree: created.isFree,
+                ...(body.documentIds?.length ? { documentIds: body.documentIds } : {}),
+            },
+        });
+        return created;
+    } catch (e: unknown) {
+        return rejectWithValue(e instanceof Error ? e.message : 'Failed to create subcategory');
     }
-);
+});
 
 export const updateSubCategory = createAsyncThunk<
     SubCategory,
-    { id: string; subCategoryName?: string; categoryId?: string; isFree?: boolean; documentIds?: string[] },
+    {
+        id: string;
+        subCategoryName?: string;
+        categoryId?: string;
+        isFree?: boolean;
+        documentIds?: string[];
+    },
     { rejectValue: string }
->(
-    'subcategory/updateSubCategory',
-    async ({ id, documentIds, ...updates }, { rejectWithValue }) => {
-        try {
-            const { data: existing, error: existingError } = await getSupabase()
-                .from('sub_category')
-                .select('*')
-                .eq('id', id)
-                .maybeSingle();
-            if (existingError) throw existingError;
-            if (!existing) return rejectWithValue('Subcategory not found');
-
-            const payload: Record<string, unknown> = { ...updates };
-            if (updates.isFree !== undefined) payload.isFree = updates.isFree === true;
-
-            const { data, error } = await getSupabase()
-                .from('sub_category')
-                .update(payload)
-                .eq('id', id)
-                .select(`
-                    *,
-                    category:categoryId (
-                        categoryName
-                    )
-                `)
-                .single();
-
-            if (error) throw error;
-            if (documentIds !== undefined) {
-                await getSupabase().from(JUNCTION_TABLE).delete().eq('subCategoryId', id);
-                if (documentIds.length) {
-                    const { error: junctionError } = await getSupabase()
-                        .from(JUNCTION_TABLE)
-                        .insert(documentIds.map((documentId) => ({ subCategoryId: id, documentId })));
-                    if (junctionError) throw junctionError;
-                }
-            }
-            const updated = normalizeRows([data as SubCategoryRow])[0];
-            const metadata = buildChangeMetadata(
-                existing as Record<string, unknown>,
-                updated as unknown as Record<string, unknown>,
-                Object.keys(payload)
-            );
-            if (documentIds !== undefined) {
-                metadata.documentIds = { before: null, after: documentIds };
-            }
-            logClientAdminActivity({
-                action: 'update',
-                resource_type: 'settings',
-                resource_id: id,
-                summary: `Updated subcategory ${updated.subCategoryName ?? id}`,
-                metadata,
-            });
-            return updated;
-        } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : 'Failed to update subcategory';
-            return rejectWithValue(msg);
+>('subcategory/updateSubCategory', async ({ id, documentIds, ...updates }, { rejectWithValue, getState }) => {
+    try {
+        const existing = (getState() as { subcategory: SubCategoryState }).subcategory.subCategories.find(
+            (s) => s.id === id
+        );
+        const body: Record<string, unknown> = { ...updates };
+        if (documentIds !== undefined) body.documentIds = documentIds;
+        const res = await adminFetch(`/api/admin/subcategories/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as { data?: Record<string, unknown> };
+        const updated = normalizeRow(payload.data ?? { id });
+        const metadata = existing
+            ? buildChangeMetadata(
+                  existing as unknown as Record<string, unknown>,
+                  updated as unknown as Record<string, unknown>,
+                  Object.keys(updates)
+              )
+            : {};
+        if (documentIds !== undefined) {
+            (metadata as Record<string, unknown>).documentIds = { before: null, after: documentIds };
         }
+        logClientAdminActivity({
+            action: 'update',
+            resource_type: 'settings',
+            resource_id: id,
+            summary: `Updated subcategory ${updated.subCategoryName ?? id}`,
+            metadata,
+        });
+        return updated;
+    } catch (e: unknown) {
+        return rejectWithValue(e instanceof Error ? e.message : 'Failed to update subcategory');
     }
-);
+});
 
-export const deleteSubCategory = createAsyncThunk<
-    string,
-    string,
-    { rejectValue: string }
->(
+export const deleteSubCategory = createAsyncThunk<string, string, { rejectValue: string }>(
     'subcategory/deleteSubCategory',
-    async (id, { rejectWithValue }) => {
+    async (id, { rejectWithValue, getState }) => {
         try {
-            const { data: existing, error: existingError } = await getSupabase()
-                .from('sub_category')
-                .select('subCategoryName')
-                .eq('id', id)
-                .maybeSingle();
-            if (existingError) throw existingError;
-
-            await getSupabase().from(JUNCTION_TABLE).delete().eq('subCategoryId', id);
-            const { error } = await getSupabase()
-                .from('sub_category')
-                .delete()
-                .eq('id', id);
-
-            if (error) throw error;
-            const row = existing as SubCategoryRow | null;
+            const existing = (getState() as { subcategory: SubCategoryState }).subcategory.subCategories.find(
+                (s) => s.id === id
+            );
+            const res = await adminFetch(`/api/admin/subcategories/${encodeURIComponent(id)}`, {
+                method: 'DELETE',
+            });
+            if (!res.ok) return rejectWithValue(await readError(res));
             logClientAdminActivity({
                 action: 'delete',
                 resource_type: 'settings',
                 resource_id: id,
-                summary: `Deleted subcategory ${row?.subCategoryName || id}`,
+                summary: `Deleted subcategory ${existing?.subCategoryName || id}`,
             });
             return id;
         } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : 'Failed to delete subcategory';
-            return rejectWithValue(msg);
+            return rejectWithValue(e instanceof Error ? e.message : 'Failed to delete subcategory');
         }
     }
 );
@@ -304,10 +247,8 @@ const subcategorySlice = createSlice({
             })
             .addCase(updateSubCategory.fulfilled, (state, action: PayloadAction<SubCategory>) => {
                 state.loading = false;
-                const index = state.subCategories.findIndex(sub => sub.id === action.payload.id);
-                if (index !== -1) {
-                    state.subCategories[index] = action.payload;
-                }
+                const index = state.subCategories.findIndex((sub) => sub.id === action.payload.id);
+                if (index !== -1) state.subCategories[index] = action.payload;
             })
             .addCase(updateSubCategory.rejected, (state, action) => {
                 state.loading = false;
@@ -319,21 +260,22 @@ const subcategorySlice = createSlice({
             })
             .addCase(deleteSubCategory.fulfilled, (state, action: PayloadAction<string>) => {
                 state.loading = false;
-                state.subCategories = state.subCategories.filter(sub => sub.id !== action.payload);
+                state.subCategories = state.subCategories.filter((sub) => sub.id !== action.payload);
             })
             .addCase(deleteSubCategory.rejected, (state, action) => {
                 state.loading = false;
                 state.error = (action.payload as string) || 'Failed to delete subcategory';
             })
             .addCase(fetchSubCategoryDocumentIds.fulfilled, (state, action) => {
-                const subCategoryId = action.meta.arg;
-                state.documentIdsBySubCategoryId[subCategoryId] = action.payload;
+                state.documentIdsBySubCategoryId[action.meta.arg] = action.payload;
             })
             .addCase(fetchAllSubCategoryDocumentIds.fulfilled, (state, action) => {
-                state.documentIdsBySubCategoryId = { ...state.documentIdsBySubCategoryId, ...action.payload };
+                state.documentIdsBySubCategoryId = {
+                    ...state.documentIdsBySubCategoryId,
+                    ...action.payload,
+                };
             });
     },
 });
 
 export default subcategorySlice.reducer;
-

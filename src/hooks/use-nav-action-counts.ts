@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { NavActionCounts } from '@/app/api/admin/nav-action-counts/route';
+import { legacyAdminFetch } from '@/lib/gcp-api-error';
 
 const EMPTY: NavActionCounts = {
     '/admin/finance/payout-request': 0,
@@ -29,14 +30,14 @@ export function useNavActionCounts(): {
     const [counts, setCounts] = useState<NavActionCounts>(EMPTY);
 
     const refresh = useCallback(() => {
-        void fetch('/api/admin/nav-action-counts', { cache: 'no-store' })
+        void legacyAdminFetch('/api/admin/nav-action-counts', { cache: 'no-store' })
             .then(async (response) => {
                 if (!response.ok) return;
                 const payload = (await response.json()) as { counts?: NavActionCounts };
                 if (payload.counts) setCounts({ ...EMPTY, ...payload.counts });
             })
             .catch(() => {
-                // keep last good counts
+                // banner already reported via legacyAdminFetch
             });
     }, []);
 

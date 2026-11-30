@@ -1,7 +1,9 @@
 "use client";
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { getSupabase } from "@/lib/supabaseClient";
+import { legacyAdminFetch, reportGcpApiError } from "@/lib/gcp-api-error";
+import { GCP_NO_SUPABASE } from "@/lib/gcp-branch";
+import { adminFetch } from "@/lib/admin-api";
 import {
 	fetchProviders,
 	Provider,
@@ -126,6 +128,7 @@ type JobRequestLiteRow = DashboardJobRequestRow;
 
 interface CustomerLiteRow {
 	created_at?: string | null;
+	createdAt?: string | null;
 }
 
 interface ProviderLiteRow {
@@ -283,8 +286,9 @@ function resolveProviderDate(provider: ProviderLiteRow): Date | null {
 }
 
 function resolveCustomerDate(customer: CustomerLiteRow): Date | null {
-	if (!customer.created_at) return null;
-	const date = new Date(customer.created_at);
+	const raw = customer.createdAt ?? customer.created_at;
+	if (!raw) return null;
+	const date = new Date(raw);
 	return Number.isNaN(date.getTime()) ? null : date;
 }
 
@@ -464,7 +468,7 @@ async function fetchWalletRowsForDashboard(): Promise<
 	WalletTransactionLiteRow[]
 > {
 	try {
-		const response = await fetch("/api/wallet-transactions");
+		const response = await adminFetch("/api/wallet-transactions");
 		if (!response.ok) return [];
 		const payload = (await response.json()) as {
 			data?: Array<WalletTransactionLiteRow & { created_date?: string | null }>;
@@ -581,39 +585,44 @@ function DashboardContent() {
 			if (providerSource.length === 0) {
 				try {
 					providerSource = await dispatch(fetchProviders()).unwrap();
-				} catch {
+				} catch (err: unknown) {
+					reportGcpApiError(
+						err instanceof Error ? err.message : GCP_NO_SUPABASE,
+					);
 					providerSource = [];
 				}
 			}
 
 			const [
 				walletRows,
-				{ data: bookings, error: bookingsError },
-				{ data: customerRows, error: customerError },
-				{ data: jobRequestRows, error: jobRequestError },
-				chapaBalanceResult,
+				bookingsResult,
+				customersResult,
+				jobRequestsResult,
 				analyticsResult,
 			] = await Promise.all([
 				fetchWalletRowsForDashboard(),
-				getSupabase()
-					.from("booked_service")
-					.select("*")
-					.or("is_archived.is.null,is_archived.eq.false")
-					.order("createdAt", { ascending: false }),
-				getSupabase().from("customer").select("created_at"),
-				getSupabase()
-					.from("job_request")
-					.select("id, createdAt, is_paid, price, title, status"),
-				fetch("/api/admin/chapa/balance")
+				adminFetch("/api/admin/bookings")
 					.then(async (response) => {
-						if (!response.ok) return null;
-						const payload = (await response.json()) as {
-							data?: { available_balance?: number; ledger_balance?: number };
-						};
-						return payload.data ?? null;
+						if (!response.ok) return { data: null as BookedServiceRow[] | null, error: true };
+						const payload = (await response.json()) as { data?: BookedServiceRow[] };
+						return { data: payload.data ?? [], error: false };
 					})
-					.catch(() => null),
-				fetch(`/api/admin/dashboard/analytics?range=${dashboardRange}`)
+					.catch(() => ({ data: null as BookedServiceRow[] | null, error: true })),
+				adminFetch("/api/admin/customers")
+					.then(async (response) => {
+						if (!response.ok) return { data: null as CustomerLiteRow[] | null, error: true };
+						const payload = (await response.json()) as { data?: CustomerLiteRow[] };
+						return { data: payload.data ?? [], error: false };
+					})
+					.catch(() => ({ data: null as CustomerLiteRow[] | null, error: true })),
+				adminFetch("/api/admin/job-requests")
+					.then(async (response) => {
+						if (!response.ok) return { data: null as JobRequestLiteRow[] | null, error: true };
+						const payload = (await response.json()) as { data?: JobRequestLiteRow[] };
+						return { data: payload.data ?? [], error: false };
+					})
+					.catch(() => ({ data: null as JobRequestLiteRow[] | null, error: true })),
+				legacyAdminFetch(`/api/admin/dashboard/analytics?range=${dashboardRange}`)
 					.then(async (response) => {
 						if (!response.ok) return null;
 						const payload = (await response.json()) as {
@@ -624,14 +633,19 @@ function DashboardContent() {
 					.catch(() => null),
 			]);
 
-			const chapaAvailableBalance =
-				typeof chapaBalanceResult?.available_balance === "number"
-					? chapaBalanceResult.available_balance
-					: null;
-			const chapaLedgerBalance =
-				typeof chapaBalanceResult?.ledger_balance === "number"
-					? chapaBalanceResult.ledger_balance
-					: null;
+			const bookings = bookingsResult.data;
+			const bookingsError = bookingsResult.error;
+			const customerRows = customersResult.data;
+			const customerError = customersResult.error;
+			const jobRequestRows = jobRequestsResult.data;
+			const jobRequestError = jobRequestsResult.error;
+
+			if (bookingsError) reportGcpApiError("Failed to load bookings for dashboard");
+			if (customerError) reportGcpApiError("Failed to load customers for dashboard");
+			if (jobRequestError) reportGcpApiError("Failed to load job requests for dashboard");
+
+			const chapaAvailableBalance: number | null = null;
+			const chapaLedgerBalance: number | null = null;
 
 			const rangedWalletRows = walletRows.filter((row) =>
 				isDateInRange(row.createdDate),
@@ -674,8 +688,9 @@ function DashboardContent() {
 			);
 			const normalizedCustomers = (customerRows ?? []) as CustomerLiteRow[];
 			const rangedCustomerCount = !customerError
-				? normalizedCustomers.filter((row) => isDateInRange(row.created_at))
-						.length
+				? normalizedCustomers.filter((row) =>
+						isDateInRange(row.createdAt ?? row.created_at),
+					).length
 				: 0;
 			setCustomerCount(rangedCustomerCount);
 			const userAcquisitionChart = buildUserAcquisitionChart(
@@ -856,12 +871,18 @@ function DashboardContent() {
 				});
 			}
 
-			const { data: withdrawalRows, error: withdrawalError } =
-				await getSupabase()
-					.from("withdrawal_history")
-					.select(
-						"id, providerId, paymentStatus, adminNote, paymentDate, createdDate",
-					);
+			const payoutResponse = await adminFetch("/api/payout/requests?limit=100");
+			const withdrawalError = !payoutResponse.ok;
+			if (withdrawalError) {
+				reportGcpApiError("Failed to load payout requests for dashboard");
+			}
+
+			const payoutPayload = withdrawalError
+				? null
+				: ((await payoutResponse.json().catch(() => null)) as {
+						data?: WithdrawalRow[];
+				  } | null);
+			const withdrawalRows = payoutPayload?.data ?? null;
 
 			if (!withdrawalError && withdrawalRows) {
 				const withdrawals = withdrawalRows as WithdrawalRow[];
@@ -879,8 +900,7 @@ function DashboardContent() {
 				> = {};
 				if (providerIds.length > 0) {
 					try {
-						const response = await fetch(
-							"/api/payout/provider-payment-methods",
+						const response = await adminFetch("/api/payout/provider-payment-methods",
 							{
 								method: "POST",
 								headers: { "Content-Type": "application/json" },

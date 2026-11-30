@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { adminFetch } from '@/lib/admin-api';
 
 interface RegisterCustomerAuthModalProps {
     open: boolean;
@@ -49,7 +50,7 @@ export function RegisterCustomerAuthModal({
         setSaving(true);
         setError(null);
         try {
-            const response = await fetch(`/api/admin/customers/${customerId}/register`, {
+            const response = await adminFetch(`/api/admin/customers/${customerId}/register`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({}),

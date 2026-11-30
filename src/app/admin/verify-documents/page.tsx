@@ -29,7 +29,7 @@ import {
     approveAllDocuments,
     reapproveAllRejectedDocuments,
 } from '@/features/verifyDocuments/verifyDocumentsSlice';
-import { getSupabase } from '@/lib/supabaseClient';
+import { adminFetch } from '@/lib/admin-api';
 import { sendSms, buildRecipient } from '@/lib/sms';
 import { cn } from '@/lib/utils';
 import { getDisplayImageUrl } from '@/lib/media-url';
@@ -82,17 +82,19 @@ const VerifyDocumentsPage = () => {
         const cached = phoneCacheRef.current[providerId];
         if (cached !== undefined) return cached;
         try {
-            const { data } = await getSupabase()
-                .from('provider')
-                .select('phoneNumber, countryCode')
-                .eq('id', providerId)
-                .single();
-
-            if (!data) {
+            const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}`);
+            if (!res.ok) {
                 phoneCacheRef.current[providerId] = '';
                 return '';
             }
-            const row = data as { phoneNumber?: string | null; countryCode?: string | null };
+            const payload = (await res.json()) as {
+                data?: { phoneNumber?: string | null; countryCode?: string | null };
+            };
+            const row = payload.data;
+            if (!row) {
+                phoneCacheRef.current[providerId] = '';
+                return '';
+            }
             const phone = row.phoneNumber ?? '';
             const code = row.countryCode ?? '';
             const recipient = buildRecipient(phone, code);

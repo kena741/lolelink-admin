@@ -42,10 +42,8 @@ export function extractSupabaseStoragePath(url: string): string | null {
 
 export function getRemovedStorageUrls(previous: string[], next: string[]): string[] {
     const nextSet = new Set(next);
-    return previous.filter((url) => {
-        if (!url || nextSet.has(url)) return false;
-        return extractSupabaseStoragePath(url) !== null;
-    });
+    // ponytail: delete any dropped http(s) media URL via admin storage API
+    return previous.filter((url) => Boolean(url) && !nextSet.has(url) && /^https?:\/\//i.test(url));
 }
 
 export function getServiceImageUrls(service: Record<string, unknown>): string[] {

@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import type { AdminRole, CreateRolePayload, UpdateRolePayload } from '../../../type/admin';
+import { adminFetch } from '@/lib/admin-api';
 
 interface AdminRoleState {
     roles: AdminRole[];
@@ -17,7 +18,7 @@ export const fetchAdminRoles = createAsyncThunk<AdminRole[], void, { rejectValue
     'adminRole/fetchAdminRoles',
     async (_, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/roles');
+            const response = await adminFetch('/api/admin/roles');
             const payload = (await response.json()) as { data?: AdminRole[]; error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to fetch roles');
             return payload.data ?? [];
@@ -32,7 +33,7 @@ export const createAdminRole = createAsyncThunk<AdminRole, CreateRolePayload, { 
     'adminRole/createAdminRole',
     async (payload, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/roles', {
+            const response = await adminFetch('/api/admin/roles', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -52,7 +53,7 @@ export const updateAdminRole = createAsyncThunk<AdminRole, UpdateRolePayload, { 
     'adminRole/updateAdminRole',
     async (payload, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/roles', {
+            const response = await adminFetch('/api/admin/roles', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -72,7 +73,7 @@ export const deleteAdminRole = createAsyncThunk<string, string, { rejectValue: s
     'adminRole/deleteAdminRole',
     async (id, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/roles', {
+            const response = await adminFetch('/api/admin/roles', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id }),

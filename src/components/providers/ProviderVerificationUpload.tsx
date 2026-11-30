@@ -11,6 +11,7 @@ import { fetchDocuments } from '@/features/document/documentSlice';
 import { fetchVerifyDocuments } from '@/features/verifyDocuments/verifyDocumentsSlice';
 import { uploadFilesToSupabase } from '@/lib/upload';
 import { getDisplayImageUrl } from '@/lib/media-url';
+import { adminFetch } from '@/lib/admin-api';
 
 interface ProviderVerificationUploadProps {
     providerId: string;
@@ -86,8 +87,7 @@ export function ProviderVerificationUpload({
                 `documentImage/${documentId}/${storageUserId}`
             );
 
-            const response = await fetch(
-                `/api/admin/providers/${encodeURIComponent(providerId)}/verify-documents`,
+            const response = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}/verify-documents`,
                 {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

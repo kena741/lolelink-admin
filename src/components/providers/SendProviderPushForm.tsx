@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Megaphone, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { adminFetch } from '@/lib/admin-api';
 
 interface SendProviderPushFormProps {
     providerId: string;
@@ -29,7 +30,7 @@ export function SendProviderPushForm({ providerId }: SendProviderPushFormProps) 
         let cancelled = false;
         void (async () => {
             try {
-                const response = await fetch(`/api/admin/push/providers/${providerId}`);
+                const response = await adminFetch(`/api/admin/push/providers/${providerId}`);
                 const data = (await response.json()) as Status & { error?: string };
                 if (!cancelled && response.ok) {
                     setStatus({
@@ -60,7 +61,7 @@ export function SendProviderPushForm({ providerId }: SendProviderPushFormProps) 
         if (!title.trim() || !body.trim()) return;
         setSending(true);
         try {
-            const response = await fetch(`/api/admin/push/providers/${providerId}`, {
+            const response = await adminFetch(`/api/admin/push/providers/${providerId}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title, body, route }),
