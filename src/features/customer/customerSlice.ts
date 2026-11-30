@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { getSupabase } from "@/lib/supabaseClient";
+import { adminFetch } from '@/lib/admin-api';
 import {
     getClientSupabaseTarget,
     getEdgeFunctionsBaseUrl,
@@ -265,16 +266,21 @@ export const convertToProvider = createAsyncThunk<
     "customer/convertToProvider",
     async (customerId, { rejectWithValue }) => {
         try {
-            const res = await fetch("/api/convert-to-provider", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ customerId }),
-            });
+            const res = await adminFetch(
+                `/api/admin/customers/${encodeURIComponent(customerId)}/convert-to-provider`,
+                { method: "POST" },
+            );
             const result = await res.json();
             if (!res.ok) {
-                return rejectWithValue(result.error || "Failed to convert customer");
+                return rejectWithValue(result.error || result.detail || "Failed to convert customer");
             }
-            return { providerId: result.data.id as string };
+            const providerId =
+                (result?.data?.id as string | undefined) ||
+                (result?.id as string | undefined);
+            if (!providerId) {
+                return rejectWithValue("Convert succeeded but provider id missing");
+            }
+            return { providerId };
         } catch {
             return rejectWithValue("Network error while converting customer");
         }
@@ -287,7 +293,7 @@ export const archiveCustomer = createAsyncThunk<
     { rejectValue: string }
 >("customer/archiveCustomer", async (customerId, { rejectWithValue }) => {
     try {
-        const res = await fetch(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
+        const res = await adminFetch(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "archive" }),
@@ -308,7 +314,7 @@ export const restoreCustomer = createAsyncThunk<
     { rejectValue: string }
 >("customer/restoreCustomer", async (customerId, { rejectWithValue }) => {
     try {
-        const res = await fetch(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
+        const res = await adminFetch(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "restore" }),
@@ -325,7 +331,7 @@ export const deleteCustomer = createAsyncThunk<string, string, { rejectValue: st
     "customer/deleteCustomer",
     async (customerId, { rejectWithValue }) => {
         try {
-            const res = await fetch(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
+            const res = await adminFetch(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
                 method: "DELETE",
             });
             const result = (await res.json()) as { error?: string };

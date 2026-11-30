@@ -2,6 +2,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
+import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
     AdminLoadingRow,
@@ -119,7 +120,7 @@ function PayoutRequestPageContent() {
             providerId: request.providerId,
             withdrawalId: request.id,
         });
-        const response = await fetch(`/api/payout/provider-wallet-analysis?${params.toString()}`);
+        const response = await adminFetch(`/api/payout/provider-wallet-analysis?${params.toString()}`);
         const payload = (await response.json()) as {
             data?: ProviderPayoutAnalysis;
             error?: string;
@@ -298,7 +299,7 @@ function PayoutRequestPageContent() {
         if (!canWriteFinance) return;
         setProcessingId(withdrawalId);
         try {
-            const response = await fetch('/api/payout/chapa-verify-transfer', {
+            const response = await adminFetch('/api/payout/chapa-verify-transfer', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ withdrawalId }),
@@ -362,7 +363,7 @@ function PayoutRequestPageContent() {
                     autoVerifyInFlightRef.current.add(id);
                     autoVerifyLastAttemptMsRef.current[id] = Date.now();
                     try {
-                        const response = await fetch('/api/payout/chapa-verify-transfer', {
+                        const response = await adminFetch('/api/payout/chapa-verify-transfer', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ withdrawalId: id }),

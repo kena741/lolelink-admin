@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { adminFetch } from '@/lib/admin-api';
 import {
     createBooking,
     initiateBookingPayment,
@@ -386,7 +387,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
         let cancelled = false;
         void (async () => {
             try {
-                await fetch('/api/admin/customers/admin-booker');
+                await adminFetch('/api/admin/customers/admin-booker');
             } catch {
                 // list still loads; create will fail clearly if ensure never ran
             }

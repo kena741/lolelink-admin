@@ -5,6 +5,7 @@ import { Landmark, Loader2, Pencil, Save, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { adminFetch } from '@/lib/admin-api';
 
 interface BankDetails {
     id: string;
@@ -123,7 +124,7 @@ export function ProviderBankInfo({ providerId, canEdit }: ProviderBankInfoProps)
         setLoading(true);
         setError(null);
         try {
-            const res = await fetch(`/api/admin/providers/${providerId}/bank-details`);
+            const res = await adminFetch(`/api/admin/providers/${providerId}/bank-details`);
             const payload = (await res.json()) as { data?: BankDetails | null; error?: string };
             if (!res.ok) throw new Error(payload.error || 'Failed to load bank details');
             const next = payload.data ?? null;
@@ -200,7 +201,7 @@ export function ProviderBankInfo({ providerId, canEdit }: ProviderBankInfoProps)
         setError(null);
         setMessage(null);
         try {
-            const res = await fetch(`/api/admin/providers/${providerId}/bank-details`, {
+            const res = await adminFetch(`/api/admin/providers/${providerId}/bank-details`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

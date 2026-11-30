@@ -2,6 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { getSupabase } from '@/lib/supabaseClient';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { formatWithdrawalAmountEtb } from '@/lib/payout-activity-log';
+import { adminFetch } from '@/lib/admin-api';
 
 export interface PayoutRequest {
     id: string;
@@ -125,7 +126,7 @@ async function createPayoutNotification(payload: {
     action_url?: string;
     dedupe_key?: string;
 }): Promise<void> {
-    await fetch('/api/payout/create-notification', {
+    await adminFetch('/api/payout/create-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -140,7 +141,7 @@ async function notifyPayoutPush(payload: {
 }): Promise<void> {
     if (!payload.providerId) return;
     try {
-        await fetch('/api/admin/push/notify', {
+        await adminFetch('/api/admin/push/notify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -194,7 +195,7 @@ function toBankDetailsFromPaymentMethod(method: ProviderPaymentMethodRow): BankD
 // to avoid client-side RLS restrictions.
 
 async function fetchPaymentMethodsByProviderIds(providerIds: string[]): Promise<Record<string, BankDetailsRow | null>> {
-    const response = await fetch('/api/payout/provider-payment-methods', {
+    const response = await adminFetch('/api/payout/provider-payment-methods', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ providerIds }),
@@ -290,7 +291,7 @@ export const approvePayoutRequest = createAsyncThunk<
     'payout/approvePayoutRequest',
     async ({ id, adminNote }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/review', {
+            const response = await adminFetch('/api/payout/review', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -372,7 +373,7 @@ export const rejectPayoutRequest = createAsyncThunk<
                 return rejectWithValue('Rejection reason is required');
             }
 
-            const response = await fetch('/api/payout/review', {
+            const response = await adminFetch('/api/payout/review', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -450,7 +451,7 @@ export const completePayoutRequest = createAsyncThunk<
     'payout/completePayoutRequest',
     async ({ id, adminNote }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/complete', {
+            const response = await adminFetch('/api/payout/complete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ withdrawalId: id, adminNote }),
@@ -540,7 +541,7 @@ export const sendPayoutViaChapa = createAsyncThunk<
     'payout/sendPayoutViaChapa',
     async ({ id }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/chapa-transfer', {
+            const response = await adminFetch('/api/payout/chapa-transfer', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ withdrawalId: id }),
@@ -637,7 +638,7 @@ export const processBookingPayout = createAsyncThunk<
     'payout/processBookingPayout',
     async ({ bookingId }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/payout/process-booking', {
+            const response = await adminFetch('/api/payout/process-booking', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ bookingId }),

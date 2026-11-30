@@ -1,3 +1,4 @@
+import { adminFetch } from '@/lib/admin-api';
 export interface OpsDeskAlertPrefs {
     sound: boolean;
     desktop: boolean;
@@ -153,7 +154,7 @@ export async function requestOpsAlertSms(input: {
     count?: number;
 }): Promise<void> {
     try {
-        await fetch('/api/admin/ops-alert', {
+        await adminFetch('/api/admin/ops-alert', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(input),

@@ -1,4 +1,5 @@
 import { sendSmsUpstream } from '@/lib/broadcast-notify';
+import { adminFetch } from '@/lib/admin-api';
 
 export function buildRecipient(phone?: string | null, countryCode?: string | null): string {
     let p = (phone ?? '').toString().trim();
@@ -23,7 +24,7 @@ export async function sendSms(
     // Browser → same-origin admin proxy (forwards admin session Bearer upstream).
     if (typeof window !== 'undefined') {
         try {
-            const res = await fetch('/api/sms/send', {
+            const res = await adminFetch('/api/sms/send', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ recipient, message, callback: '' }),

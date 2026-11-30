@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Plus, Trash2, X, ChevronDown } from 'lucide-react';
 import AdminPageHeader from '@/components/AdminPageHeader';
+import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
     AdminLoadingRow,
@@ -645,7 +646,7 @@ export default function MarketingTrackerPage() {
         setError(null);
         try {
             const queryParam = sheetId ? `?sheet_id=${encodeURIComponent(sheetId)}` : '';
-            const response = await fetch(`/api/admin/marketing-tracker${queryParam}`);
+            const response = await adminFetch(`/api/admin/marketing-tracker${queryParam}`);
             const payload = (await response.json()) as {
                 sheets?: MarketingTrackerSheet[];
                 active_sheet_id?: string | null;
@@ -702,8 +703,7 @@ export default function MarketingTrackerPage() {
                     inflightCellSaves.current += 1;
                     refreshUnsavedCount();
                     try {
-                        const response = await fetch(
-                            `/api/admin/marketing-tracker/rows/${resolvedRowId}`,
+                        const response = await adminFetch(`/api/admin/marketing-tracker/rows/${resolvedRowId}`,
                             {
                                 method: 'PATCH',
                                 headers: { 'Content-Type': 'application/json' },
@@ -861,7 +861,7 @@ export default function MarketingTrackerPage() {
     const saveColumnWidth = useCallback(async (columnId: string, widthPx: number) => {
         if (!canWriteCatalog) return;
         if (isLocalId(columnId)) return;
-        const response = await fetch(`/api/admin/marketing-tracker/columns/${columnId}`, {
+        const response = await adminFetch(`/api/admin/marketing-tracker/columns/${columnId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ width_px: widthPx }),
@@ -968,7 +968,7 @@ export default function MarketingTrackerPage() {
                     }
                 }
 
-                const response = await fetch('/api/admin/marketing-tracker/rows', {
+                const response = await adminFetch('/api/admin/marketing-tracker/rows', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body),
@@ -980,7 +980,7 @@ export default function MarketingTrackerPage() {
 
                 let savedRow = payload.row;
                 if (initialValues && Object.keys(initialValues).length > 0) {
-                    const patchResponse = await fetch(`/api/admin/marketing-tracker/rows/${savedRow.id}`, {
+                    const patchResponse = await adminFetch(`/api/admin/marketing-tracker/rows/${savedRow.id}`, {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ values: initialValues }),
@@ -1161,7 +1161,7 @@ export default function MarketingTrackerPage() {
         }
 
         try {
-            const response = await fetch(`/api/admin/marketing-tracker/rows/${rowId}`, { method: 'DELETE' });
+            const response = await adminFetch(`/api/admin/marketing-tracker/rows/${rowId}`, { method: 'DELETE' });
             const payload = (await response.json()) as { error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to delete row');
             setRows((current) => current.filter((row) => row.id !== rowId));
@@ -1203,7 +1203,7 @@ export default function MarketingTrackerPage() {
         );
 
         try {
-            const response = await fetch(`/api/admin/marketing-tracker/columns/${columnId}`, {
+            const response = await adminFetch(`/api/admin/marketing-tracker/columns/${columnId}`, {
                 method: 'DELETE',
             });
             const payload = (await response.json()) as { error?: string };
@@ -1262,7 +1262,7 @@ export default function MarketingTrackerPage() {
         if (isLocalId(sheetId)) return;
 
         try {
-            const response = await fetch(`/api/admin/marketing-tracker/sheets/${sheetId}`, {
+            const response = await adminFetch(`/api/admin/marketing-tracker/sheets/${sheetId}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name: trimmed }),
@@ -1327,7 +1327,7 @@ export default function MarketingTrackerPage() {
         }
 
         try {
-            const response = await fetch(`/api/admin/marketing-tracker/sheets/${sheetId}`, {
+            const response = await adminFetch(`/api/admin/marketing-tracker/sheets/${sheetId}`, {
                 method: 'DELETE',
             });
             const payload = (await response.json()) as { error?: string };
@@ -1414,7 +1414,7 @@ export default function MarketingTrackerPage() {
         void (async () => {
             try {
                 const sheetId = await resolveSheetId(activeSheetId);
-                const response = await fetch('/api/admin/marketing-tracker/columns', {
+                const response = await adminFetch('/api/admin/marketing-tracker/columns', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ sheet_id: sheetId, label, column_type: columnTypeParam }),
@@ -1457,7 +1457,7 @@ export default function MarketingTrackerPage() {
         setAddSheetOpen(false);
 
         const createPromise = (async () => {
-            const response = await fetch('/api/admin/marketing-tracker/sheets', {
+            const response = await adminFetch('/api/admin/marketing-tracker/sheets', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name }),

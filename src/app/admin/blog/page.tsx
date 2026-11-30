@@ -5,6 +5,7 @@ import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminP
 import BlogRichTextEditor from '@/components/BlogRichTextEditor';
 import { StorageImage } from '@/components/StorageImage';
 import { RefreshCw, Plus, Edit, Trash2, X, Upload, ExternalLink, MessageSquare, Eye, Heart } from 'lucide-react';
+import { adminFetch } from '@/lib/admin-api';
 import {
     fetchBlogPosts,
     createBlogPost,
@@ -237,7 +238,7 @@ const BlogPage = () => {
         setCommentsLoading(true);
         setComments([]);
         try {
-            const res = await fetch(`/api/blog-posts/${post.id}/comments`);
+            const res = await adminFetch(`/api/blog-posts/${post.id}/comments`);
             const payload = (await res.json()) as {
                 data?: Array<{
                     id: string;
@@ -264,7 +265,7 @@ const BlogPage = () => {
         if (!commentsPost) return;
         setCommentBusyId(commentId);
         try {
-            const res = await fetch(`/api/blog-posts/${commentsPost.id}/comments`, {
+            const res = await adminFetch(`/api/blog-posts/${commentsPost.id}/comments`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ commentId, status }),
@@ -287,7 +288,7 @@ const BlogPage = () => {
         if (!commentsPost || !confirm('Delete this comment?')) return;
         setCommentBusyId(commentId);
         try {
-            const res = await fetch(`/api/blog-posts/${commentsPost.id}/comments`, {
+            const res = await adminFetch(`/api/blog-posts/${commentsPost.id}/comments`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ commentId }),

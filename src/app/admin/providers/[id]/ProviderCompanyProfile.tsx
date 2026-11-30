@@ -5,6 +5,7 @@ import { Building2, ExternalLink, Loader2, Pencil } from 'lucide-react';
 import { StorageImage } from '@/components/StorageImage';
 import { formatAdminDateTimeUtc } from '@/lib/admin-datetime';
 import { getDisplayImageUrl } from '@/lib/media-url';
+import { adminFetch } from '@/lib/admin-api';
 import {
     companyVerificationTone,
     formatCompanyVerificationStatus,
@@ -115,7 +116,7 @@ export function ProviderCompanyProfile({ providerId }: ProviderCompanyProfilePro
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`/api/admin/providers/${providerId}/company`);
+            const response = await adminFetch(`/api/admin/providers/${providerId}/company`);
             const payload = (await response.json()) as {
                 data?: {
                     company: ProviderCompany | null;
@@ -157,7 +158,7 @@ export function ProviderCompanyProfile({ providerId }: ProviderCompanyProfilePro
         setSaveLoading(true);
         setSaveError(null);
         try {
-            const response = await fetch(`/api/admin/providers/${providerId}/company`, {
+            const response = await adminFetch(`/api/admin/providers/${providerId}/company`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

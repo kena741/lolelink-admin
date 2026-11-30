@@ -5,6 +5,7 @@ import { fetchAllBookings, fetchBookingById, clearSingle, deleteBooking, verifyB
 import type { BookingSettlementPayload } from "./BookingSettlementPanel";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import AdminPageHeader, { adminHeaderButtonClassName } from "@/components/AdminPageHeader";
+import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
     AdminShell,
@@ -593,7 +594,7 @@ const BookingsPage = () => {
     };
 
     const handleSaveFollowUp = async (id: string, note: string) => {
-        const response = await fetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
+        const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ admin_note: note || null }),

@@ -1,3 +1,4 @@
+import { adminFetch } from '@/lib/admin-api';
 export interface RecordAdminActivityInput {
     action: string;
     resource_type: string;
@@ -8,7 +9,7 @@ export interface RecordAdminActivityInput {
 
 export async function recordAdminActivity(input: RecordAdminActivityInput): Promise<boolean> {
     try {
-        const response = await fetch('/api/admin/activity-logs', {
+        const response = await adminFetch('/api/admin/activity-logs', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(input),

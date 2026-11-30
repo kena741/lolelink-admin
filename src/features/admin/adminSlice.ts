@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import type { AdminUser, CreateAdminPayload, UpdateAdminPayload } from '../../../type/admin';
+import { adminFetch } from '@/lib/admin-api';
 
 interface AdminState {
     admins: AdminUser[];
@@ -17,7 +18,7 @@ export const fetchAdmins = createAsyncThunk<AdminUser[], void, { rejectValue: st
     'admin/fetchAdmins',
     async (_, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/admins');
+            const response = await adminFetch('/api/admin/admins');
             const payload = (await response.json()) as { data?: AdminUser[]; error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to fetch admins');
             return payload.data ?? [];
@@ -32,7 +33,7 @@ export const createAdmin = createAsyncThunk<AdminUser, CreateAdminPayload, { rej
     'admin/createAdmin',
     async (payload, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/admins', {
+            const response = await adminFetch('/api/admin/admins', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -56,7 +57,7 @@ export const updateAdmin = createAsyncThunk<
     'admin/updateAdmin',
     async ({ id, updates }, { rejectWithValue }) => {
         try {
-            const response = await fetch(`/api/admin/admins/${encodeURIComponent(id)}`, {
+            const response = await adminFetch(`/api/admin/admins/${encodeURIComponent(id)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(updates),
@@ -76,7 +77,7 @@ export const deleteAdmin = createAsyncThunk<string, string, { rejectValue: strin
     'admin/deleteAdmin',
     async (id, { rejectWithValue }) => {
         try {
-            const response = await fetch(`/api/admin/admins/${encodeURIComponent(id)}`, {
+            const response = await adminFetch(`/api/admin/admins/${encodeURIComponent(id)}`, {
                 method: 'DELETE',
             });
             const result = (await response.json()) as { error?: string };

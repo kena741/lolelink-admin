@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { adminFetch } from '@/lib/admin-api';
 import {
     Dialog,
     DialogBody,
@@ -115,7 +116,7 @@ export function BulkLeadCustomersModal({ open, onClose, onCreated }: BulkLeadCus
 
         setSaving(true);
         try {
-            const response = await fetch('/api/admin/customers/bulk-leads', {
+            const response = await adminFetch('/api/admin/customers/bulk-leads', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ leads: parsed.leads }),

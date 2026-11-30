@@ -2,6 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import { getSupabase } from "@/lib/supabaseClient";
 import { logClientAdminActivity } from "@/lib/record-admin-activity";
 import { buildChangeMetadata } from "@/lib/activity-log-changes";
+import { adminFetch } from '@/lib/admin-api';
 
 export interface Provider {
     id: string;
@@ -341,7 +342,7 @@ export const updateProvider = createAsyncThunk<
             return rejectWithValue("No valid fields to update");
         }
 
-        const response = await fetch(`/api/admin/providers/${id}`, {
+        const response = await adminFetch(`/api/admin/providers/${id}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
@@ -380,7 +381,7 @@ export const initiateActivationPayment = createAsyncThunk<
 >(
     "provider/initiateActivationPayment",
     async ({ providerId, feeAmount }, { rejectWithValue }) => {
-        const response = await fetch('/api/provider/activate-payment', {
+        const response = await adminFetch('/api/provider/activate-payment', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ providerId, mode: 'chapa', feeAmount }),
@@ -410,7 +411,7 @@ export const verifyActivationPayment = createAsyncThunk<
 >(
     "provider/verifyActivationPayment",
     async ({ providerId }, { rejectWithValue }) => {
-        const response = await fetch('/api/provider/activate-payment/verify', {
+        const response = await adminFetch('/api/provider/activate-payment/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ providerId }),
@@ -442,7 +443,7 @@ export const markActivationPaid = createAsyncThunk<
 >(
     "provider/markActivationPaid",
     async ({ providerId, feeAmount, txRef, note }, { rejectWithValue }) => {
-        const response = await fetch('/api/provider/activate-payment', {
+        const response = await adminFetch('/api/provider/activate-payment', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ providerId, mode: 'manual', feeAmount, txRef, note }),
@@ -470,7 +471,7 @@ export const archiveProvider = createAsyncThunk<
     { rejectValue: string }
 >("provider/archiveProvider", async (providerId, { rejectWithValue }) => {
     try {
-        const res = await fetch(`/api/admin/providers/${encodeURIComponent(providerId)}`, {
+        const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "archive" }),
@@ -491,7 +492,7 @@ export const restoreProvider = createAsyncThunk<
     { rejectValue: string }
 >("provider/restoreProvider", async (providerId, { rejectWithValue }) => {
     try {
-        const res = await fetch(`/api/admin/providers/${encodeURIComponent(providerId)}`, {
+        const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "restore" }),
@@ -508,7 +509,7 @@ export const deleteProvider = createAsyncThunk<string, string, { rejectValue: st
     "provider/deleteProvider",
     async (providerId, { rejectWithValue }) => {
         try {
-            const res = await fetch(`/api/admin/providers/${encodeURIComponent(providerId)}`, {
+            const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}`, {
                 method: "DELETE",
             });
             const result = (await res.json()) as { error?: string };

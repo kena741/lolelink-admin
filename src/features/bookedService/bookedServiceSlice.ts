@@ -5,6 +5,7 @@ import { BOOKING_PAYMENT_STATUS, resolveBookingPaymentStatus, type BookedService
 import { getSupabase } from '@/lib/supabaseClient';
 import { readAuthUserId } from '@/lib/wallet-transaction-user';
 import { bookingsApi, type BookingDetailResponseItem } from './bookingsApi';
+import { adminFetch } from '@/lib/admin-api';
 
 function mapBookingDetailToBookedService(item: BookingDetailResponseItem): BookedService {
     return {
@@ -487,7 +488,7 @@ export const createBooking = createAsyncThunk<
     { rejectValue: string }
 >('bookedService/createBooking', async (input, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/admin/bookings', {
+        const response = await adminFetch('/api/admin/bookings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(input),
@@ -511,7 +512,7 @@ export const initiateBookingPayment = createAsyncThunk<
     { rejectValue: string }
 >('bookedService/initiateBookingPayment', async ({ bookingId, phone_number }, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/admin/bookings/payment', {
+        const response = await adminFetch('/api/admin/bookings/payment', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ bookingId, phone_number }),
@@ -534,7 +535,7 @@ export const verifyBookingPayment = createAsyncThunk<
     { rejectValue: string }
 >('bookedService/verifyBookingPayment', async ({ bookingId }, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/admin/bookings/payment/verify', {
+        const response = await adminFetch('/api/admin/bookings/payment/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ bookingId }),
@@ -563,8 +564,7 @@ export const recollectBookingPayment = createAsyncThunk<
     { rejectValue: string }
 >('bookedService/recollectBookingPayment', async ({ bookingId, mode }, { rejectWithValue }) => {
     try {
-        const response = await fetch(
-            `/api/admin/bookings/${encodeURIComponent(bookingId)}/recollect-payment`,
+        const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/recollect-payment`,
             {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -622,8 +622,7 @@ export const settleBookingPayment = createAsyncThunk<
     { rejectValue: string }
 >('bookedService/settleBookingPayment', async (args, { rejectWithValue }) => {
     try {
-        const response = await fetch(
-            `/api/admin/bookings/${encodeURIComponent(args.bookingId)}/settle-payment`,
+        const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(args.bookingId)}/settle-payment`,
             {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -677,7 +676,7 @@ export const deleteBooking = createAsyncThunk<
     { rejectValue: string }
 >('bookedService/deleteBooking', async (bookingId, { rejectWithValue }) => {
     try {
-        const response = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
+        const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
             method: 'DELETE',
         });
 
@@ -715,7 +714,7 @@ export const updateBookingStatus = createAsyncThunk<
     'bookedService/updateBookingStatus',
     async ({ bookingId, status, applyCommission, commissionPercent }, { rejectWithValue }) => {
         try {
-            const response = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
+            const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { adminFetch } from '@/lib/admin-api';
 
 export type BlogPostStatus = 'draft' | 'published';
 
@@ -83,7 +84,7 @@ export const fetchBlogPosts = createAsyncThunk<
     { rejectValue: string }
 >('blog/fetchBlogPosts', async (_, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/blog-posts');
+        const response = await adminFetch('/api/blog-posts');
         const payload = (await response.json()) as { data?: BlogPostRow[]; error?: string };
         if (!response.ok) throw new Error(payload.error || 'Failed to fetch blog posts');
         return normalizeRows(payload.data ?? []);
@@ -99,7 +100,7 @@ export const createBlogPost = createAsyncThunk<
     { rejectValue: string }
 >('blog/createBlogPost', async (input, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/blog-posts', {
+        const response = await adminFetch('/api/blog-posts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(input),
@@ -119,7 +120,7 @@ export const updateBlogPost = createAsyncThunk<
     { rejectValue: string }
 >('blog/updateBlogPost', async ({ id, ...updates }, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/blog-posts', {
+        const response = await adminFetch('/api/blog-posts', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id, ...updates }),
@@ -139,7 +140,7 @@ export const deleteBlogPost = createAsyncThunk<
     { rejectValue: string }
 >('blog/deleteBlogPost', async (id, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/blog-posts', {
+        const response = await adminFetch('/api/blog-posts', {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id }),

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
+import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
     AdminFilterPanel,
@@ -74,7 +75,7 @@ const JobRequestsPage = () => {
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch('/api/job-requests', { method: 'GET' });
+            const response = await adminFetch('/api/job-requests', { method: 'GET' });
             const payload = (await response.json()) as { data?: JobRequestRow[]; error?: string };
             if (!response.ok)
                 throw new Error(payload.error || 'Failed to load job requests');
@@ -96,7 +97,7 @@ const JobRequestsPage = () => {
         setUpdatingId(id);
         setError(null);
         try {
-            const response = await fetch('/api/job-requests', {
+            const response = await adminFetch('/api/job-requests', {
                 method: 'PATCH',
                 headers: {
                     'Content-Type': 'application/json',
@@ -136,7 +137,7 @@ const JobRequestsPage = () => {
         setActionBusy(true);
         setError(null);
         try {
-            const response = await fetch('/api/job-requests', {
+            const response = await adminFetch('/api/job-requests', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -173,7 +174,7 @@ const JobRequestsPage = () => {
         setActionBusy(true);
         setError(null);
         try {
-            const response = await fetch('/api/job-requests', {
+            const response = await adminFetch('/api/job-requests', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: deleteItem.id }),

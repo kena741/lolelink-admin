@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { ArrowRight, FileText, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { adminFetch } from '@/lib/admin-api';
 import {
     ADMIN_DOCUMENT_CATEGORY_LABELS,
     type AdminDocument,
@@ -46,8 +47,8 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
         setError(null);
         try {
             const [documentsRes, deliveriesRes] = await Promise.all([
-                fetch('/api/admin/internal-documents'),
-                fetch(`/api/admin/providers/${encodeURIComponent(providerId)}/document-deliveries`),
+                adminFetch('/api/admin/internal-documents'),
+                adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}/document-deliveries`),
             ]);
 
             const documentsPayload = (await documentsRes.json()) as {
@@ -92,8 +93,7 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
         setError(null);
         setMessage(null);
         try {
-            const res = await fetch(
-                `/api/admin/providers/${encodeURIComponent(providerId)}/document-deliveries`,
+            const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}/document-deliveries`,
                 {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

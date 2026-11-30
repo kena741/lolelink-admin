@@ -6,6 +6,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } fr
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { adminFetch } from '@/lib/admin-api';
 
 type UserKind = 'customer' | 'provider';
 
@@ -90,7 +91,7 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
         setSaving(true);
         setError(null);
         try {
-            const response = await fetch(endpoint, {
+            const response = await adminFetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { adminFetch } from '@/lib/admin-api';
 import {
     CheckCircle2,
     ExternalLink,
@@ -160,7 +161,7 @@ export function ProviderServiceHistory({
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`/api/admin/providers/${providerId}/bookings`);
+            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`);
             const payload = (await response.json()) as {
                 data?: ProviderBookingRow[];
                 stats?: ServiceHistoryStats;
@@ -360,7 +361,7 @@ export function ProviderServiceHistory({
         setAssigningBookingId(bookingId);
         try {
             const nextHandymanId = await resolveWorkerSelection(nextValue);
-            const response = await fetch(`/api/admin/providers/${providerId}/bookings`, {
+            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -415,7 +416,7 @@ export function ProviderServiceHistory({
         setSuccessMessage(null);
         try {
             const resolvedHandymanId = await resolveHandymanIdForSubmit();
-            const response = await fetch(`/api/admin/providers/${providerId}/bookings`, {
+            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1006,8 +1007,7 @@ export function ProviderServiceHistory({
                                             value={item.followUp || ''}
                                             disabled={!canWriteBookings}
                                             onSave={async (followUp) => {
-                                                const response = await fetch(
-                                                    `/api/admin/providers/${providerId}/bookings`,
+                                                const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`,
                                                     {
                                                         method: 'PATCH',
                                                         headers: { 'Content-Type': 'application/json' },

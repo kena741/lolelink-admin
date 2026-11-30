@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { adminFetch } from '@/lib/admin-api';
 
 export interface Banner {
     id: number;
@@ -49,7 +50,7 @@ export const fetchBanners = createAsyncThunk<
     'banner/fetchBanners',
     async (_, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/banners');
+            const response = await adminFetch('/api/banners');
             const payload = (await response.json()) as { data?: BannerRow[]; error?: string };
             if (!response.ok)
                 throw new Error(payload.error || 'Failed to fetch banners');
@@ -69,7 +70,7 @@ export const createBanner = createAsyncThunk<
     'banner/createBanner',
     async (bannerData, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/banners', {
+            const response = await adminFetch('/api/banners', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -95,7 +96,7 @@ export const updateBanner = createAsyncThunk<
     'banner/updateBanner',
     async ({ id, ...updates }, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/banners', {
+            const response = await adminFetch('/api/banners', {
                 method: 'PATCH',
                 headers: {
                     'Content-Type': 'application/json',
@@ -121,7 +122,7 @@ export const deleteBanner = createAsyncThunk<
     'banner/deleteBanner',
     async (id, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/banners', {
+            const response = await adminFetch('/api/banners', {
                 method: 'DELETE',
                 headers: {
                     'Content-Type': 'application/json',

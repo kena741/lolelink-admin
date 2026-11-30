@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { getSupabase } from '@/lib/supabaseClient';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
+import { adminFetch } from '@/lib/admin-api';
 
 export interface AppSettings {
     appColor?: string;
@@ -483,7 +484,7 @@ export const updateSettings = createAsyncThunk<
     'settings/updateSettings',
     async (updates, { rejectWithValue }) => {
         try {
-            const response = await fetch('/api/admin/settings', {
+            const response = await adminFetch('/api/admin/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(updates),

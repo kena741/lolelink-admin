@@ -14,6 +14,7 @@ import { fetchVerifyDocuments } from '@/features/verifyDocuments/verifyDocuments
 import { fetchPayoutRequests } from '@/features/payout/payoutSlice';
 import { getDisplayImageUrl, resolveProfileImageUrl } from '@/lib/media-url';
 import { isBrowserInlineImage } from '@/lib/document-media';
+import { adminFetch } from '@/lib/admin-api';
 import {
     filterServiceDiscountInput,
     getServiceDiscountError,
@@ -171,7 +172,7 @@ export default function ProviderDetailPage() {
         setNotifyStatusLoading(true);
         void (async () => {
             try {
-                const response = await fetch(`/api/admin/push/providers/${id}`);
+                const response = await adminFetch(`/api/admin/push/providers/${id}`);
                 const data = (await response.json()) as ProviderNotifyStatus;
                 if (!cancelled && response.ok) setNotifyStatus(data);
             } catch {

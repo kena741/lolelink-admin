@@ -1,6 +1,7 @@
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { WalletTransactionEventId } from '@/lib/wallet-transaction-display';
 import type { WalletTransactionIssue } from '@/lib/wallet-transaction-issues';
+import { adminFetch } from '@/lib/admin-api';
 
 export interface WalletTransaction {
     id: string;
@@ -141,7 +142,7 @@ export const fetchWalletTransactions = createAsyncThunk<
     { rejectValue: string }
 >('walletTransaction/fetchWalletTransactions', async (_, { rejectWithValue }) => {
     try {
-        const response = await fetch('/api/wallet-transactions');
+        const response = await adminFetch('/api/wallet-transactions');
         const payload = (await response.json()) as { data?: WalletTransactionRow[]; error?: string };
         if (!response.ok || payload.error) {
             throw new Error(payload.error || 'Failed to fetch wallet transactions');

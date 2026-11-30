@@ -1,4 +1,5 @@
 import type { BroadcastChannel } from '@/lib/broadcast-notify';
+import { adminFetch } from '@/lib/admin-api';
 
 export type AdminNotifyChannel = BroadcastChannel;
 
@@ -51,7 +52,7 @@ export async function sendAdminProviderNotify(params: {
     if (!params.providerId.trim()) return { ok: false, error: 'providerId is required' };
 
     try {
-        const response = await fetch('/api/admin/push/notify', {
+        const response = await adminFetch('/api/admin/push/notify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -92,7 +93,7 @@ export async function sendAdminCustomerNotify(params: {
     if (!params.customerId.trim()) return { ok: false, error: 'customerId is required' };
 
     try {
-        const response = await fetch('/api/admin/push/notify', {
+        const response = await adminFetch('/api/admin/push/notify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
