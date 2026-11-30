@@ -13,7 +13,7 @@ interface CreateAppUserModalProps {
     open: boolean;
     kind: UserKind;
     onClose: () => void;
-    onCreated: (result: { id: string; temporaryPassword: string }) => void;
+    onCreated: (result: { id: string; temporaryPassword?: string }) => void;
 }
 
 interface FormState {
@@ -22,6 +22,7 @@ interface FormState {
     email: string;
     phone: string;
     password: string;
+    admin_note: string;
 }
 
 const emptyForm: FormState = {
@@ -30,6 +31,7 @@ const emptyForm: FormState = {
     email: '',
     phone: '',
     password: '',
+    admin_note: '',
 };
 
 /** Ethiopia-only marketplace — dialing code is fixed. */
@@ -44,6 +46,7 @@ function clientTempPassword(length = 10): string {
 
 export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateAppUserModalProps) {
     const [form, setForm] = useState<FormState>(emptyForm);
+    const [createAuth, setCreateAuth] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [createdPassword, setCreatedPassword] = useState<string | null>(null);
@@ -53,10 +56,13 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
 
     const label = kind === 'customer' ? 'Customer' : 'Provider';
     const endpoint = kind === 'customer' ? '/api/admin/customers' : '/api/admin/providers';
+    const allowLead = kind === 'provider';
+    const isLead = allowLead && !createAuth;
 
     useEffect(() => {
         if (!open) return;
         setForm({ ...emptyForm, password: clientTempPassword() });
+        setCreateAuth(true);
         setError(null);
         setCreatedPassword(null);
         setCreatedId(null);
@@ -71,8 +77,12 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
 
     async function handleSubmit(event: React.FormEvent) {
         event.preventDefault();
-        if (createdPassword) {
-            if (createdId) onCreated({ id: createdId, temporaryPassword: createdPassword });
+        if (createdId) {
+            onCreated(
+                createdPassword
+                    ? { id: createdId, temporaryPassword: createdPassword }
+                    : { id: createdId }
+            );
             onClose();
             return;
         }
@@ -89,19 +99,31 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                     email: form.email.trim() || undefined,
                     phone: form.phone.trim() || undefined,
                     country_code: ETHIOPIA_COUNTRY_CODE,
-                    password: form.password.trim() || undefined,
+                    password: isLead ? undefined : form.password.trim() || undefined,
+                    admin_note: form.admin_note.trim() || undefined,
+                    ...(allowLead ? { create_auth: createAuth } : {}),
                 }),
             });
             const payload = (await response.json()) as {
                 data?: { id?: string };
                 temporaryPassword?: string;
+                create_auth?: boolean;
                 error?: string;
                 sms?: { sent?: boolean; error?: string; recipient?: string | null };
             };
             if (!response.ok) throw new Error(payload.error || `Failed to create ${label.toLowerCase()}`);
             const id = payload.data?.id;
+            if (!id) throw new Error('Create succeeded but id was not returned');
+
+            if (payload.create_auth === false || (isLead && !payload.temporaryPassword)) {
+                setCreatedId(id);
+                setCreatedPassword(null);
+                setSmsNote('Lead saved — no login until you create Auth later.');
+                return;
+            }
+
             const temporaryPassword = payload.temporaryPassword;
-            if (!id || !temporaryPassword) throw new Error('Create succeeded but password was not returned');
+            if (!temporaryPassword) throw new Error('Create succeeded but password was not returned');
             setCreatedId(id);
             setCreatedPassword(temporaryPassword);
             if (payload.sms?.sent) {
@@ -131,20 +153,60 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
         }
     }
 
+    const done = Boolean(createdId);
+
     return (
         <Dialog open={open} onClose={close}>
             <DialogHeader>
-                <DialogTitle>{createdPassword ? `${label} created` : `Add ${label}`}</DialogTitle>
+                <DialogTitle>
+                    {done
+                        ? createdPassword
+                            ? `${label} created`
+                            : `${label} lead saved`
+                        : `Add ${label}`}
+                </DialogTitle>
             </DialogHeader>
             <DialogDescription>
-                {createdPassword
-                    ? 'Copy the temporary password now — it will not be shown again.'
-                    : `Creates a login for this ${label.toLowerCase()} with a temporary password.`}
+                {done
+                    ? createdPassword
+                        ? 'Copy the temporary password now — it will not be shown again.'
+                        : 'No Auth login was created for this lead.'
+                    : isLead
+                      ? 'Saves a provider profile without Auth. They cannot sign in until registered.'
+                      : `Creates a login for this ${label.toLowerCase()} with a temporary password. Email is optional — phone is used for login.`}
             </DialogDescription>
 
             <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 space-y-3">
-                {!createdPassword ? (
+                {!done ? (
                     <>
+                        {allowLead ? (
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setCreateAuth(true)}
+                                    disabled={saving}
+                                    className={
+                                        createAuth
+                                            ? 'inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground'
+                                            : 'inline-flex h-8 items-center rounded-md border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted'
+                                    }
+                                >
+                                    With login
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setCreateAuth(false)}
+                                    disabled={saving}
+                                    className={
+                                        !createAuth
+                                            ? 'inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground'
+                                            : 'inline-flex h-8 items-center rounded-md border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted'
+                                    }
+                                >
+                                    Lead (no Auth)
+                                </button>
+                            </div>
+                        ) : null}
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="grid gap-1.5">
                                 <Label htmlFor="create-user-first">First name</Label>
@@ -167,15 +229,12 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                             </div>
                         </div>
                         <div className="grid gap-1.5">
-                            <Label htmlFor="create-user-email">
-                                Email{kind === 'customer' ? ' (optional)' : ''}
-                            </Label>
+                            <Label htmlFor="create-user-email">Email (optional)</Label>
                             <Input
                                 id="create-user-email"
                                 type="email"
                                 value={form.email}
                                 onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
-                                required={kind !== 'customer'}
                                 disabled={saving}
                             />
                         </div>
@@ -190,31 +249,47 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                                 disabled={saving}
                             />
                         </div>
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="create-user-password">Temporary password</Label>
-                            <div className="flex gap-2">
-                                <Input
-                                    id="create-user-password"
-                                    value={form.password}
-                                    onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
-                                    required
-                                    minLength={6}
+                        {allowLead ? (
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="create-user-note">Admin note (optional)</Label>
+                                <textarea
+                                    id="create-user-note"
+                                    value={form.admin_note}
+                                    onChange={(e) => setForm((prev) => ({ ...prev, admin_note: e.target.value }))}
                                     disabled={saving}
-                                    className="font-mono"
+                                    rows={3}
+                                    placeholder="e.g. housemaid, Bole, referred by…"
+                                    className="flex min-h-[72px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                                 />
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    disabled={saving}
-                                    onClick={() => setForm((prev) => ({ ...prev, password: clientTempPassword() }))}
-                                    aria-label="Regenerate password"
-                                >
-                                    <RefreshCw className="h-4 w-4" />
-                                </Button>
                             </div>
-                        </div>
+                        ) : null}
+                        {!isLead ? (
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="create-user-password">Temporary password</Label>
+                                <div className="flex gap-2">
+                                    <Input
+                                        id="create-user-password"
+                                        value={form.password}
+                                        onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
+                                        required
+                                        minLength={6}
+                                        disabled={saving}
+                                        className="font-mono"
+                                    />
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        disabled={saving}
+                                        onClick={() => setForm((prev) => ({ ...prev, password: clientTempPassword() }))}
+                                        aria-label="Regenerate password"
+                                    >
+                                        <RefreshCw className="h-4 w-4" />
+                                    </Button>
+                                </div>
+                            </div>
+                        ) : null}
                     </>
-                ) : (
+                ) : createdPassword ? (
                     <div className="rounded-md border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
                         <p className="text-sm text-emerald-900">
                             Share this password with the {label.toLowerCase()} so they can sign in.
@@ -231,6 +306,10 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                             <p className="text-xs text-emerald-900/80">{smsNote}</p>
                         ) : null}
                     </div>
+                ) : (
+                    <div className="rounded-md border border-border bg-muted/40 p-3">
+                        <p className="text-sm text-foreground">{smsNote || 'Lead saved.'}</p>
+                    </div>
                 )}
 
                 {error && (
@@ -239,10 +318,16 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
 
                 <DialogFooter>
                     <Button type="button" variant="ghost" onClick={close} disabled={saving}>
-                        {createdPassword ? 'Close' : 'Cancel'}
+                        {done ? 'Close' : 'Cancel'}
                     </Button>
                     <Button type="submit" disabled={saving}>
-                        {saving ? 'Creating…' : createdPassword ? 'Done' : `Create ${label.toLowerCase()}`}
+                        {saving
+                            ? 'Creating…'
+                            : done
+                              ? 'Done'
+                              : isLead
+                                ? 'Save lead'
+                                : `Create ${label.toLowerCase()}`}
                     </Button>
                 </DialogFooter>
             </form>

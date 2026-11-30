@@ -2,11 +2,15 @@ import { NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/lib/admin-auth';
 import { logAdminActivity } from '@/lib/admin-activity-log';
 import { bearerFromAdminRequest, sendSmsUpstream } from '@/lib/broadcast-notify';
+import { resolveCustomerLoginEmail } from '@/lib/customer-phone-login';
 import { buildRecipient } from '@/lib/sms';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 import { generateTempPassword } from '@/lib/temp-password';
 
 export const runtime = 'nodejs';
+
+const USER_ID_NULLABLE_SQL =
+    'ALTER TABLE public.provider ALTER COLUMN user_id DROP NOT NULL;';
 
 interface CreateProviderBody {
     first_name?: string;
@@ -15,9 +19,12 @@ interface CreateProviderBody {
     phone?: string;
     country_code?: string;
     password?: string;
+    admin_note?: string | null;
+    /** false = lead row, no Auth / no SMS. Default true = create login with password. */
+    create_auth?: boolean;
 }
 
-function buildSlug(firstName: string, lastName: string, userId: string): string {
+function buildSlug(firstName: string, lastName: string, seed: string): string {
     const raw = [firstName, lastName]
         .filter(Boolean)
         .join('-')
@@ -25,7 +32,45 @@ function buildSlug(firstName: string, lastName: string, userId: string): string 
         .replace(/[^a-z0-9-]/g, '-')
         .replace(/-+/g, '-')
         .replace(/^-+|-+$/g, '');
-    return raw || `provider-${userId.slice(0, 8)}`;
+    return raw || `provider-${seed.slice(0, 8)}`;
+}
+
+async function insertProviderRow(
+    admin: ReturnType<typeof getSupabaseAdminFromRequest>,
+    row: Record<string, unknown>
+): Promise<{ data: Record<string, unknown> | null; error: string | null; code?: string }> {
+    const baseSlug = buildSlug(
+        String(row.firstName ?? ''),
+        String(row.lastName ?? ''),
+        String(row.id ?? crypto.randomUUID())
+    );
+    let lastError: string | null = null;
+    let lastCode: string | undefined;
+
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+        const slug = attempt === 0 ? baseSlug : `${baseSlug}-${attempt + 1}`;
+        const { data, error } = await admin
+            .from('provider')
+            .insert({ ...row, slug })
+            .select(
+                'id, user_id, firstName, lastName, email, phoneNumber, countryCode, slug, active, activation_paid, service_tier_max, admin_note, createdAt'
+            )
+            .single();
+
+        if (!error && data) {
+            return { data: data as Record<string, unknown>, error: null };
+        }
+
+        lastError = error?.message || 'Failed to create provider profile';
+        lastCode = error?.code;
+        const isSlugConflict =
+            error?.code === '23505' &&
+            (error.message.toLowerCase().includes('slug') ||
+                error.message.toLowerCase().includes('provider_slug'));
+        if (!isSlugConflict) break;
+    }
+
+    return { data: null, error: lastError, code: lastCode };
 }
 
 export async function POST(request: Request) {
@@ -37,31 +82,106 @@ export async function POST(request: Request) {
         const body = (await request.json()) as CreateProviderBody;
         const firstName = (body.first_name ?? '').trim();
         const lastName = (body.last_name ?? '').trim();
-        const email = (body.email ?? '').trim().toLowerCase();
-        const phone = (body.phone ?? '').trim();
+        const providedEmail = (body.email ?? '').trim().toLowerCase();
+        const phoneRaw = (body.phone ?? '').trim();
         const countryCode = (body.country_code ?? '+251').trim() || '+251';
-        const password = (body.password ?? '').trim() || generateTempPassword();
+        const adminNote =
+            typeof body.admin_note === 'string' ? body.admin_note.trim() || null : null;
+        const createAuth = body.create_auth !== false;
 
         if (!firstName) return NextResponse.json({ error: 'first_name is required' }, { status: 400 });
-        if (!email) return NextResponse.json({ error: 'email is required' }, { status: 400 });
-        if (!phone) return NextResponse.json({ error: 'phone is required to send login SMS' }, { status: 400 });
-        if (password.length < 6) {
-            return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
+        if (!phoneRaw) {
+            return NextResponse.json(
+                { error: createAuth ? 'phone is required to send login SMS' : 'phone is required' },
+                { status: 400 }
+            );
         }
 
-        const { data: existingProvider } = await admin
+        const resolved = resolveCustomerLoginEmail(providedEmail, phoneRaw);
+        if (!resolved) {
+            return NextResponse.json({ error: 'Invalid Ethiopian phone number' }, { status: 400 });
+        }
+        const { localPhone, email } = resolved;
+        const recipient = buildRecipient(localPhone, countryCode);
+        if (!recipient) {
+            return NextResponse.json({ error: 'Invalid phone number' }, { status: 400 });
+        }
+
+        const { data: existingByEmail } = await admin
             .from('provider')
             .select('id')
             .ilike('email', email)
             .maybeSingle();
-        if (existingProvider) {
+        if (existingByEmail) {
             return NextResponse.json({ error: 'A provider with this email already exists' }, { status: 409 });
+        }
+
+        const { data: existingByPhone } = await admin
+            .from('provider')
+            .select('id')
+            .or(`phoneNumber.eq.${localPhone},phoneNumber.eq.0${localPhone}`)
+            .maybeSingle();
+        if (existingByPhone) {
+            return NextResponse.json({ error: 'A provider with this phone already exists' }, { status: 409 });
+        }
+
+        if (!createAuth) {
+            const id = crypto.randomUUID();
+            const inserted = await insertProviderRow(admin, {
+                id,
+                user_id: null,
+                firstName,
+                lastName: lastName || '',
+                email,
+                phoneNumber: localPhone,
+                countryCode,
+                userType: 'Provider',
+                active: true,
+                activation_paid: false,
+                service_tier_max: 0,
+                walletAmount: '0',
+                verified_subcategory_ids: [],
+                signupSource: 'admin',
+                admin_note: adminNote,
+            });
+
+            if (!inserted.data) {
+                const needsNullable =
+                    inserted.code === '23502' &&
+                    (inserted.error ?? '').toLowerCase().includes('user_id');
+                return NextResponse.json(
+                    {
+                        error: needsNullable
+                            ? `Lead providers need nullable user_id. Run in SQL editor: ${USER_ID_NULLABLE_SQL}`
+                            : inserted.error || 'Failed to create provider lead',
+                    },
+                    { status: 500 }
+                );
+            }
+
+            await logAdminActivity({
+                request,
+                action: 'create',
+                resource_type: 'provider',
+                resource_id: String(inserted.data.id),
+                summary: `Created provider lead ${firstName} ${lastName} (${localPhone}) from admin`,
+                metadata: { signup_source: 'admin', create_auth: false },
+            });
+
+            return NextResponse.json({ data: inserted.data, create_auth: false });
+        }
+
+        const password = (body.password ?? '').trim() || generateTempPassword();
+        if (password.length < 6) {
+            return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
         }
 
         const { data: createdUser, error: createUserError } = await admin.auth.admin.createUser({
             email,
             password,
             email_confirm: true,
+            phone: recipient.replace(/^\+/, ''),
+            phone_confirm: true,
             user_metadata: {
                 full_name: [firstName, lastName].filter(Boolean).join(' '),
                 role: 'provider',
@@ -76,86 +196,57 @@ export async function POST(request: Request) {
         }
 
         const userId = createdUser.user.id;
-        const baseSlug = buildSlug(firstName, lastName, userId);
-        let providerRow: Record<string, unknown> | null = null;
-        let lastError: string | null = null;
+        const inserted = await insertProviderRow(admin, {
+            id: userId,
+            user_id: userId,
+            firstName,
+            lastName: lastName || '',
+            email,
+            phoneNumber: localPhone,
+            countryCode,
+            userType: 'Provider',
+            active: true,
+            activation_paid: false,
+            service_tier_max: 0,
+            walletAmount: '0',
+            verified_subcategory_ids: [],
+            signupSource: 'admin',
+            admin_note: adminNote,
+        });
 
-        for (let attempt = 0; attempt < 25; attempt += 1) {
-            const slug = attempt === 0 ? baseSlug : `${baseSlug}-${attempt + 1}`;
-            const { data, error } = await admin
-                .from('provider')
-                .insert({
-                    id: userId,
-                    user_id: userId,
-                    firstName,
-                    lastName: lastName || '',
-                    email,
-                    phoneNumber: phone || '',
-                    countryCode,
-                    slug,
-                    userType: 'Provider',
-                    active: true,
-                    activation_paid: false,
-                    service_tier_max: 0,
-                    walletAmount: '0',
-                    verified_subcategory_ids: [],
-                    signupSource: 'admin',
-                })
-                .select(
-                    'id, user_id, firstName, lastName, email, phoneNumber, countryCode, slug, active, activation_paid, service_tier_max, createdAt'
-                )
-                .single();
-
-            if (!error && data) {
-                providerRow = data as Record<string, unknown>;
-                break;
-            }
-
-            const isSlugConflict =
-                error?.code === '23505' &&
-                (error.message.toLowerCase().includes('slug') ||
-                    error.message.toLowerCase().includes('provider_slug'));
-            if (!isSlugConflict) {
-                lastError = error?.message || 'Failed to create provider profile';
-                break;
-            }
-            lastError = error?.message || null;
-        }
-
-        if (!providerRow) {
+        if (!inserted.data) {
             await admin.auth.admin.deleteUser(userId);
             return NextResponse.json(
-                { error: lastError || 'Failed to create provider profile' },
+                { error: inserted.error || 'Failed to create provider profile' },
                 { status: 500 }
             );
         }
 
-        const recipient = buildRecipient(phone, countryCode);
         const smsMessage = `ሰላም ${firstName}! የ Zemen Service አገልግሎት ሰጪ አካውንትዎ ተከፍቷል። በስልክ ቁጥርዎ እና በዚህ ጊዜያዊ የይለፍ ቃል ይግቡ፡ ${password}`;
         const bearer = await bearerFromAdminRequest(request);
-        const smsResult = recipient
-            ? await sendSmsUpstream(recipient, smsMessage, bearer)
-            : { ok: false as const, error: 'Invalid phone number' };
+        const smsResult = await sendSmsUpstream(recipient, smsMessage, bearer);
 
         await logAdminActivity({
             request,
             action: 'create',
             resource_type: 'provider',
-            resource_id: String(providerRow.id),
+            resource_id: String(inserted.data.id),
             summary: `Created provider ${firstName} ${lastName} (${email}) from admin`,
             metadata: {
                 signup_source: 'admin',
+                create_auth: true,
                 sms_sent: smsResult.ok,
                 sms_error: smsResult.ok ? null : smsResult.error,
             },
         });
 
         return NextResponse.json({
-            data: providerRow,
+            data: inserted.data,
             temporaryPassword: password,
+            create_auth: true,
             sms: smsResult.ok
                 ? { sent: true, recipient }
-                : { sent: false, error: smsResult.error, recipient: recipient || null },
+                : { sent: false, error: smsResult.error, recipient },
         });
     } catch (error: unknown) {
         const message = error instanceof Error ? error.message : 'Unexpected error';
