@@ -1,5 +1,5 @@
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { getSupabase } from '@/lib/supabaseClient';
+import { adminFetch } from '@/lib/admin-api';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 
 export interface NotificationItem {
@@ -46,12 +46,68 @@ function deriveActionUrl(item: NotificationItem): string {
     return '/admin/dashboard';
 }
 
-function normalizeRows(rows: NotificationItem[] | null | undefined): NotificationItem[] {
-    return (rows ?? []).map((row) => ({
-        ...row,
-        is_read: row.is_read ?? false,
-        action_url: deriveActionUrl(row),
-    }));
+function normalizeRow(row: Record<string, unknown>): NotificationItem {
+    const item: NotificationItem = {
+        id: String(row.id),
+        booking_id:
+            typeof row.bookingId === 'string'
+                ? row.bookingId
+                : typeof row.booking_id === 'string'
+                  ? row.booking_id
+                  : null,
+        created_at:
+            typeof row.createdAt === 'string'
+                ? row.createdAt
+                : typeof row.created_at === 'string'
+                  ? row.created_at
+                  : null,
+        customer_id:
+            typeof row.customerId === 'string'
+                ? row.customerId
+                : typeof row.customer_id === 'string'
+                  ? row.customer_id
+                  : null,
+        description: typeof row.description === 'string' ? row.description : null,
+        handyman_id:
+            typeof row.handymanId === 'string'
+                ? row.handymanId
+                : typeof row.handyman_id === 'string'
+                  ? row.handyman_id
+                  : null,
+        provider_id:
+            typeof row.providerId === 'string'
+                ? row.providerId
+                : typeof row.provider_id === 'string'
+                  ? row.provider_id
+                  : null,
+        sender_id:
+            typeof row.senderId === 'string'
+                ? row.senderId
+                : typeof row.sender_id === 'string'
+                  ? row.sender_id
+                  : null,
+        title: typeof row.title === 'string' ? row.title : null,
+        type: typeof row.type === 'string' ? row.type : null,
+        is_read: row.isRead === true || row.is_read === true,
+        read_at:
+            typeof row.readAt === 'string'
+                ? row.readAt
+                : typeof row.read_at === 'string'
+                  ? row.read_at
+                  : null,
+        action_url:
+            typeof row.actionUrl === 'string'
+                ? row.actionUrl
+                : typeof row.action_url === 'string'
+                  ? row.action_url
+                  : null,
+    };
+    return { ...item, action_url: deriveActionUrl(item) };
+}
+
+async function readError(res: Response): Promise<string> {
+    const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+    return payload?.error || payload?.detail || `Request failed (${res.status})`;
 }
 
 export const fetchNotifications = createAsyncThunk<
@@ -60,17 +116,15 @@ export const fetchNotifications = createAsyncThunk<
     { rejectValue: string }
 >('notification/fetchNotifications', async (_, { rejectWithValue }) => {
     try {
-        const { data, error } = await getSupabase()
-            .from('notification')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(100);
-
-        if (error) throw error;
-        return normalizeRows(data as NotificationItem[]);
+        const res = await adminFetch('/api/admin/notifications?limit=100');
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as Record<string, unknown>[] | { data?: Record<string, unknown>[] };
+        const rows = Array.isArray(payload) ? payload : payload.data ?? [];
+        return rows.map(normalizeRow);
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Failed to fetch notifications';
-        return rejectWithValue(message);
+        return rejectWithValue(
+            error instanceof Error ? error.message : 'Failed to fetch notifications'
+        );
     }
 });
 
@@ -80,12 +134,14 @@ export const markNotificationRead = createAsyncThunk<
     { rejectValue: string }
 >('notification/markNotificationRead', async ({ id }, { rejectWithValue }) => {
     try {
-        const readAt = new Date().toISOString();
-        const { error } = await getSupabase()
-            .from('notification')
-            .update({ is_read: true, read_at: readAt })
-            .eq('id', id);
-        if (error) throw error;
+        const res = await adminFetch('/api/admin/notifications/read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: [id] }),
+        });
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as { read_at?: string; readAt?: string };
+        const readAt = payload.readAt || payload.read_at || new Date().toISOString();
         logClientAdminActivity({
             action: 'update',
             resource_type: 'notification',
@@ -94,8 +150,9 @@ export const markNotificationRead = createAsyncThunk<
         });
         return { id, read_at: readAt };
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Failed to mark notification as read';
-        return rejectWithValue(message);
+        return rejectWithValue(
+            error instanceof Error ? error.message : 'Failed to mark notification as read'
+        );
     }
 });
 
@@ -105,12 +162,14 @@ export const markAllNotificationsRead = createAsyncThunk<
     { rejectValue: string }
 >('notification/markAllNotificationsRead', async (_, { rejectWithValue }) => {
     try {
-        const readAt = new Date().toISOString();
-        const { error } = await getSupabase()
-            .from('notification')
-            .update({ is_read: true, read_at: readAt })
-            .eq('is_read', false);
-        if (error) throw error;
+        const res = await adminFetch('/api/admin/notifications/read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+        });
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as { read_at?: string; readAt?: string };
+        const readAt = payload.readAt || payload.read_at || new Date().toISOString();
         logClientAdminActivity({
             action: 'update',
             resource_type: 'notification',
@@ -118,8 +177,9 @@ export const markAllNotificationsRead = createAsyncThunk<
         });
         return { read_at: readAt };
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Failed to mark all notifications as read';
-        return rejectWithValue(message);
+        return rejectWithValue(
+            error instanceof Error ? error.message : 'Failed to mark all notifications as read'
+        );
     }
 });
 
@@ -130,12 +190,14 @@ export const markNotificationsReadBulk = createAsyncThunk<
 >('notification/markNotificationsReadBulk', async ({ ids }, { rejectWithValue }) => {
     try {
         if (ids.length === 0) return { ids: [], read_at: new Date().toISOString() };
-        const readAt = new Date().toISOString();
-        const { error } = await getSupabase()
-            .from('notification')
-            .update({ is_read: true, read_at: readAt })
-            .in('id', ids);
-        if (error) throw error;
+        const res = await adminFetch('/api/admin/notifications/read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids }),
+        });
+        if (!res.ok) return rejectWithValue(await readError(res));
+        const payload = (await res.json()) as { read_at?: string; readAt?: string };
+        const readAt = payload.readAt || payload.read_at || new Date().toISOString();
         logClientAdminActivity({
             action: 'update',
             resource_type: 'notification',
@@ -144,8 +206,9 @@ export const markNotificationsReadBulk = createAsyncThunk<
         });
         return { ids, read_at: readAt };
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Failed to mark notifications as read';
-        return rejectWithValue(message);
+        return rejectWithValue(
+            error instanceof Error ? error.message : 'Failed to mark notifications as read'
+        );
     }
 });
 
@@ -155,11 +218,12 @@ export const deleteNotification = createAsyncThunk<
     { rejectValue: string }
 >('notification/deleteNotification', async ({ id }, { rejectWithValue }) => {
     try {
-        const { error } = await getSupabase()
-            .from('notification')
-            .delete()
-            .eq('id', id);
-        if (error) throw error;
+        const res = await adminFetch('/api/admin/notifications/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: [id] }),
+        });
+        if (!res.ok) return rejectWithValue(await readError(res));
         logClientAdminActivity({
             action: 'delete',
             resource_type: 'notification',
@@ -168,8 +232,9 @@ export const deleteNotification = createAsyncThunk<
         });
         return { id };
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Failed to delete notification';
-        return rejectWithValue(message);
+        return rejectWithValue(
+            error instanceof Error ? error.message : 'Failed to delete notification'
+        );
     }
 });
 
@@ -180,11 +245,12 @@ export const deleteNotificationsBulk = createAsyncThunk<
 >('notification/deleteNotificationsBulk', async ({ ids }, { rejectWithValue }) => {
     try {
         if (ids.length === 0) return { ids: [] };
-        const { error } = await getSupabase()
-            .from('notification')
-            .delete()
-            .in('id', ids);
-        if (error) throw error;
+        const res = await adminFetch('/api/admin/notifications/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids }),
+        });
+        if (!res.ok) return rejectWithValue(await readError(res));
         logClientAdminActivity({
             action: 'delete',
             resource_type: 'notification',
@@ -193,8 +259,9 @@ export const deleteNotificationsBulk = createAsyncThunk<
         });
         return { ids };
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Failed to delete selected notifications';
-        return rejectWithValue(message);
+        return rejectWithValue(
+            error instanceof Error ? error.message : 'Failed to delete selected notifications'
+        );
     }
 });
 
