@@ -1,9 +1,20 @@
 "use client";
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getSupabase } from "@/lib/supabaseClient";
+import { clearAdminTokens, setAdminTokens } from "@/lib/auth/adminTokenStore";
+import { apiFetch } from "@/lib/backend/client";
+import { ApiError } from "@/lib/backend/errors";
 
 export const dynamic = "force-dynamic";
+
+interface AdminLoginResponse {
+    data: {
+        session: {
+            access_token: string;
+            refresh_token: string;
+        };
+    };
+}
 
 function LoginContent() {
     const router = useRouter();
@@ -25,9 +36,8 @@ function LoginContent() {
             };
             setError(map[err] ?? "Please sign in to continue.");
         }
-        // Clear leftover session so forbidden/auth loops don't keep bouncing.
         if (err === "forbidden" || err === "auth") {
-            void getSupabase().auth.signOut();
+            clearAdminTokens();
         }
     }, [params, error]);
 
@@ -41,21 +51,26 @@ function LoginContent() {
         }
         setLoading(true);
         try {
-            await getSupabase().auth.signOut();
-            const { data, error } = await getSupabase().auth.signInWithPassword({ email: trimmed, password });
-            if (error) throw error;
-            if (!data.session) throw new Error("Login failed. No session returned.");
-            let attempts = 0;
-            while (attempts < 20) {
-                const { data: s } = await getSupabase().auth.getSession();
-                if (s.session) break;
-                await new Promise((r) => setTimeout(r, 100));
-                attempts++;
+            clearAdminTokens();
+            const payload = await apiFetch<AdminLoginResponse>("/admin/auth/login", {
+                method: "POST",
+                body: { email: trimmed, password },
+            });
+            const access_token = payload.data?.session?.access_token;
+            const refresh_token = payload.data?.session?.refresh_token;
+            if (!access_token || !refresh_token) {
+                throw new Error("Login failed. No session returned.");
             }
+            setAdminTokens(access_token, refresh_token);
             const next = params.get("next") || "/admin/dashboard";
             router.replace(next);
         } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : "Failed to sign in.";
+            const msg =
+                err instanceof ApiError
+                    ? err.message
+                    : err instanceof Error
+                      ? err.message
+                      : "Failed to sign in.";
             setError(msg);
         } finally {
             setLoading(false);
