@@ -2,6 +2,8 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { getSupabase } from "@/lib/supabaseClient";
+import { legacyAdminFetch, reportGcpApiError } from "@/lib/gcp-api-error";
+import { GCP_NO_SUPABASE } from "@/lib/gcp-branch";
 import {
 	fetchProviders,
 	Provider,
@@ -581,7 +583,10 @@ function DashboardContent() {
 			if (providerSource.length === 0) {
 				try {
 					providerSource = await dispatch(fetchProviders()).unwrap();
-				} catch {
+				} catch (err: unknown) {
+					reportGcpApiError(
+						err instanceof Error ? err.message : GCP_NO_SUPABASE,
+					);
 					providerSource = [];
 				}
 			}
@@ -604,7 +609,7 @@ function DashboardContent() {
 				getSupabase()
 					.from("job_request")
 					.select("id, createdAt, is_paid, price, title, status"),
-				fetch("/api/admin/chapa/balance")
+				legacyAdminFetch("/api/admin/chapa/balance")
 					.then(async (response) => {
 						if (!response.ok) return null;
 						const payload = (await response.json()) as {
@@ -613,7 +618,7 @@ function DashboardContent() {
 						return payload.data ?? null;
 					})
 					.catch(() => null),
-				fetch(`/api/admin/dashboard/analytics?range=${dashboardRange}`)
+				legacyAdminFetch(`/api/admin/dashboard/analytics?range=${dashboardRange}`)
 					.then(async (response) => {
 						if (!response.ok) return null;
 						const payload = (await response.json()) as {
@@ -623,6 +628,10 @@ function DashboardContent() {
 					})
 					.catch(() => null),
 			]);
+
+			if (bookingsError) reportGcpApiError(bookingsError.message || GCP_NO_SUPABASE);
+			if (customerError) reportGcpApiError(customerError.message || GCP_NO_SUPABASE);
+			if (jobRequestError) reportGcpApiError(jobRequestError.message || GCP_NO_SUPABASE);
 
 			const chapaAvailableBalance =
 				typeof chapaBalanceResult?.available_balance === "number"
@@ -862,6 +871,10 @@ function DashboardContent() {
 					.select(
 						"id, providerId, paymentStatus, adminNote, paymentDate, createdDate",
 					);
+
+			if (withdrawalError) {
+				reportGcpApiError(withdrawalError.message || GCP_NO_SUPABASE);
+			}
 
 			if (!withdrawalError && withdrawalRows) {
 				const withdrawals = withdrawalRows as WithdrawalRow[];

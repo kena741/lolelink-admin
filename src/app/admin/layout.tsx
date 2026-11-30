@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import AuthGuard from '@/components/AuthGuard';
+import { GcpApiErrorBanner } from '@/components/GcpApiErrorBanner';
 import Sidebar from '@/components/Sidebar';
 import { AdminSessionProvider } from '@/lib/admin-session';
 import { AdminNavProvider } from '@/lib/admin-nav-context';
@@ -14,7 +15,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 <AdminNavProvider>
                     <AdminPageLayout>
                         <Sidebar />
-                        <AdminPageMain>{children}</AdminPageMain>
+                        <AdminPageMain>
+                            <GcpApiErrorBanner />
+                            {children}
+                        </AdminPageMain>
                     </AdminPageLayout>
                 </AdminNavProvider>
             </AuthGuard>

@@ -1,5 +1,6 @@
 import { createServerClient, type SetAllCookies } from '@supabase/ssr';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { GCP_NO_SUPABASE, IS_GCP_BRANCH } from '@/lib/gcp-branch';
 import {
     getPublicSupabaseConfig,
     getServerSupabaseTarget,
@@ -8,6 +9,9 @@ import {
 } from '@/lib/supabase-env';
 
 export async function createSupabaseServerClient(target?: SupabaseTarget): Promise<SupabaseClient> {
+    if (IS_GCP_BRANCH) {
+        throw new Error(GCP_NO_SUPABASE);
+    }
     const { cookies } = await import('next/headers');
     const cookieStore = await cookies();
     const resolvedTarget = target ?? await getServerSupabaseTarget();
