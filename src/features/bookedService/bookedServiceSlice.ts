@@ -4,6 +4,37 @@ import { resolveServiceImage, resolveServiceName } from '@/lib/booking-pricing';
 import { BOOKING_PAYMENT_STATUS, resolveBookingPaymentStatus, type BookedServiceStatus } from '@/lib/booking-status';
 import { getSupabase } from '@/lib/supabaseClient';
 import { readAuthUserId } from '@/lib/wallet-transaction-user';
+import { bookingsApi, type BookingDetailResponseItem } from './bookingsApi';
+
+function mapBookingDetailToBookedService(item: BookingDetailResponseItem): BookedService {
+    return {
+        id: item.id,
+        provider_id: item.providerId,
+        customer_id: item.customerId ?? null,
+        service_id: item.serviceId ?? undefined,
+        serviceName: item.serviceName ?? undefined,
+        customerName: item.customerName,
+        phoneNumber: item.customerPhone,
+        email: item.customerEmail ?? undefined,
+        providerName: item.providerName,
+        providerPhone: item.providerPhone ?? undefined,
+        providerEmail: item.providerEmail ?? undefined,
+        price: item.price,
+        totalAmount: item.totalAmount,
+        quantity: item.quantity != null ? String(item.quantity) : undefined,
+        bookingDate: item.bookingDate,
+        paymentCompleted: item.paymentCompleted,
+        payment_status: item.paymentStatus ?? null,
+        paymentType: item.paymentType ?? null,
+        status: (item.status as BookedService['status'] | undefined) ?? undefined,
+        description: item.description ?? undefined,
+        bookingAddress: item.bookingAddress,
+        adminCommission: item.adminCommission ?? null,
+        admin_note: item.adminNote ?? null,
+        is_archived: item.isArchived ?? null,
+        createdAt: item.createdAt,
+    };
+}
 
 export interface BookedService {
     id: string;
@@ -346,25 +377,34 @@ export const fetchProviderBookings = createAsyncThunk<
     }
 );
 
+function rtkErrorMessage(error: unknown, fallback: string): string {
+    if (!error || typeof error !== 'object') return fallback;
+    const err = error as { data?: { detail?: unknown }; error?: string; status?: number | string };
+    const detail = err.data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (detail != null) return JSON.stringify(detail);
+    if (typeof err.error === 'string') return err.error;
+    return `${fallback} (${String(err.status ?? 'error')})`;
+}
+
 export const fetchAllBookings = createAsyncThunk<
     BookedService[],
     { statuses?: string[]; includeArchived?: boolean } | undefined,
     { rejectValue: string }
 >(
     'bookedService/fetchAllBookings',
-    async (args, { rejectWithValue }) => {
+    async (args, { dispatch, rejectWithValue }) => {
         try {
-            let query = getSupabase().from('booked_service').select('*');
-            if (!args?.includeArchived) {
-                query = query.or('is_archived.is.null,is_archived.eq.false');
+            const result = await dispatch(
+                bookingsApi.endpoints.listBookings.initiate({
+                    statuses: args?.statuses,
+                    includeArchived: args?.includeArchived ?? false,
+                }),
+            );
+            if (result.error) {
+                return rejectWithValue(rtkErrorMessage(result.error, 'Failed to fetch bookings'));
             }
-            const statuses = args?.statuses;
-            if (statuses && statuses.length) {
-                query = query.in('status', statuses);
-            }
-            const { data, error } = await query.order('createdAt', { ascending: false });
-            if (error) throw error;
-            return enrichBookings(normalizeRows(data as BookedServiceRow[]));
+            return (result.data ?? []).map(mapBookingDetailToBookedService);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch bookings';
             return rejectWithValue(msg);
@@ -378,13 +418,14 @@ export const fetchBookingById = createAsyncThunk<
     { rejectValue: string }
 >(
     'bookedService/fetchBookingById',
-    async (id, { rejectWithValue }) => {
+    async (id, { dispatch, rejectWithValue }) => {
         try {
-            const { data, error } = await getSupabase().from('booked_service').select('*').eq('id', id).single();
-            if (error) throw error;
-            const [enriched] = await enrichBookings(normalizeRows([data as BookedServiceRow]));
-            if (!enriched) throw new Error('Booking not found');
-            return enriched;
+            const result = await dispatch(bookingsApi.endpoints.getBookingById.initiate(id));
+            if (result.error) {
+                return rejectWithValue(rtkErrorMessage(result.error, 'Failed to fetch booking'));
+            }
+            if (!result.data) throw new Error('Booking not found');
+            return mapBookingDetailToBookedService(result.data);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch booking';
             return rejectWithValue(msg);

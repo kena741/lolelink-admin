@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit';
 import providerReducer from '../features/provider/providerSlice';
 import bookedServiceReducer from '../features/bookedService/bookedServiceSlice';
+import '../features/bookedService/bookingsApi';
 import customerReducer from '../features/customer/customerSlice';
 import { addServiceModalSliceReducer } from '../features/service/addServiceSlice';
 import editServiceReducer from '../features/service/editServiceSlice';
@@ -23,6 +24,7 @@ import notificationReducer from '../features/notification/notificationSlice';
 import adminReducer from '../features/admin/adminSlice';
 import adminRoleReducer from '../features/admin/adminRoleSlice';
 import activityLogReducer from '../features/admin/activityLogSlice';
+import { baseApi } from './baseApi';
 
 const store = configureStore({
     reducer: {
@@ -50,7 +52,10 @@ const store = configureStore({
         admin: adminReducer,
         adminRole: adminRoleReducer,
         activityLog: activityLogReducer,
+        [baseApi.reducerPath]: baseApi.reducer,
     },
+    middleware: (getDefaultMiddleware) =>
+        getDefaultMiddleware().concat(baseApi.middleware),
 });
 
 export type RootState = ReturnType<typeof store.getState>;
