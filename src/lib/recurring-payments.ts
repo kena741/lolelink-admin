@@ -106,23 +106,46 @@ export function computePaidBillingPeriod(
     };
 }
 
+export interface AdminHistoryBookingOptions {
+    /** Default false — sales often log before work starts. */
+    completed?: boolean;
+    /** Default false — do not invent payment. */
+    paid?: boolean;
+}
+
 /**
- * Past-hire for recurring services: this cycle paid, job stays ongoing.
- * One-time services: completed + paid (unchanged).
+ * Admin history log from customer/provider detail.
+ * Defaults: not completed, not paid (upcoming or pipeline).
+ * completed+paid preserves legacy past-hire behavior.
  */
-export function applyPastHireStatusFields(
+export function applyAdminHistoryBookingFields(
     row: Record<string, unknown>,
-    pastAt: string
+    at: string,
+    options: AdminHistoryBookingOptions = {}
 ): { recurring: boolean } {
+    const completed = options.completed === true;
+    const paid = options.paid === true;
     const details = bookingServiceDetailsRecord(row.serviceDetails);
     const recurring = isRecurringPricingType(
         details ? (details.pricing_type ?? details.pricingType)?.toString() : null
     );
 
-    row.paymentCompleted = true;
-    row.paymentType = 'admin';
-    row.createdAt = pastAt;
-    row.bookingDate = pastAt;
+    row.createdAt = at;
+    row.bookingDate = at;
+
+    if (paid) {
+        row.paymentCompleted = true;
+        row.paymentType = 'admin';
+    } else {
+        row.paymentCompleted = false;
+        row.paymentType = 'pay_later';
+        row.payment_status = 'pending_payment';
+    }
+
+    if (!completed) {
+        row.status = 'pending';
+        return { recurring };
+    }
 
     if (!recurring) {
         row.status = 'completed';
@@ -143,10 +166,20 @@ export function applyPastHireStatusFields(
               ? Number.parseInt(countRaw, 10)
               : 1;
 
-    const period = computePaidBillingPeriod(pastAt, interval, count);
+    const period = computePaidBillingPeriod(at, interval, count);
     row.status = 'accepted';
-    row.currentPeriodStart = period.currentPeriodStart;
-    row.currentPeriodEnd = period.currentPeriodEnd;
-    row.nextCycleDue = false;
+    if (paid) {
+        row.currentPeriodStart = period.currentPeriodStart;
+        row.currentPeriodEnd = period.currentPeriodEnd;
+        row.nextCycleDue = false;
+    }
     return { recurring: true };
+}
+
+/** @deprecated Use applyAdminHistoryBookingFields({ completed: true, paid: true }) */
+export function applyPastHireStatusFields(
+    row: Record<string, unknown>,
+    pastAt: string
+): { recurring: boolean } {
+    return applyAdminHistoryBookingFields(row, pastAt, { completed: true, paid: true });
 }

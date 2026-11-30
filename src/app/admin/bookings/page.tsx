@@ -1,7 +1,8 @@
 "use client";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../../store/hooks";
-import { fetchAllBookings, fetchBookingById, clearSingle, deleteBooking, verifyBookingPayment, updateBookingStatus, recollectBookingPayment, setBookingAdminNote, getBookingCustomerDisplayName, getBookingProviderDisplayName } from "../../../features/bookedService/bookedServiceSlice";
+import { fetchAllBookings, fetchBookingById, clearSingle, deleteBooking, verifyBookingPayment, updateBookingStatus, recollectBookingPayment, settleBookingPayment, setBookingAdminNote, getBookingCustomerDisplayName, getBookingProviderDisplayName } from "../../../features/bookedService/bookedServiceSlice";
+import type { BookingSettlementPayload } from "./BookingSettlementPanel";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import AdminPageHeader, { adminHeaderButtonClassName } from "@/components/AdminPageHeader";
 import {
@@ -348,6 +349,7 @@ const BookingsPage = () => {
     const chapaReturnHandledRef = useRef<string | null>(null);
     const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null);
     const [recollectingPayment, setRecollectingPayment] = useState(false);
+    const [settlingPayment, setSettlingPayment] = useState(false);
     const [updatingStatus, setUpdatingStatus] = useState(false);
 
     useEffect(() => {
@@ -476,6 +478,41 @@ const BookingsPage = () => {
             setToast({ message, variant: 'error' });
         } finally {
             setRecollectingPayment(false);
+        }
+    };
+
+    const handleSettlePayment = async (id: string, payload: BookingSettlementPayload) => {
+        setSettlingPayment(true);
+        try {
+            const result = await dispatch(
+                settleBookingPayment({
+                    bookingId: id,
+                    jobTotal: payload.jobTotal,
+                    platformCollected: payload.platformCollected,
+                    cashToProvider: payload.cashToProvider,
+                    commissionPercent: payload.commissionPercent,
+                    completeJob: payload.completeJob,
+                    replaceExistingPayout: payload.replaceExistingPayout,
+                })
+            ).unwrap();
+            const parts = [
+                `Settlement saved. Platform ${result.settlement.platformCollected.toFixed(2)}, cash ${result.settlement.cashToProvider.toFixed(2)}, fee ${result.settlement.commissionFee.toFixed(2)}.`,
+            ];
+            if (result.payout.skipped === false) {
+                parts.push(`Wallet credited ETB ${result.payout.amount.toFixed(2)}.`);
+            } else if (result.payout.reason === 'already_credited') {
+                parts.push('Wallet credit already on file (enable Replace to overwrite).');
+            } else if (result.payout.reason === 'not_completed') {
+                parts.push('Complete the job to credit the provider wallet.');
+            }
+            setToast({ message: parts.join(' '), variant: 'success' });
+            await dispatch(fetchBookingById(id));
+            reloadBookings();
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : 'Failed to settle payment';
+            setToast({ message, variant: 'error' });
+        } finally {
+            setSettlingPayment(false);
         }
     };
 
@@ -945,6 +982,8 @@ const BookingsPage = () => {
                     verifyingPayment={Boolean(verifyingPaymentId)}
                     onRecollectPayment={canWriteBookings ? handleRecollectPayment : undefined}
                     recollectingPayment={recollectingPayment}
+                    onSettlePayment={canWriteBookings ? handleSettlePayment : undefined}
+                    settlingPayment={settlingPayment}
                     onUpdateStatus={canWriteBookings ? handleUpdateBookingStatus : undefined}
                     updatingStatus={updatingStatus}
                     onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}

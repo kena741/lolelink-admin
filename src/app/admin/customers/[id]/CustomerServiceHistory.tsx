@@ -120,6 +120,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     const [bookingDate, setBookingDate] = useState(todayInputValue);
     const [amount, setAmount] = useState('');
     const [note, setNote] = useState('');
+    const [alreadyCompleted, setAlreadyCompleted] = useState(false);
+    const [alreadyPaid, setAlreadyPaid] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -250,6 +252,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setBookingDate(todayInputValue());
         setAmount('');
         setNote('');
+        setAlreadyCompleted(false);
+        setAlreadyPaid(false);
     }
 
     function closeComposer() {
@@ -381,23 +385,27 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                     amount: amount.trim() || undefined,
                     note: note.trim() || undefined,
                     handyman_id: resolvedHandymanId,
+                    completed: alreadyCompleted,
+                    paid: alreadyPaid,
                 }),
             });
             const payload = (await response.json()) as {
                 error?: string;
-                data?: { recurring?: boolean };
+                data?: { recurring?: boolean; completed?: boolean; paid?: boolean };
             };
-            if (!response.ok) throw new Error(payload.error || 'Failed to log past hire');
+            if (!response.ok) throw new Error(payload.error || 'Failed to log booking');
 
-            setSuccessMessage(
-                payload.data?.recurring
-                    ? `Logged recurring past hire · this period paid · ${selectedProvider?.label || 'Provider'} · ${selectedService?.label || 'service'}`
-                    : `Logged past hire · ${selectedProvider?.label || 'Provider'} · ${selectedService?.label || 'service'}`
-            );
+            const who = selectedProvider?.label || 'Provider';
+            const what = selectedService?.label || 'service';
+            const flags = [
+                payload.data?.completed ? 'completed' : 'not started',
+                payload.data?.paid ? 'paid' : 'unpaid',
+            ].join(' · ');
+            setSuccessMessage(`Logged booking · ${flags} · ${who} · ${what}`);
             closeComposer();
             await loadHistory();
         } catch (submitError: unknown) {
-            setFormError(submitError instanceof Error ? submitError.message : 'Failed to log past hire');
+            setFormError(submitError instanceof Error ? submitError.message : 'Failed to log booking');
         } finally {
             setSubmitting(false);
         }
@@ -440,7 +448,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                             aria-controls={`${formId}-composer`}
                         >
                             {composerOpen ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                            {composerOpen ? 'Close' : 'Add past hire'}
+                            {composerOpen ? 'Close' : 'Add history'}
                         </Button>
                     ) : null}
                 </div>
@@ -484,10 +492,10 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                 <History className="h-5 w-5" />
                             </div>
                             <div className="min-w-0 flex-1">
-                                <h3 className="text-base font-semibold text-gray-900">Log a past hire</h3>
+                                <h3 className="text-base font-semibold text-gray-900">Log booking history</h3>
                                 <p className="mt-0.5 max-w-prose text-sm text-gray-600">
-                                    Records completed work outside a live booking. Shows on this customer and the
-                                    provider.
+                                    Sales can register upcoming or past work before it starts. Defaults to unpaid
+                                    and not completed. Shows on this customer and the provider.
                                 </p>
                             </div>
                         </div>
@@ -525,16 +533,16 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                 />
                             </div>
                             <div>
-                                <Label htmlFor={`${formId}-date`}>Work date</Label>
+                                <Label htmlFor={`${formId}-date`}>Scheduled / work date</Label>
                                 <Input
                                     id={`${formId}-date`}
                                     type="date"
                                     value={bookingDate}
-                                    max={todayInputValue()}
                                     onChange={(event) => setBookingDate(event.target.value)}
                                     required
                                     className="mt-1.5 bg-white"
                                 />
+                                <p className="mt-1 text-[11px] text-gray-500">Past or upcoming dates allowed.</p>
                             </div>
                             <div>
                                 <Label htmlFor={`${formId}-amount`}>Amount (ETB)</Label>
@@ -612,26 +620,44 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                     onChange={(event) => setNote(event.target.value)}
                                     rows={2}
                                     maxLength={500}
-                                    placeholder="e.g. Hired offline before app signup"
+                                    placeholder="e.g. Mekanisa kore, children center"
                                     className="mt-1.5 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 />
                             </div>
+                            <label className="flex items-center gap-2 text-sm text-gray-700 sm:col-span-2">
+                                <input
+                                    type="checkbox"
+                                    checked={alreadyCompleted}
+                                    onChange={(event) => {
+                                        setAlreadyCompleted(event.target.checked);
+                                        if (!event.target.checked) setAlreadyPaid(false);
+                                    }}
+                                    className="h-4 w-4 rounded border-gray-300"
+                                />
+                                Already completed
+                            </label>
+                            <label className="flex items-center gap-2 text-sm text-gray-700 sm:col-span-2">
+                                <input
+                                    type="checkbox"
+                                    checked={alreadyPaid}
+                                    onChange={(event) => setAlreadyPaid(event.target.checked)}
+                                    className="h-4 w-4 rounded border-gray-300"
+                                />
+                                Already paid (admin)
+                            </label>
                         </div>
 
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-indigo-100 pt-4">
                             <p className="text-xs text-gray-600">
-                                {selectedServiceIsRecurring ? (
-                                    <>
-                                        Recurring · saves as{' '}
-                                        <span className="font-semibold text-gray-800">this period paid</span>
-                                        {' '}(job stays active)
-                                    </>
-                                ) : (
-                                    <>
-                                        Saves as{' '}
-                                        <span className="font-semibold text-gray-800">completed</span>
-                                    </>
-                                )}
+                                Saves as{' '}
+                                <span className="font-semibold text-gray-800">
+                                    {alreadyCompleted ? 'completed' : 'awaiting provider'}
+                                </span>
+                                {' · '}
+                                <span className="font-semibold text-gray-800">
+                                    {alreadyPaid ? 'paid' : 'unpaid'}
+                                </span>
+                                {selectedServiceIsRecurring ? ' · recurring service' : null}
                                 {selectedProvider && selectedService
                                     ? ` · ${selectedProvider.label} → ${selectedService.label}`
                                     : null}
@@ -656,7 +682,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                     ) : (
                                         <Plus className="h-4 w-4" />
                                     )}
-                                    {submitting ? 'Saving…' : 'Save past hire'}
+                                    {submitting ? 'Saving…' : 'Save history'}
                                 </Button>
                             </div>
                         </div>
@@ -775,7 +801,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                     </div>
                     <h3 className="mt-4 text-base font-semibold text-gray-900">No service history yet</h3>
                     <p className="mx-auto mt-1 max-w-sm text-sm text-gray-600">
-                        Bookings and past hires for this customer appear here and on the linked provider.
+                        Bookings and logged history for this customer appear here and on the linked provider.
                     </p>
                     {canWriteBookings ? (
                         <Button
@@ -784,7 +810,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                             className="mt-5 h-9 gap-2 bg-indigo-600 text-white hover:bg-indigo-500"
                         >
                             <Plus className="h-4 w-4" />
-                            Add past hire
+                            Add history
                         </Button>
                     ) : null}
                 </div>
@@ -935,7 +961,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                         <td className="px-4 py-3">
                                             <div className="flex flex-col items-start gap-1.5">
                                                 {item.isPastHire ? (
-                                                    <AdminStatusBadge tone="info">Past hire</AdminStatusBadge>
+                                                    <AdminStatusBadge tone="info">Logged</AdminStatusBadge>
                                                 ) : null}
                                                 {item.hiredBefore ? (
                                                     <AdminStatusBadge tone="warning">

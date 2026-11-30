@@ -1,3 +1,4 @@
+import { resolveBookingPaymentSettlement } from '@/lib/booking-payment-progress';
 import { BOOKING_PAYMENT_STATUS, resolveBookingPaymentStatus } from '@/lib/booking-status';
 
 export interface BookingAnomaly {
@@ -54,6 +55,7 @@ export function formatAnomalyShortLabel(id: string): string {
         'payment-flag-mismatch': 'Pay flag',
         'rejected-refund-missing': 'No refund',
         'completed-unpaid': 'Unpaid done',
+        'completed-partial': 'Partial done',
         'missing-service-name': 'No service',
     };
     return labels[id] ?? 'Issue';
@@ -419,6 +421,34 @@ export function getBookingAnomalies(booking: Record<string, unknown>): BookingAn
             severity: 'warning',
             category: 'lifecycle',
             label: 'Completed job without completed payment',
+        });
+    }
+
+    const settlement = resolveBookingPaymentSettlement({
+        paymentCompleted,
+        payment_status: paymentStatus,
+        totalAmount: parseBookingAmount(booking.totalAmount),
+        subTotal: parseBookingAmount(booking.subTotal),
+        price: parseBookingAmount(booking.price),
+        quantity: parseBookingAmount(booking.quantity) ?? undefined,
+        discount:
+            typeof booking.discount === 'string' || typeof booking.discount === 'number'
+                ? booking.discount
+                : null,
+        status: jobStatus,
+        nextCycleDue: booking.nextCycleDue === true,
+        currentPeriodStart:
+            typeof booking.currentPeriodStart === 'string' ? booking.currentPeriodStart : null,
+        currentPeriodEnd:
+            typeof booking.currentPeriodEnd === 'string' ? booking.currentPeriodEnd : null,
+    });
+    if (jobStatus === 'completed' && settlement === 'partial') {
+        anomalies.push({
+            id: 'completed-partial',
+            severity: 'warning',
+            category: 'payment',
+            label:
+                'Completed with platform collecting less than job total — confirm cash-to-provider settlement',
         });
     }
 

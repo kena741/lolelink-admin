@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    applyAdminHistoryBookingFields,
     applyPastHireStatusFields,
     computePaidBillingPeriod,
 } from '@/lib/recurring-payments';
@@ -36,5 +37,16 @@ describe('recurring past hire', () => {
         expect(result.recurring).toBe(false);
         expect(row.status).toBe('completed');
         expect(row.currentPeriodStart).toBeUndefined();
+    });
+
+    it('defaults admin history to unpaid and not completed', () => {
+        const row: Record<string, unknown> = {
+            serviceDetails: { pricing_type: 'ONE_TIME' },
+        };
+        const result = applyAdminHistoryBookingFields(row, '2026-12-01T12:00:00.000Z');
+        expect(result.recurring).toBe(false);
+        expect(row.status).toBe('pending');
+        expect(row.paymentCompleted).toBe(false);
+        expect(row.paymentType).toBe('pay_later');
     });
 });

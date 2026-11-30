@@ -8,7 +8,12 @@ import {
     customerBookingFundsHeld,
     netCustomerBookingHeldAmount,
 } from '@/lib/booking-display';
-import { maybeCreditProviderAfterPaymentSettled } from '@/lib/booking-completion-payout';
+import {
+    clawbackProviderCompletionPayout,
+    creditProviderForCompletedBooking,
+    maybeCreditProviderAfterPaymentSettled,
+} from '@/lib/booking-completion-payout';
+import { computeHybridSettlement } from '@/lib/booking-settlement';
 import { resolveCustomerAuthUserId } from '@/lib/wallet-transaction-user';
 import { walletTransactionProfileColumns } from '@/lib/wallet-transaction-profile';
 
@@ -57,6 +62,7 @@ export async function upsertBookingPaymentRecord(
         paymentMethod?: string;
         provider?: string;
         status?: string;
+        amount?: number;
     }
 ): Promise<string> {
     if (!booking.customer_id) {
@@ -64,7 +70,10 @@ export async function upsertBookingPaymentRecord(
     }
 
     const now = new Date().toISOString();
-    const amount = bookingTotalAmount(booking);
+    const amount =
+        params.amount != null && Number.isFinite(params.amount) && params.amount > 0
+            ? params.amount
+            : bookingTotalAmount(booking);
 
     const { data: existing, error: existingError } = await admin
         .from('payments')
@@ -288,6 +297,160 @@ export async function recollectBookingPayment(
     await maybeCreditProviderAfterPaymentSettled(admin, id);
 
     return { ok: true, mode: 'mark_paid', amount };
+}
+
+/**
+ * Admin hybrid settlement: platform collected + cash to provider, fee from platform slice,
+ * wallet credit = platform − commission. Optionally complete the job and (re)credit wallet.
+ */
+export async function settleHybridBookingPayment(
+    admin: SupabaseClient,
+    bookingId: string,
+    input: {
+        jobTotal: number;
+        platformCollected: number;
+        cashToProvider?: number;
+        commissionPercent?: number;
+        commissionAmount?: number;
+        completeJob?: boolean;
+        replaceExistingPayout?: boolean;
+    }
+): Promise<
+    | {
+          ok: true;
+          settlement: {
+              jobTotal: number;
+              platformCollected: number;
+              cashToProvider: number;
+              commissionFee: number;
+              walletCredit: number;
+          };
+          payout:
+              | { skipped: true; reason: string }
+              | { skipped: false; amount: number; walletAmount: number };
+          status: string;
+      }
+    | { ok: false; error: string; status: number }
+> {
+    const id = bookingId.trim();
+    if (!id) return { ok: false, error: 'bookingId is required', status: 400 };
+
+    const settlement = computeHybridSettlement(input);
+    if (!settlement) {
+        return {
+            ok: false,
+            error:
+                'Invalid settlement. Check job total, platform collected, cash to provider, and commission.',
+            status: 400,
+        };
+    }
+
+    const { data: bookingRaw, error: bookingError } = await admin
+        .from('booked_service')
+        .select(
+            'id, customer_id, provider_id, totalAmount, price, subTotal, status, paymentType, payment_status, paymentCompleted, email, firstName, lastName, phoneNumber'
+        )
+        .eq('id', id)
+        .maybeSingle();
+
+    if (bookingError) return { ok: false, error: bookingError.message, status: 500 };
+    if (!bookingRaw) return { ok: false, error: 'Booking not found', status: 404 };
+
+    const booking = bookingRaw as BookingRow & {
+        status?: string | null;
+        subTotal?: string | number | null;
+        email?: string | null;
+        firstName?: string | null;
+        lastName?: string | null;
+        phoneNumber?: string | null;
+    };
+    const customerId = (booking.customer_id ?? '').trim();
+    if (!customerId) return { ok: false, error: 'Booking has no customer', status: 400 };
+
+    const paymentId = crypto.randomUUID();
+    let attachedPaymentId: string;
+    try {
+        attachedPaymentId = await upsertBookingPaymentRecord(
+            admin,
+            { ...booking, totalAmount: settlement.platformCollected },
+            {
+                paymentId,
+                providerRef: paymentId,
+                paymentMethod: 'chapa',
+                provider: 'chapa',
+                status: BOOKING_PAYMENT_STATUS.COMPLETED,
+                amount: settlement.platformCollected,
+            }
+        );
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'Failed to upsert payment';
+        return { ok: false, error: message, status: 500 };
+    }
+
+    const { error: bookingUpdateError } = await admin
+        .from('booked_service')
+        .update({
+            price: settlement.jobTotal,
+            subTotal: settlement.jobTotal,
+            totalAmount: settlement.platformCollected,
+            adminCommission: settlement.commissionFee,
+            payment_status: BOOKING_PAYMENT_STATUS.COMPLETED,
+            paymentCompleted: true,
+            paymentType: 'chapa',
+            payment_id: attachedPaymentId,
+        })
+        .eq('id', id);
+
+    if (bookingUpdateError) {
+        return { ok: false, error: bookingUpdateError.message, status: 500 };
+    }
+
+    let nextStatus = String(booking.status ?? '').trim().toLowerCase();
+    if (input.completeJob && nextStatus !== 'completed') {
+        const { error: statusError } = await admin
+            .from('booked_service')
+            .update({ status: 'completed' })
+            .eq('id', id);
+        if (statusError) return { ok: false, error: statusError.message, status: 500 };
+        nextStatus = 'completed';
+    }
+
+    if (input.replaceExistingPayout) {
+        const clawback = await clawbackProviderCompletionPayout(admin, id);
+        if (!clawback.ok) return clawback;
+    }
+
+    let payout:
+        | { skipped: true; reason: string }
+        | { skipped: false; amount: number; walletAmount: number } = {
+        skipped: true,
+        reason: 'not_completed',
+    };
+
+    if (nextStatus === 'completed' || nextStatus === 'service_completion_approved_by_customer') {
+        const credit = await creditProviderForCompletedBooking(admin, id, {
+            applyCommission: true,
+            payoutAmountOverride: settlement.walletCredit,
+            commissionFeeOverride: settlement.commissionFee,
+        });
+        if (!credit.ok) return credit;
+        payout = credit.skipped
+            ? { skipped: true, reason: credit.reason }
+            : { skipped: false, amount: credit.amount, walletAmount: credit.walletAmount };
+    }
+
+    return {
+        ok: true,
+        settlement: {
+            jobTotal: settlement.jobTotal,
+            platformCollected: settlement.platformCollected,
+            cashToProvider: settlement.cashToProvider,
+            commissionFee: settlement.commissionFee,
+            walletCredit: settlement.walletCredit,
+        },
+        payout,
+        status: nextStatus || String(booking.status ?? ''),
+    };
 }
 
 export function rejectRefundNote(bookingId: string): string {

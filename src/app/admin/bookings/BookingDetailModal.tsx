@@ -66,6 +66,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetBody, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { BookingIssuesPanel } from './BookingIssuesPanel';
+import {
+    BookingSettlementPanel,
+    type BookingSettlementPayload,
+} from './BookingSettlementPanel';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { cn } from '@/lib/utils';
 import { isRecurringBooking } from '@/lib/recurring-payments';
@@ -262,6 +266,8 @@ export function BookingDetailModal({
     verifyingPayment = false,
     onRecollectPayment,
     recollectingPayment = false,
+    onSettlePayment,
+    settlingPayment = false,
     onUpdateStatus,
     updatingStatus = false,
     onSaveFollowUp,
@@ -278,6 +284,8 @@ export function BookingDetailModal({
     verifyingPayment?: boolean;
     onRecollectPayment?: (id: string, mode: 'wallet' | 'mark_paid') => Promise<void>;
     recollectingPayment?: boolean;
+    onSettlePayment?: (id: string, payload: BookingSettlementPayload) => Promise<void>;
+    settlingPayment?: boolean;
     onUpdateStatus?: (
         id: string,
         status: BookedServiceStatus,
@@ -317,6 +325,7 @@ export function BookingDetailModal({
         !customerBookingFundsHeld(booking?.id ?? '', walletRows);
 
     const canAdminMarkPaid = Boolean(onRecollectPayment) && isBookingUnpaid;
+    const canSettlePayment = Boolean(onSettlePayment) && Boolean(booking?.id) && canDelete;
 
     const canEditStatus = Boolean(onUpdateStatus) && Boolean(booking?.id);
 
@@ -328,15 +337,31 @@ export function BookingDetailModal({
 
     const completePayoutPreview = (() => {
         if (!booking) return null;
-        const gross =
+        const platform =
             parseBookingAmount(booking.totalAmount) ?? parseBookingAmount(booking.price) ?? 0;
-        if (!(gross > 0)) return null;
+        if (!(platform > 0)) return null;
+        const feeBase =
+            parseBookingAmount(booking.price) ??
+            parseBookingAmount(booking.subTotal) ??
+            platform;
+        const hybrid = feeBase > platform + 0.009;
         const fee =
             resolvedCompletionCommissionPercent > 0
-                ? computePercentCommissionFee(gross, resolvedCompletionCommissionPercent)
+                ? computePercentCommissionFee(
+                      hybrid ? feeBase : platform,
+                      resolvedCompletionCommissionPercent
+                  )
                 : 0;
-        const payout = computeProviderPayoutWithPercent(gross, resolvedCompletionCommissionPercent);
-        return { gross, fee, payout, percent: resolvedCompletionCommissionPercent };
+        const payout = hybrid
+            ? Math.max(0, Math.round((platform - fee) * 100) / 100)
+            : computeProviderPayoutWithPercent(platform, resolvedCompletionCommissionPercent);
+        return {
+            gross: platform,
+            fee,
+            payout,
+            percent: resolvedCompletionCommissionPercent,
+            hybrid,
+        };
     })();
 
     const changeJobStatus = (status: BookedServiceStatus) => {
@@ -473,6 +498,7 @@ export function BookingDetailModal({
                                   subTotal: booking.subTotal,
                                   price: booking.price,
                                   quantity: booking.quantity,
+                                  discount: booking.discount,
                                   status: booking.status,
                                   nextCycleDue: booking.nextCycleDue,
                                   currentPeriodStart: booking.currentPeriodStart,
@@ -490,6 +516,7 @@ export function BookingDetailModal({
                                   subTotal: booking.subTotal,
                                   price: booking.price,
                                   quantity: booking.quantity,
+                                  discount: booking.discount,
                                   status: booking.status,
                                   nextCycleDue: booking.nextCycleDue,
                                   currentPeriodStart: booking.currentPeriodStart,
@@ -553,6 +580,9 @@ export function BookingDetailModal({
                                           {completePayoutPreview.percent > 0
                                               ? ` (fee ${formatBookingAmount(completePayoutPreview.fee)} · ${completePayoutPreview.percent}%)`
                                               : ' (full service)'}
+                                          {completePayoutPreview.hybrid
+                                              ? ' · hybrid: fee from job total, credit from platform collected'
+                                              : ''}
                                       </p>
                                   ) : null}
                               </div>
@@ -663,7 +693,7 @@ export function BookingDetailModal({
                                 <p className="text-[13px] font-medium text-indigo-950">
                                     {isAdminBookerBooking(booking)
                                         ? 'Admin booked — record offline payment. Provider is paid when you set status to Completed.'
-                                        : 'Mark as paid records payment only. Provider wallet credit happens on Completed.'}
+                                        : 'Mark as paid is for full on-platform settlement only. For 50% down + cash to provider, use Settlement below.'}
                                 </p>
                                 <div className="mt-3 flex flex-wrap gap-2">
                                     <button
@@ -676,6 +706,15 @@ export function BookingDetailModal({
                                     </button>
                                 </div>
                             </div>
+                        ) : null}
+
+                        {canSettlePayment && onSettlePayment ? (
+                            <BookingSettlementPanel
+                                booking={booking}
+                                disabled={!canDelete}
+                                busy={settlingPayment}
+                                onSettle={(payload) => onSettlePayment(booking.id, payload)}
+                            />
                         ) : null}
 
                         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-200 sm:grid-cols-4">
@@ -719,7 +758,12 @@ export function BookingDetailModal({
 
                         <Section title="Financial breakdown">
                             <dl className="grid gap-x-6 sm:grid-cols-2">
-                                <MetaRow label="List price" value={formatBookingAmount(booking.price)} />
+                                <MetaRow
+                                    label="Job total"
+                                    value={formatBookingAmount(
+                                        booking.price ?? booking.subTotal ?? booking.totalAmount
+                                    )}
+                                />
                                 <MetaRow label="Discount" value={formatServiceDiscountLabel(booking.discount)} />
                                 <MetaRow label="Subtotal" value={formatBookingAmount(booking.subTotal)} />
                                 <MetaRow
@@ -740,23 +784,29 @@ export function BookingDetailModal({
                                     label="Admin commission"
                                     value={commissionAmount > 0 ? formatBookingAmount(commissionAmount) : '—'}
                                 />
-                                <div className="sm:col-span-2">
+                                <MetaRow
+                                    label="Platform collected"
+                                    value={
+                                        <span
+                                            className={cn(
+                                                'text-sm font-semibold tabular-nums',
+                                                totalAmount !== null && totalAmount < 0
+                                                    ? 'text-rose-600'
+                                                    : 'text-gray-900'
+                                            )}
+                                        >
+                                            {formatBookingAmount(booking.totalAmount ?? booking.price)}
+                                        </span>
+                                    }
+                                />
+                                {booking.price != null &&
+                                totalAmount != null &&
+                                Number(booking.price) > totalAmount + 0.009 ? (
                                     <MetaRow
-                                        label="Total"
-                                        value={
-                                            <span
-                                                className={cn(
-                                                    'text-sm font-semibold tabular-nums',
-                                                    totalAmount !== null && totalAmount < 0
-                                                        ? 'text-rose-600'
-                                                        : 'text-gray-900'
-                                                )}
-                                            >
-                                                {formatBookingAmount(booking.totalAmount ?? booking.price)}
-                                            </span>
-                                        }
+                                        label="Cash to provider"
+                                        value={formatBookingAmount(Number(booking.price) - totalAmount)}
                                     />
-                                </div>
+                                ) : null}
                             </dl>
                             {extraChargeModel ? (
                                 <p className="mt-2 border-t border-gray-100 pt-3 text-[13px] text-gray-600">
@@ -787,6 +837,7 @@ export function BookingDetailModal({
                                                 subTotal: booking.subTotal,
                                                 price: booking.price,
                                                 quantity: booking.quantity,
+                                                discount: booking.discount,
                                                 status: booking.status,
                                                 nextCycleDue: booking.nextCycleDue,
                                                 currentPeriodStart: booking.currentPeriodStart,

@@ -11,7 +11,7 @@ import {
     isPastHireDescription,
     summarizeServiceHistory,
 } from '@/lib/provider-service-history';
-import { applyPastHireStatusFields } from '@/lib/recurring-payments';
+import { applyAdminHistoryBookingFields } from '@/lib/recurring-payments';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
@@ -42,6 +42,8 @@ interface CreatePastHireBody {
     note?: string;
     admin_note?: string;
     handyman_id?: string | null;
+    completed?: boolean;
+    paid?: boolean;
 }
 
 interface UpdateBookingBody {
@@ -58,7 +60,7 @@ function providerDisplayName(
 }
 
 /** Accept YYYY-MM-DD or ISO; store noon UTC for date-only so chronology is stable. */
-function resolvePastHireTimestamp(raw: string): string | null {
+function resolveHistoryTimestamp(raw: string): string | null {
     const trimmed = raw.trim();
     if (!trimmed) return null;
     if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
@@ -296,7 +298,7 @@ export async function GET(
     }
 }
 
-/** Same past-hire path as provider history — creates the shared booked_service row. */
+/** Admin history log from customer detail — shared booked_service row (upcoming or past). */
 export async function POST(
     request: Request,
     context: { params: Promise<{ id: string }> }
@@ -321,14 +323,13 @@ export async function POST(
         const note = typeof body.note === 'string' ? body.note : '';
         const followUp =
             typeof body.admin_note === 'string' ? body.admin_note.trim() : note.trim();
-        const pastAt = resolvePastHireTimestamp(body.bookingDate ?? '');
+        const at = resolveHistoryTimestamp(body.bookingDate ?? '');
+        const completed = body.completed === true;
+        const paid = body.paid === true;
 
         if (!providerId) return NextResponse.json({ error: 'provider_id is required' }, { status: 400 });
         if (!serviceId) return NextResponse.json({ error: 'service_id is required' }, { status: 400 });
-        if (!pastAt) return NextResponse.json({ error: 'bookingDate is required' }, { status: 400 });
-        if (Date.parse(pastAt) > Date.now() + 60_000) {
-            return NextResponse.json({ error: 'Past hire date cannot be in the future' }, { status: 400 });
-        }
+        if (!at) return NextResponse.json({ error: 'bookingDate is required' }, { status: 400 });
 
         const supabaseAdmin = getSupabaseAdminFromRequest(request);
 
@@ -359,16 +360,15 @@ export async function POST(
             customerId,
             serviceId,
             providerId,
-            bookingDate: pastAt,
-            description: buildPastHireDescription(note),
-            paymentMode: 'mark_paid',
+            bookingDate: at,
+            description: buildPastHireDescription(note, completed),
+            paymentMode: paid ? 'mark_paid' : 'pay_later',
             unitPrice: body.amount,
         });
 
-        row.payment_status = BOOKING_PAYMENT_STATUS.COMPLETED;
-        const { recurring } = applyPastHireStatusFields(row, pastAt);
+        const { recurring } = applyAdminHistoryBookingFields(row, at, { completed, paid });
+        if (paid) row.payment_status = BOOKING_PAYMENT_STATUS.COMPLETED;
         if (followUp) row.admin_note = followUp;
-        // ponytail: optional worker on agency past-hire; null = provider self
         row.handyman_id = handymanId || null;
         row.providerMySelf = !handymanId;
         delete row.payment_id;
@@ -384,47 +384,53 @@ export async function POST(
         }
 
         const bookingId = String((created as { id: string }).id);
-        try {
-            const paymentId = await upsertBookingPaymentRecord(
-                supabaseAdmin,
-                {
-                    id: bookingId,
-                    customer_id: customerId,
-                    totalAmount: (created as { totalAmount?: string | number }).totalAmount,
-                    price: (created as { price?: string | number }).price,
-                },
-                {
-                    providerRef: `past-hire-${bookingId}`,
-                    paymentMethod: 'admin',
-                    provider: 'admin',
-                    status: BOOKING_PAYMENT_STATUS.COMPLETED,
-                }
-            );
-            await supabaseAdmin
-                .from('booked_service')
-                .update({ payment_id: paymentId })
-                .eq('id', bookingId);
-        } catch (paymentError: unknown) {
-            await supabaseAdmin.from('booked_service').delete().eq('id', bookingId);
-            const message =
-                paymentError instanceof Error ? paymentError.message : 'Failed to attach payment record';
-            return NextResponse.json({ error: message }, { status: 500 });
+        if (paid) {
+            try {
+                const paymentId = await upsertBookingPaymentRecord(
+                    supabaseAdmin,
+                    {
+                        id: bookingId,
+                        customer_id: customerId,
+                        totalAmount: (created as { totalAmount?: string | number }).totalAmount,
+                        price: (created as { price?: string | number }).price,
+                    },
+                    {
+                        providerRef: `past-hire-${bookingId}`,
+                        paymentMethod: 'admin',
+                        provider: 'admin',
+                        status: BOOKING_PAYMENT_STATUS.COMPLETED,
+                    }
+                );
+                await supabaseAdmin
+                    .from('booked_service')
+                    .update({ payment_id: paymentId })
+                    .eq('id', bookingId);
+            } catch (paymentError: unknown) {
+                await supabaseAdmin.from('booked_service').delete().eq('id', bookingId);
+                const message =
+                    paymentError instanceof Error
+                        ? paymentError.message
+                        : 'Failed to attach payment record';
+                return NextResponse.json({ error: message }, { status: 500 });
+            }
         }
 
         await logAdminActivity({
             request,
-            action: 'customer.past_hire.create',
+            action: 'customer.history.create',
             resource_type: 'booked_service',
             resource_id: bookingId,
-            summary: `Logged past hire for customer ${customerId}`,
+            summary: `Logged booking history for customer ${customerId}`,
             metadata: {
                 providerId,
                 customerId,
                 serviceId,
                 handymanId: handymanId || null,
                 amount: totalAmountNumber,
-                bookingDate: pastAt,
+                bookingDate: at,
                 recurring,
+                completed,
+                paid,
             },
         });
 
@@ -433,10 +439,12 @@ export async function POST(
                 id: bookingId,
                 amount: totalAmountNumber,
                 recurring,
+                completed,
+                paid,
             },
         });
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Failed to log past hire';
+        const message = error instanceof Error ? error.message : 'Failed to log booking history';
         return NextResponse.json({ error: message }, { status: 500 });
     }
 }

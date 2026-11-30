@@ -553,6 +553,83 @@ export const recollectBookingPayment = createAsyncThunk<
     }
 });
 
+export const settleBookingPayment = createAsyncThunk<
+    {
+        ok: true;
+        settlement: {
+            jobTotal: number;
+            platformCollected: number;
+            cashToProvider: number;
+            commissionFee: number;
+            walletCredit: number;
+        };
+        payout:
+            | { skipped: true; reason: string }
+            | { skipped: false; amount: number; walletAmount: number };
+        status: string;
+    },
+    {
+        bookingId: string;
+        jobTotal: number;
+        platformCollected: number;
+        cashToProvider?: number;
+        commissionPercent?: number;
+        commissionAmount?: number;
+        completeJob?: boolean;
+        replaceExistingPayout?: boolean;
+    },
+    { rejectValue: string }
+>('bookedService/settleBookingPayment', async (args, { rejectWithValue }) => {
+    try {
+        const response = await fetch(
+            `/api/admin/bookings/${encodeURIComponent(args.bookingId)}/settle-payment`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    jobTotal: args.jobTotal,
+                    platformCollected: args.platformCollected,
+                    cashToProvider: args.cashToProvider,
+                    commissionPercent: args.commissionPercent,
+                    commissionAmount: args.commissionAmount,
+                    completeJob: args.completeJob,
+                    replaceExistingPayout: args.replaceExistingPayout,
+                }),
+            }
+        );
+
+        const payload = (await response.json()) as {
+            ok?: boolean;
+            settlement?: {
+                jobTotal: number;
+                platformCollected: number;
+                cashToProvider: number;
+                commissionFee: number;
+                walletCredit: number;
+            };
+            payout?:
+                | { skipped: true; reason: string }
+                | { skipped: false; amount: number; walletAmount: number };
+            status?: string;
+            error?: string;
+        };
+
+        if (!response.ok || !payload.settlement) {
+            return rejectWithValue(payload.error || `Request failed (${response.status})`);
+        }
+
+        return {
+            ok: true,
+            settlement: payload.settlement,
+            payout: payload.payout ?? { skipped: true, reason: 'unknown' },
+            status: payload.status ?? '',
+        };
+    } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : 'Failed to settle payment';
+        return rejectWithValue(msg);
+    }
+});
+
 export const deleteBooking = createAsyncThunk<
     string,
     string,

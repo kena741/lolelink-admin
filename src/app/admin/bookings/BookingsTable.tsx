@@ -14,6 +14,7 @@ import {
     formatPaymentMethodLabel,
     getBookingAnomalies,
     bookingAmountTone,
+    parseBookingAmount,
     resolveBookingServiceImage,
     resolveBookingServiceName,
     sanitizePersonDisplayName,
@@ -38,6 +39,10 @@ import {
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { cn } from '@/lib/utils';
 import { isRecurringBooking } from '@/lib/recurring-payments';
+import {
+    customerObligationAmount,
+    resolveBookingPaymentSettlement,
+} from '@/lib/booking-payment-progress';
 
 function JobStatusBadge({ status }: { status?: string }) {
     return (
@@ -55,6 +60,7 @@ function paymentAmountsFromBooking(booking: BookedService) {
         subTotal: booking.subTotal,
         price: booking.price,
         quantity: booking.quantity,
+        discount: booking.discount,
         status: booking.status,
         nextCycleDue: booking.nextCycleDue,
         currentPeriodStart: booking.currentPeriodStart,
@@ -86,8 +92,17 @@ function PaymentMethodBadge({ paymentType }: { paymentType?: string | null }) {
     return <AdminStatusBadge tone={getBookingPaymentMethodTone(paymentType)}>{label}</AdminStatusBadge>;
 }
 
-function BookingAmount({ value }: { value: unknown }) {
-    const tone = bookingAmountTone(value);
+function BookingAmount({ booking }: { booking: BookedService }) {
+    const amounts = paymentAmountsFromBooking(booking);
+    const collected = parseBookingAmount(booking.totalAmount ?? booking.price);
+    const obligation = customerObligationAmount(amounts);
+    const settlement = resolveBookingPaymentSettlement(amounts);
+    const tone = bookingAmountTone(collected);
+    const showPartial =
+        settlement === 'partial' &&
+        collected != null &&
+        obligation > collected + 0.009;
+
     return (
         <span
             className={cn(
@@ -97,7 +112,16 @@ function BookingAmount({ value }: { value: unknown }) {
                 tone !== 'negative' && tone !== 'positive' && 'font-medium text-gray-500'
             )}
         >
-            {formatBookingAmount(value)}
+            {showPartial ? (
+                <span className="flex flex-col items-start gap-0.5">
+                    <span>{formatBookingAmount(collected)}</span>
+                    <span className="text-[11px] font-medium text-amber-800">
+                        of {formatBookingAmount(obligation)}
+                    </span>
+                </span>
+            ) : (
+                formatBookingAmount(collected)
+            )}
         </span>
     );
 }
@@ -340,7 +364,7 @@ export function BookingsTable({
                                         <PersonCell name={providerName} />
                                     </td>
                                     <td className="whitespace-nowrap px-3 py-3 align-middle">
-                                        <BookingAmount value={booking.totalAmount ?? booking.price} />
+                                        <BookingAmount booking={booking} />
                                     </td>
                                     <td className="px-3 py-3 align-middle">
                                         <PaymentMethodBadge paymentType={booking.paymentType} />

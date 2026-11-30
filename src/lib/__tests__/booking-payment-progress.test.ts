@@ -48,6 +48,21 @@ describe('booking payment progress', () => {
         expect(formatBookingPaymentStatusLabel('payment_completed', true, row)).toBe('Paid');
     });
 
+    it('treats discounted full quote as paid not partial', () => {
+        const row = {
+            paymentCompleted: true,
+            payment_status: 'payment_completed',
+            totalAmount: 2400,
+            subTotal: 3000,
+            price: 3000,
+            discount: '20',
+            status: 'hold',
+        };
+        expect(resolveBookingPaymentSettlement(row)).toBe('paid');
+        expect(paidPercentage(row)).toBe(100);
+        expect(formatBookingPaymentStatusLabel('payment_completed', true, row)).toBe('Paid');
+    });
+
     it('labels recurring period down payment as partial', () => {
         const row = {
             paymentCompleted: true,

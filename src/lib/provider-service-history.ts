@@ -1,15 +1,19 @@
-/** Prefix stored on booked_service.description for admin-logged past hires. */
+/** Prefix stored on booked_service.description for admin-logged history. */
 export const PAST_HIRE_DESCRIPTION_PREFIX = '[Past hire]';
+export const LOGGED_BOOKING_DESCRIPTION_PREFIX = '[Logged]';
 
 export function isPastHireDescription(description: string | null | undefined): boolean {
-    return (description ?? '').trimStart().startsWith(PAST_HIRE_DESCRIPTION_PREFIX);
+    const value = (description ?? '').trimStart();
+    return (
+        value.startsWith(PAST_HIRE_DESCRIPTION_PREFIX) ||
+        value.startsWith(LOGGED_BOOKING_DESCRIPTION_PREFIX)
+    );
 }
 
-export function buildPastHireDescription(note: string): string {
+export function buildPastHireDescription(note: string, completed = true): string {
     const trimmed = note.trim();
-    return trimmed
-        ? `${PAST_HIRE_DESCRIPTION_PREFIX} ${trimmed}`
-        : `${PAST_HIRE_DESCRIPTION_PREFIX} Logged by admin`;
+    const prefix = completed ? PAST_HIRE_DESCRIPTION_PREFIX : LOGGED_BOOKING_DESCRIPTION_PREFIX;
+    return trimmed ? `${prefix} ${trimmed}` : `${prefix} Logged by admin`;
 }
 
 export interface ServiceHistoryBookingInput {
