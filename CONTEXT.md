@@ -31,3 +31,35 @@ _Avoid_: Public API, mobile app API, Payment Webhook
 **Payment Webhook**:
 An external payment-provider callback that reports a payment or transfer event. Proven by the provider's signature or shared secret, not by an admin session.
 _Avoid_: Admin API, admin helper route
+
+**Booking document**:
+A compliance file attached to one booking (health, FDRE police, guarantor/teyaz, both-side agreement, payment policy). Distinct from provider KYC verify-documents.
+_Avoid_: Document verification, internal admin documents library
+
+**Cycle reminder**:
+An admin-facing milestone before a recurring booking’s currentPeriodEnd (15/10/5/3/2/0 days). Send is manual SMS/push from the Reminders board; send state lives in cycleReminderLog. Separate from payment-due reminders.
+_Avoid_: Auto-cron notify, nextCycleDue alone, payment-due reminder
+
+**Payment-due reminder**:
+An admin-facing collection nudge on the payment schedule (first day, +14d biweekly for half plan, or month-start for full). Built from clearanceMeta; send log lives in clearanceMeta.reminderLog. Manual SMS/push only.
+_Avoid_: Cycle reminder, auto-charge Telebirr, cron workers
+
+**Ereft-sourced provider**:
+A provider whose companies row name matches app_settings.commission_tiers.ereftCompanyMatch (default "ereft"). Gets 30% first-month agreement fee instead of 15%.
+_Avoid_: Hard-coded company id, renaming companies for detection
+
+**Customer monthly**:
+The single number the customer is told each month: providerSalary + platformFee. Never presented as “salary + fee”.
+_Avoid_: Showing platform fee as a separate customer line item
+
+**Agreement fee**:
+One-time first-month cut of providerSalary (30% Ereft / 15% other). Later months are 0. Stored split in clearanceMeta; not folded into ongoing adminCommission.
+_Avoid_: Recurring percent every month
+
+**Payment plan**:
+How the customer clears customerMonthly: half (50% day 1 + 50% every two weeks) or full (100% on each month start). First day also includes agreement fee when isFirstMonth.
+_Avoid_: Service prePayment as the clearance schedule
+
+**Booking commission**:
+ETB platform fee on the booking as adminCommission. Suggested from recurring rules (salary <20k→1000, ≥20k→2000); first-month agreement fee stays in clearanceMeta. Admin may edit and save on history.
+_Avoid_: Old 500/1000/1500 bands, percent-only commission UX on history

@@ -1,8 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { adminFetch } from '@/lib/admin-api';
+import { BookingClearancePanel } from '@/components/bookings/BookingClearancePanel';
+import { BookingCommissionField } from '@/components/bookings/BookingCommissionField';
+import { BookingHistoryDocsPanel } from '@/components/bookings/BookingHistoryDocsPanel';
+import type { ClearanceMeta, RecurringClearanceSuggestion } from '@/lib/booking-admin-commission';
+import type { BookingDocumentSummary } from '@/lib/booking-document-types';
 import {
     CheckCircle2,
     ExternalLink,
@@ -65,6 +70,18 @@ interface CustomerBookingRow {
     isPastHire?: boolean;
     note?: string;
     followUp?: string;
+    adminCommission?: number | null;
+    suggestedCommission?: number;
+    prePayment?: boolean;
+    prePaymentPercent?: number | null;
+    prePaymentExtraChargePayment?: boolean;
+    bookingDocuments?: BookingDocumentSummary[];
+    documentsPresent?: string[];
+    documentsMissing?: string[];
+    fromEreft?: boolean;
+    companyName?: string | null;
+    clearanceMeta?: ClearanceMeta | null;
+    clearanceSuggestion?: RecurringClearanceSuggestion | null;
 }
 
 function providerPhone(provider: Provider): string {
@@ -127,6 +144,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     const [formError, setFormError] = useState<string | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [assigningBookingId, setAssigningBookingId] = useState<string | null>(null);
+    const [docsOpenId, setDocsOpenId] = useState<string | null>(null);
+    const [clearanceOpenId, setClearanceOpenId] = useState<string | null>(null);
 
     const loadHistory = useCallback(async () => {
         setLoading(true);
@@ -839,6 +858,15 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                         Amount
                                     </th>
                                     <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                        Commission
+                                    </th>
+                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                        Down pay
+                                    </th>
+                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                        Docs
+                                    </th>
+                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Booking
                                     </th>
                                     <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -854,7 +882,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                             </thead>
                             <tbody className="divide-y divide-gray-100">
                                 {items.map((item) => (
-                                    <tr key={item.id} className="align-top hover:bg-gray-50/80">
+                                    <Fragment key={item.id}>
+                                    <tr className="align-top hover:bg-gray-50/80">
                                         <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">
                                             {formatAdminDateTimeUtc(item.createdAt)}
                                             <p className="mt-1 font-mono text-[11px] text-gray-400">
@@ -924,6 +953,57 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                         </td>
                                         <td className="whitespace-nowrap px-4 py-3 text-right text-sm font-semibold tabular-nums text-gray-900">
                                             {formatBookingAmount(item.amount)}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            {canWriteBookings ? (
+                                                <BookingCommissionField
+                                                    actorPath={`/api/admin/customers/${customerId}/bookings`}
+                                                    bookingId={item.id}
+                                                    adminCommission={item.adminCommission ?? null}
+                                                    suggestedCommission={item.suggestedCommission ?? 0}
+                                                    onSaved={(value) => {
+                                                        setItems((prev) =>
+                                                            prev.map((row) =>
+                                                                row.id === item.id
+                                                                    ? { ...row, adminCommission: value }
+                                                                    : row
+                                                            )
+                                                        );
+                                                    }}
+                                                />
+                                            ) : (
+                                                <span className="text-sm tabular-nums">
+                                                    {item.adminCommission ?? item.suggestedCommission ?? '—'} ETB
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="px-4 py-3 text-xs text-gray-600">
+                                            <button
+                                                type="button"
+                                                className="font-semibold text-indigo-600 hover:text-indigo-800"
+                                                onClick={() =>
+                                                    setClearanceOpenId((prev) =>
+                                                        prev === item.id ? null : item.id
+                                                    )
+                                                }
+                                            >
+                                                {item.clearanceMeta
+                                                    ? `${item.clearanceMeta.paymentPlan === 'full' ? '100%' : '50%'} · ${item.clearanceSuggestion?.firstDayDue ?? item.clearanceMeta.customerMonthly}`
+                                                    : 'Clearance'}
+                                            </button>
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                                                onClick={() =>
+                                                    setDocsOpenId((prev) =>
+                                                        prev === item.id ? null : item.id
+                                                    )
+                                                }
+                                            >
+                                                {(item.documentsPresent?.length ?? 0)}/5
+                                            </button>
                                         </td>
                                         <td className="px-4 py-3">
                                             <AdminStatusBadge tone={getBookingJobStatusTone(item.status)}>
@@ -1016,6 +1096,66 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                             />
                                         </td>
                                     </tr>
+                                    {clearanceOpenId === item.id ? (
+                                        <tr className="bg-gray-50/60">
+                                            <td colSpan={12} className="px-4 py-3">
+                                                <BookingClearancePanel
+                                                    actorPath={`/api/admin/customers/${customerId}/bookings`}
+                                                    bookingId={item.id}
+                                                    fromEreft={item.fromEreft === true}
+                                                    companyName={item.companyName}
+                                                    clearanceMeta={item.clearanceMeta ?? null}
+                                                    clearanceSuggestion={
+                                                        item.clearanceSuggestion ?? null
+                                                    }
+                                                    readOnly={!canWriteBookings}
+                                                    onSaved={(meta, adminCommission) => {
+                                                        setItems((prev) =>
+                                                            prev.map((row) =>
+                                                                row.id === item.id
+                                                                    ? {
+                                                                          ...row,
+                                                                          clearanceMeta: meta,
+                                                                          fromEreft: meta.fromEreft,
+                                                                          adminCommission,
+                                                                          suggestedCommission:
+                                                                              meta.platformFee,
+                                                                      }
+                                                                    : row
+                                                            )
+                                                        );
+                                                    }}
+                                                />
+                                            </td>
+                                        </tr>
+                                    ) : null}
+                                    {docsOpenId === item.id ? (
+                                        <tr className="bg-gray-50/60">
+                                            <td colSpan={12} className="px-4 py-3">
+                                                <BookingHistoryDocsPanel
+                                                    bookingId={item.id}
+                                                    documents={item.bookingDocuments ?? []}
+                                                    readOnly
+                                                    onChanged={(documents) => {
+                                                        setItems((prev) =>
+                                                            prev.map((row) =>
+                                                                row.id === item.id
+                                                                    ? {
+                                                                          ...row,
+                                                                          bookingDocuments: documents,
+                                                                          documentsPresent: documents.map(
+                                                                              (doc) => doc.type
+                                                                          ),
+                                                                      }
+                                                                    : row
+                                                            )
+                                                        );
+                                                    }}
+                                                />
+                                            </td>
+                                        </tr>
+                                    ) : null}
+                                    </Fragment>
                                 ))}
                             </tbody>
                         </table>

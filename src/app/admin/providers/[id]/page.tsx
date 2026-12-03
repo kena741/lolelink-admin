@@ -23,7 +23,8 @@ import {
 import { fetchHandymen, updateHandyman, deleteHandyman, type Handyman } from '@/features/handyman/handymanSlice';
 import { fetchCategories } from '@/features/category/categorySlice';
 import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
-import { Pencil, Trash2, FileText, DollarSign, Wrench, Clock, Briefcase, History, CreditCard, Megaphone, Wallet, Landmark, ArchiveRestore } from 'lucide-react';
+import { Pencil, Trash2, FileText, DollarSign, Wrench, Clock, Briefcase, History, CreditCard, Megaphone, Wallet, Landmark, ArchiveRestore, Bell } from 'lucide-react';
+import { CycleRemindersBoard } from '@/components/bookings/CycleRemindersBoard';
 import { ActivationPaymentModal } from '@/components/ActivationPaymentModal';
 import { fetchSettings, DEFAULT_RECURRING_PAYMENT_SETTINGS, type RecurringBillingCycle } from '@/features/settings/settingsSlice';
 import {
@@ -103,7 +104,7 @@ export default function ProviderDetailPage() {
         isActive: true,
     });
     const [deletingHandymanId, setDeletingHandymanId] = useState<string | null>(null);
-    const [activeTab, setActiveTab] = useState<'services' | 'history' | 'documents' | 'bank' | 'withdrawals' | 'wallet' | 'handyman' | 'notifications'>('services');
+    const [activeTab, setActiveTab] = useState<'services' | 'history' | 'reminders' | 'documents' | 'bank' | 'withdrawals' | 'wallet' | 'handyman' | 'notifications'>('services');
     const [activationModalOpen, setActivationModalOpen] = useState(false);
     const [notifyDraft, setNotifyDraft] = useState<AdminNotifyDraft>(
         createAdminNotifyDraft(
@@ -657,6 +658,17 @@ export default function ProviderDetailPage() {
                                             History
                                         </button>
                                         <button
+                                            onClick={() => setActiveTab('reminders')}
+                                            className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all ${
+                                                activeTab === 'reminders'
+                                                    ? 'bg-indigo-500 text-white shadow-md'
+                                                    : 'text-gray-700 hover:bg-gray-100'
+                                            }`}
+                                        >
+                                            <Bell className="h-4 w-4" />
+                                            Reminders
+                                        </button>
+                                        <button
                                             onClick={() => setActiveTab('documents')}
                                             className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all ${
                                                 activeTab === 'documents'
@@ -969,6 +981,10 @@ export default function ProviderDetailPage() {
                                             canWriteServices={canWriteServices}
                                             onAddService={canWriteServices ? openAddServiceFromHistory : undefined}
                                         />
+                                    )}
+
+                                    {activeTab === 'reminders' && (
+                                        <CycleRemindersBoard providerId={id} />
                                     )}
 
                                     {activeTab === 'documents' && (

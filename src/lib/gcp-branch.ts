@@ -1,5 +1,5 @@
-/** feat/gcp-api-staging: no Supabase data path — Cloud Run FastAPI only. */
-export const IS_GCP_BRANCH = true;
+/** When true, admin UI talks to Cloud Run FastAPI only (no Supabase BFF). */
+export const IS_GCP_BRANCH = false;
 
 export const GCP_NO_SUPABASE =
 	'Supabase is disabled on this branch. Use the GCP backend (/api/v1).';

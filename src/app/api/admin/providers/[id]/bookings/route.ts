@@ -12,6 +12,16 @@ import {
     summarizeServiceHistory,
 } from '@/lib/provider-service-history';
 import { applyAdminHistoryBookingFields } from '@/lib/recurring-payments';
+import {
+    buildHistoryFinanceFields,
+    HISTORY_BOOKING_SELECT,
+    loadBookingDocumentsByBookingIds,
+    loadHistoryTiers,
+    loadProviderCompanyByProviderIds,
+    loadServicePrepayByIds,
+    normalizeClearanceMetaPatch,
+    parseClearanceMeta,
+} from '@/lib/booking-history-enrich';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
@@ -28,12 +38,19 @@ interface BookingRow {
     createdAt?: string | null;
     bookingDate?: string | null;
     customer_id?: string | null;
+    service_id?: string | null;
     firstName?: string | null;
     lastName?: string | null;
     description?: string | null;
     admin_note?: string | null;
     handyman_id?: string | null;
     providerMySelf?: boolean | null;
+    adminCommission?: string | number | null;
+    prePaymentExtraChargePayment?: boolean | null;
+    currentPeriodStart?: string | null;
+    currentPeriodEnd?: string | null;
+    nextCycleDue?: boolean | null;
+    cycleReminderLog?: Record<string, unknown> | null;
 }
 
 interface CreatePastHireBody {
@@ -52,6 +69,12 @@ interface UpdateBookingBody {
     booking_id?: string;
     admin_note?: string | null;
     handyman_id?: string | null;
+    adminCommission?: number | string | null;
+    clearanceMeta?: {
+        providerSalary?: number;
+        paymentPlan?: 'half' | 'full';
+        fromEreft?: boolean;
+    } | null;
 }
 
 const HANDYMAN_NAME_SELECT = 'id, provider_id, firstName, lastName, phoneNumber';
@@ -149,23 +172,17 @@ export async function GET(
 
         let bookingsQuery: { data: unknown; error: { message?: string } | null } = await supabaseAdmin
             .from('booked_service')
-            .select(
-                'id, serviceName, status, payment_status, paymentCompleted, totalAmount, subTotal, price, createdAt, bookingDate, customer_id, firstName, lastName, description, admin_note, handyman_id, providerMySelf'
-            )
+            .select(HISTORY_BOOKING_SELECT)
             .eq('provider_id', providerId)
             .or('is_archived.is.null,is_archived.eq.false')
             .order('createdAt', { ascending: false });
 
         // ponytail: tolerate DBs missing newer columns
-        if (
-            bookingsQuery.error?.message?.includes('admin_note') ||
-            bookingsQuery.error?.message?.includes('handyman_id') ||
-            bookingsQuery.error?.message?.includes('providerMySelf')
-        ) {
+        if (bookingsQuery.error?.message) {
             bookingsQuery = await supabaseAdmin
                 .from('booked_service')
                 .select(
-                    'id, serviceName, status, payment_status, paymentCompleted, totalAmount, subTotal, price, createdAt, bookingDate, customer_id, firstName, lastName, description, admin_note'
+                    'id, serviceName, status, payment_status, paymentCompleted, totalAmount, subTotal, price, createdAt, bookingDate, customer_id, service_id, firstName, lastName, description, admin_note, handyman_id, providerMySelf, adminCommission'
                 )
                 .eq('provider_id', providerId)
                 .or('is_archived.is.null,is_archived.eq.false')
@@ -178,6 +195,20 @@ export async function GET(
         }
 
         const rows = (bookings ?? []) as BookingRow[];
+        const tiers = await loadHistoryTiers(supabaseAdmin);
+        const docsByBooking = await loadBookingDocumentsByBookingIds(
+            supabaseAdmin,
+            rows.map((row) => row.id)
+        );
+        const serviceIds = [
+            ...new Set(rows.map((row) => (row.service_id ?? '').trim()).filter(Boolean)),
+        ];
+        const servicePrepay = await loadServicePrepayByIds(supabaseAdmin, serviceIds);
+        const companyByProvider = await loadProviderCompanyByProviderIds(
+            supabaseAdmin,
+            [providerId],
+            tiers
+        );
         const customerIds = [
             ...new Set(
                 rows
@@ -236,7 +267,15 @@ export async function GET(
             const meta = annotatedById.get(row.id);
             const customerId = (row.customer_id ?? '').trim();
             const handymanId = (row.handyman_id ?? '').trim();
+            const serviceId = (row.service_id ?? '').trim();
             const description = row.description ?? '';
+            const finance = buildHistoryFinanceFields(
+                row as unknown as Record<string, unknown>,
+                tiers,
+                docsByBooking[row.id] ?? [],
+                servicePrepay[serviceId],
+                companyByProvider[providerId]
+            );
             return {
                 id: row.id,
                 serviceName: row.serviceName ?? '',
@@ -259,6 +298,7 @@ export async function GET(
                 isPastHire: isPastHireDescription(description),
                 note: description,
                 followUp: row.admin_note ?? '',
+                ...finance,
             };
         });
 
@@ -440,9 +480,11 @@ export async function PATCH(
 
         const hasNote = typeof body.admin_note === 'string' || body.admin_note === null;
         const hasHandyman = Object.prototype.hasOwnProperty.call(body, 'handyman_id');
-        if (!hasNote && !hasHandyman) {
+        const hasCommission = Object.prototype.hasOwnProperty.call(body, 'adminCommission');
+        const hasClearance = Object.prototype.hasOwnProperty.call(body, 'clearanceMeta');
+        if (!hasNote && !hasHandyman && !hasCommission && !hasClearance) {
             return NextResponse.json(
-                { error: 'admin_note or handyman_id is required' },
+                { error: 'admin_note, handyman_id, adminCommission, or clearanceMeta is required' },
                 { status: 400 }
             );
         }
@@ -450,7 +492,9 @@ export async function PATCH(
         const supabaseAdmin = getSupabaseAdminFromRequest(request);
         const { data: existing, error: existingError } = await supabaseAdmin
             .from('booked_service')
-            .select('id, provider_id, admin_note, handyman_id, providerMySelf')
+            .select(
+                'id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta'
+            )
             .eq('id', bookingId)
             .eq('provider_id', providerId)
             .maybeSingle();
@@ -501,12 +545,57 @@ export async function PATCH(
             patch.providerMySelf = !nextHandymanId;
         }
 
+        let nextCommission: number | null | undefined;
+        if (hasCommission) {
+            if (body.adminCommission === null || body.adminCommission === '') {
+                nextCommission = null;
+            } else {
+                const parsed = Number(body.adminCommission);
+                if (!Number.isFinite(parsed) || parsed < 0) {
+                    return NextResponse.json(
+                        { error: 'adminCommission must be a non-negative number' },
+                        { status: 400 }
+                    );
+                }
+                nextCommission = Math.round(parsed * 100) / 100;
+            }
+            patch.adminCommission = nextCommission;
+        }
+
+        let nextClearance = null as ReturnType<typeof normalizeClearanceMetaPatch>;
+        if (hasClearance) {
+            if (body.clearanceMeta === null) {
+                patch.clearanceMeta = null;
+            } else {
+                const tiers = await loadHistoryTiers(supabaseAdmin);
+                const companyByProvider = await loadProviderCompanyByProviderIds(
+                    supabaseAdmin,
+                    [providerId],
+                    tiers
+                );
+                nextClearance = normalizeClearanceMetaPatch(
+                    body.clearanceMeta,
+                    companyByProvider[providerId]?.fromEreft === true,
+                    tiers,
+                    parseClearanceMeta(existing.clearanceMeta)
+                );
+                if (!nextClearance) {
+                    return NextResponse.json(
+                        { error: 'clearanceMeta.providerSalary is required' },
+                        { status: 400 }
+                    );
+                }
+                patch.clearanceMeta = nextClearance;
+                if (!hasCommission) patch.adminCommission = nextClearance.platformFee;
+            }
+        }
+
         const { data: updated, error: updateError } = await supabaseAdmin
             .from('booked_service')
             .update(patch)
             .eq('id', bookingId)
             .eq('provider_id', providerId)
-            .select('id, admin_note, handyman_id, providerMySelf')
+            .select('id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta')
             .single();
 
         if (updateError) {
@@ -540,11 +629,17 @@ export async function PATCH(
                 bookingId,
                 admin_note: nextNote,
                 handyman_id: nextHandymanId,
+                adminCommission: nextCommission,
+                clearanceMeta: nextClearance,
             },
         });
 
         const handymanId =
             typeof updated.handyman_id === 'string' ? updated.handyman_id.trim() : '';
+        const storedCommission =
+            updated.adminCommission === null || updated.adminCommission === undefined
+                ? null
+                : Number(updated.adminCommission);
         return NextResponse.json({
             data: {
                 id: updated.id,
@@ -552,6 +647,10 @@ export async function PATCH(
                 handymanId: handymanId || null,
                 handymanName: handymanId ? handymanNameById[handymanId] ?? null : null,
                 providerMySelf: !handymanId,
+                adminCommission: Number.isFinite(storedCommission as number)
+                    ? storedCommission
+                    : null,
+                clearanceMeta: parseClearanceMeta(updated.clearanceMeta),
             },
         });
     } catch (error: unknown) {

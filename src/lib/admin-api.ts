@@ -1,4 +1,5 @@
 import { getAdminAccessToken } from '@/lib/auth/adminTokenStore';
+import { IS_GCP_BRANCH } from '@/lib/gcp-branch';
 import { readFetchError, reportGcpApiError } from '@/lib/gcp-api-error';
 
 /** Exact FE path → Cloud Run admin path (under /api/v1). */
@@ -25,6 +26,7 @@ const PREFIX_REWRITES: Array<[string, string]> = [
 ];
 
 export function rewriteAdminApiUrl(input: string): string {
+	if (!IS_GCP_BRANCH) return input;
 	if (input.startsWith('/api/v1/')) return input;
 
 	const q = input.indexOf('?');
@@ -43,17 +45,19 @@ export function rewriteAdminApiUrl(input: string): string {
 	return input;
 }
 
-/** Same-origin fetch to Cloud Run via /api/v1 proxy, with admin Bearer. */
+/** Same-origin admin fetch. GCP: rewrite to /api/v1 + Bearer. Supabase: Next BFF + cookies. */
 export async function adminFetch(input: string, init?: RequestInit): Promise<Response> {
 	const url = rewriteAdminApiUrl(input);
 	const headers = new Headers(init?.headers);
 	if (!headers.has('Accept')) headers.set('Accept', 'application/json');
-	const token = getAdminAccessToken();
-	if (token && !headers.has('Authorization')) {
-		headers.set('Authorization', `Bearer ${token}`);
+	if (IS_GCP_BRANCH) {
+		const token = getAdminAccessToken();
+		if (token && !headers.has('Authorization')) {
+			headers.set('Authorization', `Bearer ${token}`);
+		}
 	}
-	const response = await fetch(url, { ...init, headers });
-	if (!response.ok) {
+	const response = await fetch(url, { ...init, headers, credentials: 'include' });
+	if (!response.ok && IS_GCP_BRANCH) {
 		const message = await readFetchError(response.clone());
 		reportGcpApiError(message);
 	}

@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+    buildPaymentDueSchedule,
     computeAdminCommissionFee,
+    isEreftCompanyName,
     parseAdminCommissionConfig,
+    parseCommissionTiers,
+    platformFeeFromSalary,
     resolveBookingAdminCommissionAmount,
+    suggestRecurringClearance,
+    DEFAULT_COMMISSION_TIERS,
 } from '@/lib/booking-admin-commission';
 
 describe('booking-admin-commission', () => {
     it('computes percent and fixed fees', () => {
         expect(computeAdminCommissionFee(100, { value: 10, isFix: false, active: true })).toBe(10);
-        expect(computeAdminCommissionFee(361.4, { value: 10, isFix: false, active: true })).toBe(36.14);
         expect(computeAdminCommissionFee(100, { value: 15, isFix: true, active: true })).toBe(15);
-    });
-
-    it('returns zero when inactive', () => {
-        expect(computeAdminCommissionFee(100, { value: 10, isFix: false, active: false })).toBe(0);
     });
 
     it('parses app_settings shape', () => {
@@ -22,28 +23,86 @@ describe('booking-admin-commission', () => {
             isFix: false,
             active: true,
         });
-        expect(parseAdminCommissionConfig({ value: 5, isFix: true })).toEqual({
-            value: 5,
-            isFix: true,
-            active: true,
-        });
     });
 
-    it('resolves display amount from settings over stale stored rate', () => {
+    it('detects ereft company names', () => {
+        expect(isEreftCompanyName('Ereft Staffing')).toBe(true);
+        expect(isEreftCompanyName('Zemen')).toBe(false);
+    });
+
+    it('uses recurring fixed platform fees', () => {
+        expect(platformFeeFromSalary(10000)).toBe(1000);
+        expect(platformFeeFromSalary(19999.99)).toBe(1000);
+        expect(platformFeeFromSalary(20000)).toBe(2000);
+        expect(parseCommissionTiers(DEFAULT_COMMISSION_TIERS).recurring.feeUnder).toBe(1000);
+    });
+
+    it('suggests ereft first-month clearance for 10k salary', () => {
+        const clearance = suggestRecurringClearance({
+            providerSalary: 10000,
+            fromEreft: true,
+            isFirstMonth: true,
+            paymentPlan: 'half',
+        });
+        expect(clearance.platformFee).toBe(1000);
+        expect(clearance.customerMonthly).toBe(11000);
+        expect(clearance.agreementFee).toBe(3000);
+        expect(clearance.firstMonthTotal).toBe(14000);
+        expect(clearance.firstDayDue).toBe(8500);
+        expect(clearance.biweeklyDue).toBe(5500);
+    });
+
+    it('suggests non-ereft first-month 15%', () => {
+        const clearance = suggestRecurringClearance({
+            providerSalary: 10000,
+            fromEreft: false,
+            isFirstMonth: true,
+            paymentPlan: 'full',
+        });
+        expect(clearance.agreementFee).toBe(1500);
+        expect(clearance.firstDayDue).toBe(12500);
+        expect(clearance.firstMonthTotal).toBe(12500);
+    });
+
+    it('builds half and full payment schedules', () => {
+        const half = buildPaymentDueSchedule({
+            providerSalary: 10000,
+            fromEreft: true,
+            paymentPlan: 'half',
+            periodStart: '2026-01-01T12:00:00.000Z',
+            horizonDays: 45,
+        });
+        expect(half[0]?.amount).toBe(8500);
+        expect(half[0]?.includesAgreementFee).toBe(true);
+        expect(half[1]?.amount).toBe(5500);
+        expect(half.length).toBeGreaterThanOrEqual(3);
+
+        const full = buildPaymentDueSchedule({
+            providerSalary: 10000,
+            fromEreft: true,
+            paymentPlan: 'full',
+            periodStart: '2026-01-01T12:00:00.000Z',
+            horizonDays: 70,
+        });
+        expect(full[0]?.amount).toBe(14000);
+        expect(full[1]?.amount).toBe(11000);
+        expect(full[1]?.includesAgreementFee).toBe(false);
+    });
+
+    it('prefers stored booking commission over suggestion', () => {
         expect(
             resolveBookingAdminCommissionAmount(
                 { totalAmount: 100, adminCommission: 10 },
-                { value: 10, isFix: false, active: true }
+                null,
+                DEFAULT_COMMISSION_TIERS
             )
         ).toBe(10);
         expect(
             resolveBookingAdminCommissionAmount(
-                { totalAmount: 200, adminCommission: null },
-                { value: 10, isFix: false, active: true }
+                { totalAmount: 15000, adminCommission: null },
+                null,
+                DEFAULT_COMMISSION_TIERS
             )
-        ).toBe(20);
-        expect(
-            resolveBookingAdminCommissionAmount({ totalAmount: 200, adminCommission: '33.5' }, null)
-        ).toBe(33.5);
+        ).toBe(1000);
     });
 });

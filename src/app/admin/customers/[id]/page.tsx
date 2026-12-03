@@ -21,8 +21,10 @@ import {
     UserRound,
     Wallet,
     Megaphone,
+    Bell,
 } from 'lucide-react';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
+import { CycleRemindersBoard } from '@/components/bookings/CycleRemindersBoard';
 import { AdminStatusBadge } from '@/components/admin/data-table';
 import { formatAdminDateTimeUtc } from '@/lib/admin-datetime';
 import { formatBookingAmount } from '@/lib/booking-display';
@@ -105,7 +107,7 @@ interface CustomerJobRequestRow {
     bidCount: number;
 }
 
-type CustomerTab = 'history' | 'wallet' | 'job_requests' | 'profile' | 'notifications';
+type CustomerTab = 'history' | 'reminders' | 'wallet' | 'job_requests' | 'profile' | 'notifications';
 
 function formatCurrency(value: number): string {
     return `ETB ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -592,6 +594,7 @@ export default function CustomerDetailPage() {
                             <div className="mb-6 flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-1 shadow">
                                 {([
                                     ['history', 'History', History],
+                                    ['reminders', 'Reminders', Bell],
                                     ...(canFinanceRead ? [['wallet', 'Wallet', Wallet] as const] : []),
                                     ['job_requests', 'Job requests', ClipboardList],
                                     ['profile', 'Profile', UserRound],
@@ -614,6 +617,10 @@ export default function CustomerDetailPage() {
                             </div>
 
                             {activeTab === 'history' ? <CustomerServiceHistory customerId={customerId} /> : null}
+
+                            {activeTab === 'reminders' ? (
+                                <CycleRemindersBoard customerId={customerId} />
+                            ) : null}
 
                             {activeTab === 'wallet' && canFinanceRead ? (
                                 <CustomerWalletHistory
