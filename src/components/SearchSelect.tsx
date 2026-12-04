@@ -45,7 +45,15 @@ function matchesQuery(option: SearchSelectOption, query: string): boolean {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return true;
     const haystack = optionHaystack(option);
-    return tokens.every((token) => haystack.includes(token));
+    const haystackDigits = haystack.replace(/\D/g, '');
+    return tokens.every((token) => {
+        if (haystack.includes(token)) return true;
+        const tokenDigits = token.replace(/\D/g, '');
+        if (tokenDigits.length < 3) return false;
+        if (haystackDigits.includes(tokenDigits)) return true;
+        const withoutLeadingZero = tokenDigits.startsWith('0') ? tokenDigits.slice(1) : tokenDigits;
+        return withoutLeadingZero.length >= 3 && haystackDigits.includes(withoutLeadingZero);
+    });
 }
 
 export function SearchSelect({

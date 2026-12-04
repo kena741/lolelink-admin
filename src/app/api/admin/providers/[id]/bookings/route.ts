@@ -177,7 +177,6 @@ export async function GET(
             .from('booked_service')
             .select(HISTORY_BOOKING_SELECT)
             .eq('provider_id', providerId)
-            .or('is_archived.is.null,is_archived.eq.false')
             .order('createdAt', { ascending: false });
 
         // ponytail: tolerate DBs missing newer columns
@@ -188,7 +187,6 @@ export async function GET(
                     'id, serviceName, status, payment_status, paymentCompleted, totalAmount, subTotal, price, createdAt, bookingDate, customer_id, service_id, firstName, lastName, description, admin_note, handyman_id, providerMySelf, adminCommission'
                 )
                 .eq('provider_id', providerId)
-                .or('is_archived.is.null,is_archived.eq.false')
                 .order('createdAt', { ascending: false });
         }
 

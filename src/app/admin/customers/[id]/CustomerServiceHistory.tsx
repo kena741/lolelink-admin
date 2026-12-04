@@ -50,6 +50,7 @@ import {
     providerDisplayName,
     providerIdFromWorkerValue,
 } from '@/lib/booking-worker-options';
+import { normalizeLocalEthiopianPhone } from '@/lib/customer-phone-login';
 import { isRecurringPricingType } from '@/lib/recurring-payments';
 import { cn } from '@/lib/utils';
 
@@ -206,11 +207,24 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                     [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(' ').trim() ||
                     p.name ||
                     'Provider';
+                const phone = providerPhone(p);
+                const phoneDigits = phone.replace(/\D/g, '');
+                const local9 = normalizeLocalEthiopianPhone(phone) ?? '';
                 return {
                     value: p.id,
                     label: name,
-                    description: p.email || undefined,
-                    searchText: [name, p.email, p.id].filter(Boolean).join(' '),
+                    description: [phone, p.email].filter(Boolean).join(' · ') || undefined,
+                    searchText: [
+                        name,
+                        phone,
+                        phoneDigits,
+                        local9,
+                        local9 ? `0${local9}` : '',
+                        p.email,
+                        p.id,
+                    ]
+                        .filter(Boolean)
+                        .join(' '),
                 };
             });
     }, [providers]);
@@ -251,7 +265,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     }, [services, providerId]);
 
     const composerHandymanOptions = useMemo(
-        () => buildBookingWorkerOptions(handymen, providers, providerId),
+        () => buildBookingWorkerOptions(handymen, providers, providerId, 'Provider'),
         [handymen, providers, providerId]
     );
 
@@ -536,7 +550,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                 onChange={setProviderId}
                                 options={providerOptions}
                                 placeholder="Search provider"
-                                searchPlaceholder="Name or email…"
+                                searchPlaceholder="Name, phone, or email…"
                                 emptyMessage="No providers found"
                                 loading={optionsLoading && !providerId}
                                 loadingMessage="Loading providers…"
@@ -594,7 +608,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                     }}
                                     options={composerHandymanOptions}
                                     placeholder={
-                                        providerId ? 'Myself (default) or pick worker' : 'Pick a provider first'
+                                        providerId ? 'Provider (default) or pick worker' : 'Pick a provider first'
                                     }
                                     searchPlaceholder="Search providers…"
                                     emptyMessage="No matches"
@@ -915,9 +929,10 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                     options={buildBookingWorkerOptions(
                                                         handymen,
                                                         providers,
-                                                        item.providerId
+                                                        item.providerId,
+                                                        item.providerName || 'Provider'
                                                     )}
-                                                    placeholder="Myself"
+                                                    placeholder={item.providerName || 'Provider'}
                                                     searchPlaceholder="Search providers…"
                                                     emptyMessage="No matches"
                                                     loading={
@@ -936,7 +951,9 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                     {item.handymanName || 'Handyman'}
                                                 </Link>
                                             ) : (
-                                                <span className="text-sm text-gray-500">Myself</span>
+                                                <span className="text-sm text-gray-500">
+                                                    {item.providerName || 'Provider'}
+                                                </span>
                                             )}
                                         </td>
                                         <td className="px-4 py-3 text-sm font-medium text-gray-900">

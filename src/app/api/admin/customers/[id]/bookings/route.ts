@@ -223,7 +223,6 @@ export async function GET(
             .from('booked_service')
             .select(HISTORY_BOOKING_SELECT)
             .eq('customer_id', customerId)
-            .or('is_archived.is.null,is_archived.eq.false')
             .order('createdAt', { ascending: false });
 
         if (bookingsQuery.error?.message) {
@@ -233,7 +232,6 @@ export async function GET(
                     'id, serviceName, status, payment_status, paymentCompleted, totalAmount, subTotal, price, createdAt, bookingDate, provider_id, service_id, description, admin_note, handyman_id, providerMySelf, adminCommission'
                 )
                 .eq('customer_id', customerId)
-                .or('is_archived.is.null,is_archived.eq.false')
                 .order('createdAt', { ascending: false });
         }
 

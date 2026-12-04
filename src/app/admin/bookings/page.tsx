@@ -331,7 +331,7 @@ const BookingsPage = () => {
     const [flaggedOnly, setFlaggedOnly] = useState(false);
     const [unpaidOnly, setUnpaidOnly] = useState(false);
     const [nextCycleDueOnly, setNextCycleDueOnly] = useState(false);
-    const [showArchived, setShowArchived] = useState(false);
+    const [showArchived, setShowArchived] = useState(true);
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -685,7 +685,7 @@ const BookingsPage = () => {
         flaggedOnly ||
         unpaidOnly ||
         nextCycleDueOnly ||
-        showArchived;
+        !showArchived;
 
     function clearFilters() {
         setQuery('');
@@ -694,7 +694,7 @@ const BookingsPage = () => {
         setFlaggedOnly(false);
         setUnpaidOnly(false);
         setNextCycleDueOnly(false);
-        setShowArchived(false);
+        setShowArchived(true);
     }
 
     function applyQueueFocus(focus: QueueFocus) {
