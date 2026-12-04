@@ -4,9 +4,14 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useState, type FormEv
 import Link from 'next/link';
 import { adminFetch } from '@/lib/admin-api';
 import { BookingClearancePanel } from '@/components/bookings/BookingClearancePanel';
+import { ClearancePlanFields } from '@/components/bookings/ClearancePlanFields';
 import { BookingCommissionField } from '@/components/bookings/BookingCommissionField';
 import { BookingHistoryDocsPanel } from '@/components/bookings/BookingHistoryDocsPanel';
-import type { ClearanceMeta, RecurringClearanceSuggestion } from '@/lib/booking-admin-commission';
+import type {
+    ClearanceMeta,
+    PaymentPlan,
+    RecurringClearanceSuggestion,
+} from '@/lib/booking-admin-commission';
 import type { BookingDocumentSummary } from '@/lib/booking-document-types';
 import {
     CheckCircle2,
@@ -136,7 +141,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     const [newWorkerName, setNewWorkerName] = useState('');
     const [newWorkerPhone, setNewWorkerPhone] = useState('');
     const [bookingDate, setBookingDate] = useState(todayInputValue);
-    const [amount, setAmount] = useState('');
+    const [providerSalary, setProviderSalary] = useState('');
+    const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>('half');
     const [note, setNote] = useState('');
     const [alreadyCompleted, setAlreadyCompleted] = useState(false);
     const [alreadyPaid, setAlreadyPaid] = useState(false);
@@ -188,7 +194,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setHandymanId('');
         setNewWorkerName('');
         setNewWorkerPhone('');
-        setAmount('');
+        setProviderSalary('');
+        setPaymentPlan('half');
     }, [composerOpen, dispatch, providerId]);
 
     const providerOptions = useMemo<SearchSelectOption[]>(() => {
@@ -253,12 +260,17 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     const selectedServiceRow = services.find((s) => s.id === serviceId);
     const selectedServiceIsRecurring = isRecurringPricingType(selectedServiceRow?.pricing_type);
     const optionsLoading = providersLoading || servicesLoading || handymenLoading;
+    const salaryOk =
+        Number.isFinite(Number(providerSalary)) &&
+        Number(providerSalary) >= 0 &&
+        providerSalary.trim() !== '';
     const canSubmit =
         canWriteBookings &&
         !submitting &&
         Boolean(providerId) &&
         Boolean(serviceId) &&
-        Boolean(bookingDate.trim());
+        Boolean(bookingDate.trim()) &&
+        salaryOk;
 
     function openComposer() {
         setComposerOpen(true);
@@ -270,7 +282,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setNewWorkerName('');
         setNewWorkerPhone('');
         setBookingDate(todayInputValue());
-        setAmount('');
+        setProviderSalary('');
+        setPaymentPlan('half');
         setNote('');
         setAlreadyCompleted(false);
         setAlreadyPaid(false);
@@ -402,7 +415,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                     provider_id: providerId,
                     service_id: serviceId,
                     bookingDate,
-                    amount: amount.trim() || undefined,
+                    providerSalary: Number(providerSalary),
+                    paymentPlan,
                     note: note.trim() || undefined,
                     handyman_id: resolvedHandymanId,
                     completed: alreadyCompleted,
@@ -505,19 +519,13 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                 <div className="overflow-hidden">
                     <form
                         onSubmit={(event) => void handleSubmit(event)}
-                        className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm sm:p-5"
+                        className="border-t border-subtle pt-4"
                     >
-                        <div className="mb-4 flex flex-wrap items-start gap-3">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
-                                <History className="h-5 w-5" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <h3 className="text-base font-semibold text-gray-900">Log booking history</h3>
-                                <p className="mt-0.5 max-w-prose text-sm text-gray-600">
-                                    Sales can register upcoming or past work before it starts. Defaults to unpaid
-                                    and not completed. Shows on this customer and the provider.
-                                </p>
-                            </div>
+                        <div className="mb-4">
+                            <h3 className="text-[16px] font-semibold text-primary">Log booking history</h3>
+                            <p className="mt-0.5 max-w-prose text-[14px] text-secondary">
+                                Upcoming or past work. Defaults unpaid / not completed. Shows on customer and provider.
+                            </p>
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
@@ -541,7 +549,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                     onChange={(value) => {
                                         setServiceId(value);
                                         const catalog = servicePriceById[value];
-                                        if (catalog) setAmount(catalog);
+                                        if (catalog) setProviderSalary(catalog);
                                     }}
                                     options={serviceOptions}
                                     placeholder={providerId ? 'Select provider service' : 'Pick a provider first'}
@@ -564,20 +572,14 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                 />
                                 <p className="mt-1 text-[11px] text-gray-500">Past or upcoming dates allowed.</p>
                             </div>
-                            <div>
-                                <Label htmlFor={`${formId}-amount`}>Amount (ETB)</Label>
-                                <Input
-                                    id={`${formId}-amount`}
-                                    type="number"
-                                    min={0}
-                                    step="0.01"
-                                    inputMode="decimal"
-                                    value={amount}
-                                    onChange={(event) => setAmount(event.target.value)}
-                                    placeholder="Uses service price if empty"
-                                    className="mt-1.5 bg-white"
-                                />
-                            </div>
+                            <ClearancePlanFields
+                                idPrefix={formId}
+                                salary={providerSalary}
+                                paymentPlan={paymentPlan}
+                                disabled={submitting}
+                                onSalaryChange={setProviderSalary}
+                                onPaymentPlanChange={setPaymentPlan}
+                            />
                             <div className="sm:col-span-2">
                                 <SearchSelect
                                     id={`${formId}-handyman`}
@@ -716,36 +718,25 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                 </div>
             </div>
 
-            <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {[
-                    { label: 'Bookings', value: stats?.bookingCount },
-                    { label: 'Completed', value: stats?.completedCount },
-                    { label: 'Active', value: stats?.activeCount },
-                    { label: 'Providers', value: stats?.uniqueCustomers },
-                ].map((card) => (
-                    <div key={card.label} className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{card.label}</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">
-                            {card.value ?? (loading ? '…' : 0)}
-                        </p>
-                    </div>
-                ))}
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Hired before</p>
-                    <p className="mt-1 text-xl font-bold tabular-nums text-amber-950">
-                        {stats?.hiredBeforeCustomers ?? (loading ? '…' : 0)}
-                    </p>
-                    <p className="mt-1 text-xs text-amber-800">
-                        {stats?.hiredBeforeBookings ?? 0} repeat bookings
-                    </p>
-                </div>
-                <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Completed spend</p>
-                    <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">
-                        {stats ? formatCurrency(stats.completedRevenue) : loading ? '…' : formatCurrency(0)}
-                    </p>
-                </div>
-            </div>
+            <p className="mb-4 text-[14px] leading-relaxed text-secondary">
+                <span className="font-semibold text-primary">{stats?.bookingCount ?? (loading ? '…' : 0)}</span> bookings
+                {' · '}
+                <span className="font-semibold text-primary">{stats?.completedCount ?? (loading ? '…' : 0)}</span> completed
+                {' · '}
+                <span className="font-semibold text-primary">{stats?.activeCount ?? (loading ? '…' : 0)}</span> active
+                {' · '}
+                <span className="font-semibold text-primary">{stats?.uniqueCustomers ?? (loading ? '…' : 0)}</span> providers
+                {' · '}
+                <span className="font-semibold text-primary">
+                    {stats?.hiredBeforeCustomers ?? (loading ? '…' : 0)}
+                </span>{' '}
+                hired before ({stats?.hiredBeforeBookings ?? 0} repeats)
+                {' · '}
+                <span className="font-semibold text-primary">
+                    {stats ? formatCurrency(stats.completedRevenue) : loading ? '…' : formatCurrency(0)}
+                </span>{' '}
+                completed spend
+            </p>
 
             {repeatProviders.length > 0 ? (
                 <div className="mb-4 overflow-hidden rounded-lg border border-amber-200 bg-white shadow-sm">

@@ -9,6 +9,13 @@ import { refundCustomerForRejectedBooking } from '@/lib/booking-payment-side-eff
 import { sendBookingStatusUpdatedNotifications } from '@/lib/booking-notifications';
 import { formatBookingJobStatusLabel, isBookedServiceStatus } from '@/lib/booking-status';
 import { clampCommissionPercent } from '@/lib/booking-admin-commission';
+import {
+    buildHistoryFinanceFields,
+    loadHistoryTiers,
+    loadProviderCompanyByProviderIds,
+    normalizeClearanceMetaPatch,
+    parseClearanceMeta,
+} from '@/lib/booking-history-enrich';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
@@ -19,6 +26,68 @@ async function getIdFromParams(params: Promise<RouteParams> | RouteParams): Prom
     const resolved = await Promise.resolve(params);
     const id = resolved?.id?.trim();
     return id && id.length > 0 ? id : null;
+}
+
+export async function GET(request: Request, context: { params: Promise<RouteParams> }) {
+    const auth = await requireAdminPermission(request, 'bookings:read');
+    if (!auth.ok) {
+        return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    try {
+        const id = await getIdFromParams(context.params);
+        if (!id) {
+            return NextResponse.json({ error: 'Invalid booking id' }, { status: 400 });
+        }
+
+        const supabaseAdmin = getSupabaseAdminFromRequest(request);
+        const { data: booking, error } = await supabaseAdmin
+            .from('booked_service')
+            .select(
+                'id, provider_id, customer_id, totalAmount, price, subTotal, adminCommission, clearanceMeta'
+            )
+            .eq('id', id)
+            .maybeSingle();
+
+        if (error) {
+            return NextResponse.json({ error: error.message }, { status: 500 });
+        }
+        if (!booking) {
+            return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+        }
+
+        const providerId =
+            typeof booking.provider_id === 'string' ? booking.provider_id.trim() : '';
+        const tiers = await loadHistoryTiers(supabaseAdmin);
+        const companyByProvider = providerId
+            ? await loadProviderCompanyByProviderIds(supabaseAdmin, [providerId], tiers)
+            : {};
+        const finance = buildHistoryFinanceFields(
+            booking as Record<string, unknown>,
+            tiers,
+            [],
+            undefined,
+            providerId ? companyByProvider[providerId] : undefined
+        );
+
+        return NextResponse.json({
+            data: {
+                id: booking.id,
+                providerId: providerId || null,
+                customerId:
+                    typeof booking.customer_id === 'string' ? booking.customer_id : null,
+                adminCommission: finance.adminCommission,
+                suggestedCommission: finance.suggestedCommission,
+                fromEreft: finance.fromEreft,
+                companyName: finance.companyName,
+                clearanceMeta: finance.clearanceMeta,
+                clearanceSuggestion: finance.clearanceSuggestion,
+            },
+        });
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'Failed to load booking';
+        return NextResponse.json({ error: message }, { status: 500 });
+    }
 }
 
 export async function PATCH(request: Request, context: { params: Promise<RouteParams> }) {
@@ -44,7 +113,103 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
             apply_commission?: boolean;
             /** When completing: platform fee percent from gross. Default 10. */
             commission_percent?: number;
+            clearanceMeta?: {
+                providerSalary?: number;
+                paymentPlan?: 'half' | 'full';
+                fromEreft?: boolean;
+            } | null;
+            booking_id?: string;
         };
+
+        const hasClearance = Object.prototype.hasOwnProperty.call(body, 'clearanceMeta');
+        if (hasClearance && !(body.status ?? '').trim()) {
+            const { data: existing, error: existingError } = await supabaseAdmin
+                .from('booked_service')
+                .select('id, provider_id, clearanceMeta, adminCommission')
+                .eq('id', id)
+                .maybeSingle();
+            if (existingError) {
+                return NextResponse.json({ error: existingError.message }, { status: 500 });
+            }
+            if (!existing) {
+                return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+            }
+
+            const providerId =
+                typeof existing.provider_id === 'string' ? existing.provider_id.trim() : '';
+            const tiers = await loadHistoryTiers(supabaseAdmin);
+            const companyByProvider = providerId
+                ? await loadProviderCompanyByProviderIds(supabaseAdmin, [providerId], tiers)
+                : {};
+            const fromEreft = providerId
+                ? companyByProvider[providerId]?.fromEreft === true
+                : false;
+
+            if (body.clearanceMeta === null) {
+                const { data: updated, error: updateError } = await supabaseAdmin
+                    .from('booked_service')
+                    .update({ clearanceMeta: null })
+                    .eq('id', id)
+                    .select('id, adminCommission, clearanceMeta')
+                    .single();
+                if (updateError) {
+                    return NextResponse.json({ error: updateError.message }, { status: 500 });
+                }
+                return NextResponse.json({
+                    data: {
+                        id: updated.id,
+                        adminCommission: updated.adminCommission ?? null,
+                        clearanceMeta: null,
+                    },
+                });
+            }
+
+            const nextClearance = normalizeClearanceMetaPatch(
+                body.clearanceMeta,
+                fromEreft,
+                tiers,
+                parseClearanceMeta(existing.clearanceMeta)
+            );
+            if (!nextClearance) {
+                return NextResponse.json(
+                    { error: 'clearanceMeta.providerSalary is required' },
+                    { status: 400 }
+                );
+            }
+
+            const { data: updated, error: updateError } = await supabaseAdmin
+                .from('booked_service')
+                .update({
+                    clearanceMeta: nextClearance,
+                    adminCommission: nextClearance.platformFee,
+                })
+                .eq('id', id)
+                .select('id, adminCommission, clearanceMeta')
+                .single();
+            if (updateError) {
+                return NextResponse.json({ error: updateError.message }, { status: 500 });
+            }
+
+            await logAdminActivity({
+                request,
+                action: 'booking.clearance.update',
+                resource_type: 'booked_service',
+                resource_id: id,
+                summary: `Updated booking clearance`,
+                metadata: {
+                    paymentPlan: nextClearance.paymentPlan,
+                    providerSalary: nextClearance.providerSalary,
+                },
+            });
+
+            return NextResponse.json({
+                data: {
+                    id: updated.id,
+                    adminCommission: nextClearance.platformFee,
+                    clearanceMeta: nextClearance,
+                },
+            });
+        }
 
         // Follow-up note only (no status change).
         if (

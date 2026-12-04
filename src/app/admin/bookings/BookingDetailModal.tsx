@@ -70,8 +70,13 @@ import {
     type BookingSettlementPayload,
 } from './BookingSettlementPanel';
 import { AdminNoteField } from '@/components/AdminNoteField';
+import { BookingClearancePanel } from '@/components/bookings/BookingClearancePanel';
 import { cn } from '@/lib/utils';
 import { isRecurringBooking } from '@/lib/recurring-payments';
+import type {
+    ClearanceMeta,
+    RecurringClearanceSuggestion,
+} from '@/lib/booking-admin-commission';
 
 type CompletionCommissionPreset = '10' | '7' | 'custom';
 
@@ -299,6 +304,12 @@ export function BookingDetailModal({
     const [completionCommissionPreset, setCompletionCommissionPreset] =
         useState<CompletionCommissionPreset>('10');
     const [customCompletionCommissionPercent, setCustomCompletionCommissionPercent] = useState('10');
+    const [clearanceMeta, setClearanceMeta] = useState<ClearanceMeta | null>(null);
+    const [clearanceSuggestion, setClearanceSuggestion] =
+        useState<RecurringClearanceSuggestion | null>(null);
+    const [fromEreft, setFromEreft] = useState(false);
+    const [companyName, setCompanyName] = useState<string | null>(null);
+    const [clearanceLoading, setClearanceLoading] = useState(false);
     const issuesSectionRef = useRef<HTMLElement>(null);
 
     const canVerifyChapa =
@@ -376,6 +387,55 @@ export function BookingDetailModal({
                 : undefined
         );
     };
+
+    useEffect(() => {
+        if (!open || !booking?.id) {
+            setClearanceMeta(null);
+            setClearanceSuggestion(null);
+            setFromEreft(false);
+            setCompanyName(null);
+            return;
+        }
+        let cancelled = false;
+        setClearanceLoading(true);
+        void (async () => {
+            try {
+                const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(booking.id)}`);
+                const payload = (await res.json().catch(() => null)) as {
+                    data?: {
+                        clearanceMeta?: ClearanceMeta | null;
+                        clearanceSuggestion?: RecurringClearanceSuggestion | null;
+                        fromEreft?: boolean;
+                        companyName?: string | null;
+                    };
+                } | null;
+                if (cancelled) return;
+                if (!res.ok) {
+                    setClearanceMeta(null);
+                    setClearanceSuggestion(null);
+                    setFromEreft(false);
+                    setCompanyName(null);
+                    return;
+                }
+                setClearanceMeta(payload?.data?.clearanceMeta ?? null);
+                setClearanceSuggestion(payload?.data?.clearanceSuggestion ?? null);
+                setFromEreft(payload?.data?.fromEreft === true);
+                setCompanyName(payload?.data?.companyName ?? null);
+            } catch {
+                if (!cancelled) {
+                    setClearanceMeta(null);
+                    setClearanceSuggestion(null);
+                    setFromEreft(false);
+                    setCompanyName(null);
+                }
+            } finally {
+                if (!cancelled) setClearanceLoading(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [open, booking?.id]);
 
     useEffect(() => {
         if (!open) return;
@@ -820,6 +880,29 @@ export function BookingDetailModal({
                                 </p>
                             ) : null}
                         </Section>
+
+                        {booking?.id ? (
+                            <div className="border-t border-gray-100 pt-4">
+                                <p className="mb-3 text-[13px] font-semibold text-gray-900">Clearance</p>
+                                {clearanceLoading ? (
+                                    <p className="text-[13px] text-gray-500">Loading…</p>
+                                ) : (
+                                    <BookingClearancePanel
+                                        actorPath={`/api/admin/bookings/${encodeURIComponent(booking.id)}`}
+                                        bookingId={booking.id}
+                                        fromEreft={fromEreft}
+                                        companyName={companyName}
+                                        clearanceMeta={clearanceMeta}
+                                        clearanceSuggestion={clearanceSuggestion}
+                                        readOnly={!canDelete}
+                                        onSaved={(meta) => {
+                                            setClearanceMeta(meta);
+                                            setFromEreft(meta.fromEreft);
+                                        }}
+                                    />
+                                )}
+                            </div>
+                        ) : null}
 
                         <div className="grid gap-4 md:grid-cols-2">
                             <Section title="Payment">

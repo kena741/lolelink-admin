@@ -21,6 +21,7 @@ import {
     loadServicePrepayByIds,
     normalizeClearanceMetaPatch,
     parseClearanceMeta,
+    resolveCreateClearance,
 } from '@/lib/booking-history-enrich';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 
@@ -56,6 +57,8 @@ interface CreatePastHireBody {
     service_id?: string;
     bookingDate?: string;
     amount?: number | string;
+    providerSalary?: number | string;
+    paymentPlan?: 'half' | 'full';
     note?: string;
     admin_note?: string;
     handyman_id?: string | null;
@@ -385,6 +388,28 @@ export async function POST(
             return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
         }
 
+        const tiers = await loadHistoryTiers(supabaseAdmin);
+        const companyByProvider = await loadProviderCompanyByProviderIds(
+            supabaseAdmin,
+            [providerId],
+            tiers
+        );
+        const fromEreft = companyByProvider[providerId]?.fromEreft === true;
+        const createdClearance = resolveCreateClearance(
+            {
+                providerSalary: body.providerSalary ?? body.amount,
+                paymentPlan: body.paymentPlan,
+            },
+            fromEreft,
+            tiers
+        );
+        if (!createdClearance) {
+            return NextResponse.json(
+                { error: 'providerSalary is required (non-negative number)' },
+                { status: 400 }
+            );
+        }
+
         if (handymanId) {
             const handymanError = await ensureHandymanLinkedToProvider(
                 supabaseAdmin,
@@ -403,7 +428,7 @@ export async function POST(
             bookingDate: at,
             description: buildPastHireDescription(note, completed),
             paymentMode: paid ? 'mark_paid' : 'pay_later',
-            unitPrice: body.amount,
+            unitPrice: createdClearance.customerMonthly,
         });
 
         const { recurring } = applyAdminHistoryBookingFields(row, at, { completed, paid });
@@ -411,12 +436,14 @@ export async function POST(
         if (followUp) row.admin_note = followUp;
         row.handyman_id = handymanId || null;
         row.providerMySelf = !handymanId;
+        row.clearanceMeta = createdClearance.clearance;
+        row.adminCommission = createdClearance.adminCommission;
         delete row.payment_id;
 
         const { data: created, error: insertError } = await supabaseAdmin
             .from('booked_service')
             .upsert(row, { onConflict: 'id' })
-            .select('id, serviceName, customer_id, totalAmount, price')
+            .select('id, serviceName, customer_id, totalAmount, price, clearanceMeta, adminCommission')
             .single();
 
         if (insertError) {
@@ -467,6 +494,8 @@ export async function POST(
                 serviceId,
                 handymanId: handymanId || null,
                 amount: totalAmountNumber,
+                providerSalary: createdClearance.clearance.providerSalary,
+                paymentPlan: createdClearance.clearance.paymentPlan,
                 bookingDate: at,
                 recurring,
                 completed,
@@ -478,6 +507,8 @@ export async function POST(
             data: {
                 id: bookingId,
                 amount: totalAmountNumber,
+                clearanceMeta: createdClearance.clearance,
+                adminCommission: createdClearance.adminCommission,
                 recurring,
                 completed,
                 paid,

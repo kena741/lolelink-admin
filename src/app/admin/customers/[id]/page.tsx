@@ -8,10 +8,8 @@ import {
     Archive,
     ArchiveRestore,
     ArrowRightLeft,
-    Briefcase,
     CheckCircle2,
     ClipboardList,
-    Coins,
     ExternalLink,
     History,
     KeyRound,
@@ -536,60 +534,35 @@ export default function CustomerDetailPage() {
                                 </div>
                             ) : null}
 
-                            <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+                            <p className="mb-6 text-[14px] leading-relaxed text-secondary">
                                 {canFinanceRead ? (
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-sky-100 p-3">
-                                            <Wallet className="h-6 w-6 text-sky-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Wallet balance</p>
-                                            <p className="text-2xl font-bold tabular-nums text-gray-900">
-                                                {formatCurrency(Number.isFinite(walletBalance) ? walletBalance : 0)}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
+                                    <>
+                                        Wallet{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            {formatCurrency(Number.isFinite(walletBalance) ? walletBalance : 0)}
+                                        </span>
+                                        {' · '}
+                                    </>
                                 ) : null}
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-indigo-100 p-3">
-                                            <Briefcase className="h-6 w-6 text-indigo-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Total bookings</p>
-                                            <p className="text-2xl font-bold text-gray-900">{stats?.bookingCount ?? 0}</p>
-                                        </div>
-                                    </div>
-                                </div>
+                                bookings{' '}
+                                <span className="font-semibold tabular-nums text-primary">
+                                    {stats?.bookingCount ?? 0}
+                                </span>
                                 {canFinanceRead ? (
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-emerald-100 p-3">
-                                            <Coins className="h-6 w-6 text-emerald-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Total spent</p>
-                                            <p className="text-2xl font-bold text-gray-900">
-                                                {formatCurrency(stats?.totalSpent ?? 0)}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
+                                    <>
+                                        {' · '}
+                                        spent{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            {formatCurrency(stats?.totalSpent ?? 0)}
+                                        </span>
+                                    </>
                                 ) : null}
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-amber-100 p-3">
-                                            <ClipboardList className="h-6 w-6 text-amber-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Job requests</p>
-                                            <p className="text-2xl font-bold text-gray-900">{stats?.jobRequestCount ?? 0}</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                                {' · '}
+                                job requests{' '}
+                                <span className="font-semibold tabular-nums text-primary">
+                                    {stats?.jobRequestCount ?? 0}
+                                </span>
+                            </p>
 
                             <div className="mb-6 flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-1 shadow">
                                 {([

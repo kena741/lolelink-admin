@@ -205,4 +205,26 @@ export function normalizeClearanceMetaPatch(
     });
 }
 
+/** History create: salary + plan → clearance + booking total (= customer monthly). */
+export function resolveCreateClearance(
+    body: { providerSalary?: unknown; paymentPlan?: unknown },
+    fromEreft: boolean,
+    tiers: CommissionTiersConfig
+): { clearance: ClearanceMeta; customerMonthly: number; adminCommission: number } | null {
+    const salary = Number(body.providerSalary);
+    if (!Number.isFinite(salary) || salary < 0) return null;
+    const paymentPlan: PaymentPlan = body.paymentPlan === 'full' ? 'full' : 'half';
+    const clearance = buildClearanceMeta({
+        providerSalary: salary,
+        paymentPlan,
+        fromEreft,
+        tiers,
+    });
+    return {
+        clearance,
+        customerMonthly: clearance.customerMonthly,
+        adminCommission: clearance.platformFee,
+    };
+}
+
 export { BOOKING_DOC_TYPES, buildClearanceMeta, parseClearanceMeta };

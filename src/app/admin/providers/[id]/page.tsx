@@ -23,7 +23,7 @@ import {
 import { fetchHandymen, updateHandyman, deleteHandyman, type Handyman } from '@/features/handyman/handymanSlice';
 import { fetchCategories } from '@/features/category/categorySlice';
 import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
-import { Pencil, Trash2, FileText, DollarSign, Wrench, Clock, Briefcase, History, CreditCard, Megaphone, Wallet, Landmark, ArchiveRestore, Bell } from 'lucide-react';
+import { Pencil, Trash2, FileText, Wrench, Clock, Briefcase, History, CreditCard, Megaphone, Wallet, Landmark, ArchiveRestore, Bell } from 'lucide-react';
 import { CycleRemindersBoard } from '@/components/bookings/CycleRemindersBoard';
 import { ActivationPaymentModal } from '@/components/ActivationPaymentModal';
 import { fetchSettings, DEFAULT_RECURRING_PAYMENT_SETTINGS, type RecurringBillingCycle } from '@/features/settings/settingsSlice';
@@ -581,56 +581,28 @@ export default function ProviderDetailPage() {
                                 />
                             </div>
 
-                                    {/* Earnings Summary */}
                                     {canFinanceRead ? (
-                                    <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-sky-100 rounded-lg">
-                                                    <Wallet className="h-6 w-6 text-sky-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Wallet balance</p>
-                                                    <p className="text-2xl font-bold tabular-nums text-gray-900">
-                                                        ETB {(Number.isFinite(walletBalance) ? walletBalance : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-emerald-100 rounded-lg">
-                                                    <DollarSign className="h-6 w-6 text-emerald-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Total Earnings</p>
-                                                    <p className="text-2xl font-bold text-gray-900">ETB {totalEarnings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-amber-100 rounded-lg">
-                                                    <Clock className="h-6 w-6 text-amber-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Pending Withdrawals</p>
-                                                    <p className="text-2xl font-bold text-gray-900">ETB {totalPending.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-indigo-100 rounded-lg">
-                                                    <FileText className="h-6 w-6 text-indigo-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Total Withdrawals</p>
-                                                    <p className="text-2xl font-bold text-gray-900">{providerWithdrawals.length}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    <p className="mb-6 text-[14px] leading-relaxed text-secondary">
+                                        Wallet{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            ETB {(Number.isFinite(walletBalance) ? walletBalance : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                        {' · '}
+                                        earnings{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            ETB {totalEarnings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                        {' · '}
+                                        pending withdrawals{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            ETB {totalPending.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                        {' · '}
+                                        withdrawals{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            {providerWithdrawals.length}
+                                        </span>
+                                    </p>
                                     ) : null}
 
                                     {/* Tabs */}
