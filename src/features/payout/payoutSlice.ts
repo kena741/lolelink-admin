@@ -125,10 +125,18 @@ async function createPayoutNotification(payload: {
     action_url?: string;
     dedupe_key?: string;
 }): Promise<void> {
-    await adminFetch('/api/payout/create-notification', {
+    // ponytail: Supabase BFF gone on GCP; in-app row via notifications API (push still via notifyPayoutPush)
+    await adminFetch('/api/v1/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+            title: payload.title,
+            description: payload.description,
+            type: payload.type,
+            providerId: payload.provider_id,
+            actionUrl: payload.action_url,
+            recipientRole: 'provider',
+        }),
     });
 }
 

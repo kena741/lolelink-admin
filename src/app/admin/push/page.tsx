@@ -8,6 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { BroadcastChannel } from '@/lib/broadcast-notify';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
+import { adminFetch } from '@/lib/admin-api';
+import {
+    createAdminNotifyDraft,
+    sendAdminCustomerNotify,
+    sendAdminProviderNotify,
+} from '@/lib/admin-notify';
 
 type ChannelCounts = {
     attempted: number;
@@ -34,14 +40,18 @@ const CHANNEL_OPTIONS: Array<{ value: BroadcastChannel; label: string; hint: str
     { value: 'both', label: 'Both', hint: 'Push and SMS' },
 ];
 
+function emptyCounts(): ChannelCounts {
+    return { attempted: 0, sent: 0, skipped: 0, failed: 0 };
+}
+
 function BroadcastForm({
     title,
     description,
-    endpoint,
+    audience,
 }: {
     title: string;
     description: string;
-    endpoint: string;
+    audience: 'provider' | 'customer';
 }) {
     const [pushTitle, setPushTitle] = useState('');
     const [pushBody, setPushBody] = useState('');
@@ -66,32 +76,84 @@ function BroadcastForm({
 
         setSending(true);
         try {
-            const response = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    title: pushTitle,
-                    body: pushBody,
-                    route: needsRoute ? route.trim() || undefined : undefined,
-                    channel,
-                    activeOnly: true,
-                }),
-            });
-            const data = (await response.json()) as Result & { error?: string };
-            if (!response.ok) {
+            // ponytail: BE has no bulk broadcast; fan out via list + /push/notify
+            const listPath =
+                audience === 'provider' ? '/api/admin/providers' : '/api/admin/customers';
+            const listRes = await adminFetch(listPath);
+            if (!listRes.ok) {
                 setResult({
                     ok: false,
                     attempted: 0,
                     sent: 0,
                     skipped: 0,
                     failed: 0,
-                    error: data.error ?? 'Could not send broadcast',
+                    error: 'Could not load recipients',
                 });
                 return;
             }
-            setResult(data);
-            setPushTitle('');
-            setPushBody('');
+            const listPayload = (await listRes.json()) as {
+                data?: Array<Record<string, unknown>>;
+            };
+            const rows = listPayload.data ?? [];
+            const ids = rows
+                .filter((row) => {
+                    if (audience === 'provider') return row.active !== false;
+                    return !row.archivedAt && !row.archived_at;
+                })
+                .map((row) => String(row.id ?? ''))
+                .filter(Boolean);
+
+            const draft = createAdminNotifyDraft(
+                { title: pushTitle.trim(), body: pushBody.trim() },
+                channel
+            );
+            const notifyRoute = needsRoute ? route.trim() || undefined : undefined;
+            const push = emptyCounts();
+            const sms = emptyCounts();
+            let sent = 0;
+            let failed = 0;
+
+            for (const id of ids) {
+                const outcome =
+                    audience === 'provider'
+                        ? await sendAdminProviderNotify({
+                                providerId: id,
+                                draft,
+                                route: notifyRoute,
+                            })
+                        : await sendAdminCustomerNotify({
+                                customerId: id,
+                                draft,
+                                route: notifyRoute,
+                            });
+                if (channel === 'push' || channel === 'both') push.attempted += 1;
+                if (channel === 'sms' || channel === 'both') sms.attempted += 1;
+                if (outcome.ok) {
+                    sent += 1;
+                    if (channel === 'push' || channel === 'both') push.sent += 1;
+                    if (channel === 'sms' || channel === 'both') sms.sent += 1;
+                } else {
+                    failed += 1;
+                    if (channel === 'push' || channel === 'both') push.failed += 1;
+                    if (channel === 'sms' || channel === 'both') sms.failed += 1;
+                }
+            }
+
+            setResult({
+                ok: failed === 0 && ids.length > 0,
+                attempted: ids.length,
+                sent,
+                skipped: 0,
+                failed,
+                channel,
+                push,
+                sms,
+                error: ids.length === 0 ? 'No active recipients' : undefined,
+            });
+            if (failed === 0 && ids.length > 0) {
+                setPushTitle('');
+                setPushBody('');
+            }
         } catch {
             setResult({
                 ok: false,
@@ -255,12 +317,12 @@ export default function PushNotificationsPage() {
                     <BroadcastForm
                         title="Broadcast to providers"
                         description="Sends to active providers (FCM token and/or phone number depending on method)."
-                        endpoint="/api/admin/push/providers"
+                        audience="provider"
                     />
                     <BroadcastForm
                         title="Broadcast to customers"
                         description="Sends to active customers (FCM token and/or phone number depending on method)."
-                        endpoint="/api/admin/push/customers"
+                        audience="customer"
                     />
                 </div>
                     </>
