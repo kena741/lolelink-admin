@@ -334,36 +334,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setAssigningBookingId(bookingId);
         try {
             const nextHandymanId = await resolveWorkerSelection(nextValue, targetProviderId);
-            const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    booking_id: bookingId,
-                    handyman_id: nextHandymanId,
-                }),
-            });
-            const payload = (await response.json()) as {
-                error?: string;
-                data?: {
-                    handymanId?: string | null;
-                    handymanName?: string | null;
-                    providerMySelf?: boolean;
-                };
-            };
-            if (!response.ok) throw new Error(payload.error || 'Failed to assign handyman');
-            setItems((prev) =>
-                prev.map((row) =>
-                    row.id === bookingId
-                        ? {
-                              ...row,
-                              handymanId: payload.data?.handymanId ?? null,
-                              handymanName: payload.data?.handymanName ?? null,
-                              providerMySelf: payload.data?.providerMySelf ?? !nextHandymanId,
-                          }
-                        : row
-                )
-            );
-            if (nextHandymanId) void dispatch(fetchHandymen());
+            // ponytail: BE has no admin handyman-assign on customer bookings; provider mobile assign only
+            throw new Error('Handyman assign is not available on the GCP backend yet.');
         } finally {
             setAssigningBookingId(null);
         }
@@ -376,31 +348,57 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setFormError(null);
         try {
             const resolvedHandymanId = await resolveHandymanIdForSubmit();
-            const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`, {
+            const unitPrice = amount.trim() ? Number(amount.trim()) : undefined;
+            const response = await adminFetch('/api/admin/bookings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    provider_id: providerId,
-                    service_id: serviceId,
+                    providerId,
+                    serviceId,
+                    customerId,
                     bookingDate,
-                    amount: amount.trim() || undefined,
-                    note: note.trim() || undefined,
-                    handyman_id: resolvedHandymanId,
-                    completed: alreadyCompleted,
-                    paid: alreadyPaid,
+                    unitPrice: Number.isFinite(unitPrice) ? unitPrice : undefined,
+                    description: note.trim() || undefined,
+                    paymentPath: alreadyPaid ? 'mark_paid' : 'pay_later',
                 }),
             });
             const payload = (await response.json()) as {
                 error?: string;
-                data?: { recurring?: boolean; completed?: boolean; paid?: boolean };
+                detail?: string;
+                data?: { id?: string };
             };
-            if (!response.ok) throw new Error(payload.error || 'Failed to log booking');
+            if (!response.ok)
+                throw new Error(payload.error || payload.detail || 'Failed to log booking');
 
+            const createdId = payload.data?.id;
+            if (alreadyCompleted && createdId) {
+                const statusRes = await adminFetch(
+                    `/api/admin/bookings/${encodeURIComponent(createdId)}/status`,
+                    {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ status: 'completed' }),
+                    }
+                );
+                if (!statusRes.ok) {
+                    const statusPayload = (await statusRes.json().catch(() => null)) as {
+                        error?: string;
+                        detail?: string;
+                    } | null;
+                    throw new Error(
+                        statusPayload?.error ||
+                            statusPayload?.detail ||
+                            'Booking created but could not mark completed'
+                    );
+                }
+            }
+
+            void resolvedHandymanId; // ponytail: handyman not on create booking BE schema yet
             const who = selectedProvider?.label || 'Provider';
             const what = selectedService?.label || 'service';
             const flags = [
-                payload.data?.completed ? 'completed' : 'not started',
-                payload.data?.paid ? 'paid' : 'unpaid',
+                alreadyCompleted ? 'completed' : 'not started',
+                alreadyPaid ? 'paid' : 'unpaid',
             ].join(' · ');
             setSuccessMessage(`Logged booking · ${flags} · ${who} · ${what}`);
             closeComposer();
@@ -982,19 +980,19 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 value={item.followUp || ''}
                                                 disabled={!canWriteBookings}
                                                 onSave={async (followUp) => {
-                                                    const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`,
+                                                    const response = await adminFetch(
+                                                        `/api/admin/bookings/${encodeURIComponent(item.id)}/note`,
                                                         {
                                                             method: 'PATCH',
                                                             headers: { 'Content-Type': 'application/json' },
                                                             body: JSON.stringify({
-                                                                booking_id: item.id,
-                                                                admin_note: followUp || null,
+                                                                adminNote: followUp || null,
                                                             }),
                                                         }
                                                     );
                                                     const payload = (await response.json()) as {
                                                         error?: string;
-                                                        data?: { followUp?: string };
+                                                        data?: { adminNote?: string | null; followUp?: string };
                                                     };
                                                     if (!response.ok) {
                                                         throw new Error(
@@ -1007,7 +1005,9 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                                 ? {
                                                                       ...row,
                                                                       followUp:
-                                                                          payload.data?.followUp ?? followUp,
+                                                                          payload.data?.adminNote ??
+                                                                          payload.data?.followUp ??
+                                                                          followUp,
                                                                   }
                                                                 : row
                                                         )

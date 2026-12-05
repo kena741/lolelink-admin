@@ -125,14 +125,16 @@ export const deleteDocument = createAsyncThunk<
     'document/deleteDocument',
     async (id, { rejectWithValue }) => {
         try {
-            const response = await adminFetch('/api/admin/documents', {
-                method: 'DELETE',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id }),
-            });
-            const payload = (await response.json()) as { ok?: boolean; error?: string };
-            if (!response.ok || !payload.ok) {
-                throw new Error(payload.error || 'Failed to delete document');
+            const response = await adminFetch(
+                `/api/admin/documents/${encodeURIComponent(id)}`,
+                { method: 'DELETE' }
+            );
+            if (!response.ok) {
+                const payload = (await response.json().catch(() => null)) as {
+                    error?: string;
+                    detail?: string;
+                } | null;
+                throw new Error(payload?.error || payload?.detail || 'Failed to delete document');
             }
             return id;
         } catch (e: unknown) {

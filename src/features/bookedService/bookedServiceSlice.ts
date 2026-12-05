@@ -494,15 +494,18 @@ export const updateBookingStatus = createAsyncThunk<
     'bookedService/updateBookingStatus',
     async ({ bookingId, status, applyCommission, commissionPercent }, { rejectWithValue }) => {
         try {
-            const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    status,
-                    apply_commission: applyCommission !== false,
-                    commission_percent: commissionPercent,
-                }),
-            });
+            const response = await adminFetch(
+                `/api/admin/bookings/${encodeURIComponent(bookingId)}/status`,
+                {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        status,
+                        applyCommission: applyCommission !== false,
+                        commissionPercent: commissionPercent,
+                    }),
+                }
+            );
 
             if (!response.ok) {
                 return rejectWithValue(await parseApiError(response));

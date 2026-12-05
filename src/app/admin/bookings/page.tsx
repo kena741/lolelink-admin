@@ -585,14 +585,17 @@ const BookingsPage = () => {
     };
 
     const handleSaveFollowUp = async (id: string, note: string) => {
-        const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ admin_note: note || null }),
-        });
+        const response = await adminFetch(
+            `/api/admin/bookings/${encodeURIComponent(id)}/note`,
+            {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ adminNote: note || null }),
+            }
+        );
         const payload = (await response.json()) as {
             error?: string;
-            data?: { admin_note?: string | null };
+            data?: { adminNote?: string | null; admin_note?: string | null };
         };
         if (!response.ok) {
             throw new Error(payload.error || 'Failed to save follow-up');
@@ -600,7 +603,10 @@ const BookingsPage = () => {
         dispatch(
             setBookingAdminNote({
                 id,
-                admin_note: payload.data?.admin_note ?? (note || null),
+                admin_note:
+                    payload.data?.adminNote ??
+                    payload.data?.admin_note ??
+                    (note || null),
             })
         );
     };
