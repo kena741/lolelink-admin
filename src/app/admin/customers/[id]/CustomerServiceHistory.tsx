@@ -378,6 +378,52 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         return created.id;
     }
 
+    async function assignProvider(bookingId: string, nextProviderId: string) {
+        if (!nextProviderId) return;
+        setAssigningBookingId(bookingId);
+        try {
+            const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    booking_id: bookingId,
+                    provider_id: nextProviderId,
+                }),
+            });
+            const payload = (await response.json()) as {
+                error?: string;
+                data?: {
+                    providerId?: string | null;
+                    providerName?: string | null;
+                    handymanId?: string | null;
+                    handymanName?: string | null;
+                    providerMySelf?: boolean;
+                };
+            };
+            if (!response.ok) throw new Error(payload.error || 'Failed to change provider');
+            setItems((prev) =>
+                prev.map((row) =>
+                    row.id === bookingId
+                        ? {
+                              ...row,
+                              providerId: payload.data?.providerId ?? nextProviderId,
+                              providerName:
+                                  payload.data?.providerName ??
+                                  providerOptions.find((option) => option.value === nextProviderId)
+                                      ?.label ??
+                                  row.providerName,
+                              handymanId: payload.data?.handymanId ?? null,
+                              handymanName: payload.data?.handymanName ?? null,
+                              providerMySelf: payload.data?.providerMySelf ?? true,
+                          }
+                        : row
+                )
+            );
+        } finally {
+            setAssigningBookingId(null);
+        }
+    }
+
     async function assignHandyman(bookingId: string, nextValue: string, targetProviderId: string) {
         setAssigningBookingId(bookingId);
         try {
@@ -484,10 +530,10 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                     </button>
                     <Link
                         href="/admin/bookings"
-                        className="inline-flex h-9 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-semibold text-indigo-600 transition-colors hover:bg-gray-50"
+                        className="inline-flex h-9 items-center gap-1.5 px-1 text-sm text-gray-500 transition-colors hover:text-indigo-600"
                     >
                         All bookings
-                        <ExternalLink className="h-4 w-4" />
+                        <ExternalLink className="h-3.5 w-3.5" />
                     </Link>
                     {canWriteBookings ? (
                         <Button
@@ -847,42 +893,42 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                 <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
                     <div className="overflow-x-auto">
                         <table className="w-full border-collapse text-left">
-                            <thead className="border-b border-gray-200 bg-gray-50">
+                            <thead className="sticky top-0 z-10 border-b border-gray-200 bg-gray-50">
                                 <tr>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Date
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Provider
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
-                                        Handyman
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                        Worker
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Service
                                     </th>
-                                    <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-right text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Amount
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Commission
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Down pay
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Docs
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Booking
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Payment
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         History
                                     </th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+                                    <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">
                                         Follow-up
                                     </th>
                                 </tr>
@@ -891,18 +937,65 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                 {items.map((item) => (
                                     <Fragment key={item.id}>
                                     <tr className="align-top hover:bg-gray-50/80">
-                                        <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">
+                                        <td className="whitespace-nowrap px-3 py-2.5 text-xs text-gray-600">
                                             {formatAdminDateTimeUtc(item.createdAt)}
-                                            <button
-                                                type="button"
-                                                className="mt-1 block font-mono text-[11px] text-indigo-600 hover:text-indigo-800"
-                                                onClick={() => setDetailBookingId(item.id)}
-                                            >
-                                                #{formatBookingShortId(item.id)} · Edit
-                                            </button>
+                                            <div className="mt-1.5 flex items-center gap-2">
+                                                <span className="font-mono text-[11px] text-gray-500">
+                                                    #{formatBookingShortId(item.id)}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className="inline-flex h-7 items-center rounded-md border border-gray-200 bg-white px-2 text-[11px] font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                                                    onClick={() => setDetailBookingId(item.id)}
+                                                >
+                                                    Open
+                                                </button>
+                                            </div>
                                         </td>
-                                        <td className="px-4 py-3 text-sm text-gray-700">
-                                            {item.providerId ? (
+                                        <td className="min-w-[180px] px-3 py-2.5 text-sm text-gray-700">
+                                            {canWriteBookings ? (
+                                                <div className="flex items-center gap-1.5">
+                                                    <SearchSelect
+                                                        id={`${formId}-provider-${item.id}`}
+                                                        label="Provider"
+                                                        hideLabel
+                                                        compact
+                                                        className="min-w-0 flex-1"
+                                                        value={item.providerId || ''}
+                                                        onChange={(value) => {
+                                                            if (!value || value === item.providerId) return;
+                                                            void assignProvider(item.id, value).catch(
+                                                                (assignError: unknown) => {
+                                                                    setError(
+                                                                        assignError instanceof Error
+                                                                            ? assignError.message
+                                                                            : 'Failed to change provider'
+                                                                    );
+                                                                }
+                                                            );
+                                                        }}
+                                                        options={providerOptions}
+                                                        placeholder={item.providerName || 'Provider'}
+                                                        searchPlaceholder="Search providers…"
+                                                        emptyMessage="No matches"
+                                                        loading={
+                                                            providersLoading ||
+                                                            assigningBookingId === item.id
+                                                        }
+                                                        loadingMessage="Loading providers…"
+                                                        disabled={assigningBookingId === item.id}
+                                                    />
+                                                    {item.providerId ? (
+                                                        <Link
+                                                            href={`/admin/providers/${item.providerId}`}
+                                                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-gray-200 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600"
+                                                            aria-label="Open provider"
+                                                        >
+                                                            <ExternalLink className="h-3.5 w-3.5" />
+                                                        </Link>
+                                                    ) : null}
+                                                </div>
+                                            ) : item.providerId ? (
                                                 <Link
                                                     href={`/admin/providers/${item.providerId}`}
                                                     className="font-medium text-indigo-600 hover:text-indigo-800"
@@ -913,11 +1006,13 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 item.providerName || '—'
                                             )}
                                         </td>
-                                        <td className="min-w-[180px] px-4 py-3">
+                                        <td className="min-w-[180px] px-3 py-2.5">
                                             {canWriteBookings && item.providerId ? (
                                                 <SearchSelect
                                                     id={`${formId}-assign-${item.id}`}
                                                     label="Worker"
+                                                    hideLabel
+                                                    compact
                                                     value={item.handymanId || ''}
                                                     onChange={(value) => {
                                                         void assignHandyman(
@@ -954,7 +1049,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                     href="/admin/handyman"
                                                     className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
                                                 >
-                                                    {item.handymanName || 'Handyman'}
+                                                    {item.handymanName || 'Worker'}
                                                 </Link>
                                             ) : (
                                                 <span className="text-sm text-gray-500">
@@ -962,13 +1057,13 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                                        <td className="px-3 py-2.5 text-sm font-medium text-gray-900">
                                             {item.serviceName || '—'}
                                         </td>
-                                        <td className="whitespace-nowrap px-4 py-3 text-right text-sm font-semibold tabular-nums text-gray-900">
+                                        <td className="whitespace-nowrap px-3 py-2.5 text-right text-sm font-semibold tabular-nums text-gray-900">
                                             {formatBookingAmount(item.amount)}
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-3 py-2.5">
                                             {canWriteBookings ? (
                                                 <BookingCommissionField
                                                     actorPath={`/api/admin/customers/${customerId}/bookings`}
@@ -991,7 +1086,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="px-4 py-3 text-xs text-gray-600">
+                                        <td className="px-3 py-2.5 text-xs text-gray-600">
                                             <button
                                                 type="button"
                                                 className="font-semibold text-indigo-600 hover:text-indigo-800"
@@ -1006,7 +1101,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                     : 'Clearance'}
                                             </button>
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-3 py-2.5">
                                             <button
                                                 type="button"
                                                 className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
@@ -1019,12 +1114,12 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 {(item.documentsPresent?.length ?? 0)}/5
                                             </button>
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-3 py-2.5">
                                             <AdminStatusBadge tone={getBookingJobStatusTone(item.status)}>
                                                 {formatBookingJobStatusLabel(item.status)}
                                             </AdminStatusBadge>
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-3 py-2.5">
                                             <AdminStatusBadge
                                                 tone={getBookingPaymentStatusTone(
                                                     item.paymentStatus,
@@ -1053,7 +1148,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 )}
                                             </AdminStatusBadge>
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-3 py-2.5">
                                             <div className="flex flex-col items-start gap-1.5">
                                                 {item.isPastHire ? (
                                                     <AdminStatusBadge tone="info">Logged</AdminStatusBadge>
@@ -1070,7 +1165,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 )}
                                             </div>
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-3 py-2.5">
                                             <AdminNoteField
                                                 display="text"
                                                 value={item.followUp || ''}

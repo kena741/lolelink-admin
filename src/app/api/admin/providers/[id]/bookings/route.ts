@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { logAdminActivity } from '@/lib/admin-activity-log';
 import { requireAdminPermission } from '@/lib/admin-auth';
 import { parseBookingAmount } from '@/lib/booking-display';
-import { buildBookingPayload } from '@/lib/booking-payload';
+import { buildBookingPartyFields, buildBookingPayload } from '@/lib/booking-payload';
 import { upsertBookingPaymentRecord } from '@/lib/booking-payment-side-effects';
 import { BOOKING_PAYMENT_STATUS } from '@/lib/booking-status';
 import {
@@ -70,6 +70,7 @@ interface CreatePastHireBody {
 
 interface UpdateBookingBody {
     booking_id?: string;
+    customer_id?: string;
     admin_note?: string | null;
     handyman_id?: string | null;
     adminCommission?: number | string | null;
@@ -510,9 +511,13 @@ export async function PATCH(
         const hasHandyman = Object.prototype.hasOwnProperty.call(body, 'handyman_id');
         const hasCommission = Object.prototype.hasOwnProperty.call(body, 'adminCommission');
         const hasClearance = Object.prototype.hasOwnProperty.call(body, 'clearanceMeta');
-        if (!hasNote && !hasHandyman && !hasCommission && !hasClearance) {
+        const hasCustomer = Object.prototype.hasOwnProperty.call(body, 'customer_id');
+        if (!hasNote && !hasHandyman && !hasCommission && !hasClearance && !hasCustomer) {
             return NextResponse.json(
-                { error: 'admin_note, handyman_id, adminCommission, or clearanceMeta is required' },
+                {
+                    error:
+                        'admin_note, handyman_id, adminCommission, clearanceMeta, or customer_id is required',
+                },
                 { status: 400 }
             );
         }
@@ -521,7 +526,7 @@ export async function PATCH(
         const { data: existing, error: existingError } = await supabaseAdmin
             .from('booked_service')
             .select(
-                'id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta'
+                'id, customer_id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta'
             )
             .eq('id', bookingId)
             .eq('provider_id', providerId)
@@ -547,6 +552,30 @@ export async function PATCH(
 
         const patch: Record<string, unknown> = {};
         let nextNote: string | null | undefined;
+        let nextCustomerId =
+            typeof existing.customer_id === 'string' ? existing.customer_id.trim() : '';
+        let nextCustomerName: string | undefined;
+        if (hasCustomer) {
+            const requestedCustomerId =
+                typeof body.customer_id === 'string' ? body.customer_id.trim() : '';
+            if (!requestedCustomerId) {
+                return NextResponse.json({ error: 'customer_id is required' }, { status: 400 });
+            }
+            try {
+                const party = await buildBookingPartyFields(supabaseAdmin, {
+                    customerId: requestedCustomerId,
+                    providerId,
+                });
+                Object.assign(patch, party.fields);
+                nextCustomerId = requestedCustomerId;
+                nextCustomerName = party.customerName;
+            } catch (partyError: unknown) {
+                const message =
+                    partyError instanceof Error ? partyError.message : 'Failed to update customer';
+                return NextResponse.json({ error: message }, { status: 400 });
+            }
+        }
+
         if (hasNote) {
             nextNote =
                 typeof body.admin_note === 'string' ? body.admin_note.trim() || null : null;
@@ -623,7 +652,9 @@ export async function PATCH(
             .update(patch)
             .eq('id', bookingId)
             .eq('provider_id', providerId)
-            .select('id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta')
+            .select(
+                'id, customer_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta, firstName, lastName'
+            )
             .single();
 
         if (updateError) {
@@ -655,6 +686,7 @@ export async function PATCH(
             metadata: {
                 providerId,
                 bookingId,
+                customerId: nextCustomerId || null,
                 admin_note: nextNote,
                 handyman_id: nextHandymanId,
                 adminCommission: nextCommission,
@@ -668,9 +700,18 @@ export async function PATCH(
             updated.adminCommission === null || updated.adminCommission === undefined
                 ? null
                 : Number(updated.adminCommission);
+        const customerIdOut =
+            typeof updated.customer_id === 'string' ? updated.customer_id.trim() : nextCustomerId;
+        if (!nextCustomerName) {
+            const first = typeof updated.firstName === 'string' ? updated.firstName.trim() : '';
+            const last = typeof updated.lastName === 'string' ? updated.lastName.trim() : '';
+            nextCustomerName = [first, last].filter(Boolean).join(' ').trim() || undefined;
+        }
         return NextResponse.json({
             data: {
                 id: updated.id,
+                customerId: customerIdOut || null,
+                customerName: nextCustomerName || customerIdOut || null,
                 followUp: updated.admin_note ?? '',
                 handymanId: handymanId || null,
                 handymanName: handymanId ? handymanNameById[handymanId] ?? null : null,

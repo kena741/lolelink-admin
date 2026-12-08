@@ -78,6 +78,91 @@ function readField(row: Record<string, unknown>, keys: string[]): string {
     return '';
 }
 
+/** Snapshot customer + provider ids/names onto a booking when the hire peer changes. */
+export async function buildBookingPartyFields(
+    admin: SupabaseClient,
+    input: { customerId: string; providerId: string }
+): Promise<{
+    fields: {
+        customer_id: string;
+        provider_id: string;
+        customer_user_id: string | null;
+        provider_user_id: string | null;
+        firstName: string;
+        lastName: string;
+        email: string;
+        phoneNumber: string;
+        countryCode: string;
+    };
+    customerName: string;
+    providerName: string;
+}> {
+    const customerId = input.customerId.trim();
+    const providerId = input.providerId.trim();
+    if (!customerId) throw new Error('Customer is required');
+    if (!providerId) throw new Error('Provider is required');
+
+    const [{ data: customerRaw, error: customerError }, { data: providerRaw, error: providerError }] =
+        await Promise.all([
+            admin.from('customer').select('*').eq('id', customerId).maybeSingle(),
+            admin
+                .from('provider')
+                .select('id, user_id, firstName, lastName, userName')
+                .eq('id', providerId)
+                .maybeSingle(),
+        ]);
+
+    if (customerError) throw new Error(customerError.message);
+    if (providerError) throw new Error(providerError.message);
+    if (!customerRaw) throw new Error('Customer not found');
+    if (!providerRaw) throw new Error('Provider not found');
+
+    const customer = customerRaw as CustomerRow;
+    const provider = providerRaw as Record<string, unknown>;
+    const firstName = readField(customer as unknown as Record<string, unknown>, [
+        'firstName',
+        'first_name',
+    ]);
+    const lastName = readField(customer as unknown as Record<string, unknown>, [
+        'lastName',
+        'last_name',
+    ]);
+    const email = readField(customer as unknown as Record<string, unknown>, ['email']);
+    const phoneNumber = readField(customer as unknown as Record<string, unknown>, [
+        'phoneNumber',
+        'mobile_number',
+        'phone',
+    ]);
+    const countryCode =
+        readField(customer as unknown as Record<string, unknown>, ['countryCode', 'country_code']) ||
+        '+251';
+
+    const providerFirst = readField(provider, ['firstName', 'first_name']);
+    const providerLast = readField(provider, ['lastName', 'last_name']);
+    const providerName =
+        [providerFirst, providerLast].filter(Boolean).join(' ').trim() ||
+        readField(provider, ['userName', 'user_name']) ||
+        providerId;
+
+    return {
+        fields: {
+            customer_id: customerId,
+            provider_id: providerId,
+            customer_user_id: readAuthUserId(customer.user_id),
+            provider_user_id: readAuthUserId(
+                typeof provider.user_id === 'string' ? provider.user_id : null
+            ),
+            firstName,
+            lastName,
+            email,
+            phoneNumber,
+            countryCode,
+        },
+        customerName: [firstName, lastName].filter(Boolean).join(' ').trim() || email || customerId,
+        providerName,
+    };
+}
+
 function generateOtp(): string {
     return Math.floor(100000 + Math.random() * 900000).toString();
 }

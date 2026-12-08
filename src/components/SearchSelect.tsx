@@ -32,6 +32,11 @@ interface SearchSelectProps {
     loading?: boolean;
     loadingMessage?: string;
     disabled?: boolean;
+    /** Tighter trigger for table cells. */
+    compact?: boolean;
+    /** Visually hide label; keep accessible name via aria-label. */
+    hideLabel?: boolean;
+    className?: string;
 }
 
 function optionHaystack(option: SearchSelectOption): string {
@@ -68,6 +73,9 @@ export function SearchSelect({
     loading = false,
     loadingMessage = 'Loading...',
     disabled = false,
+    compact = false,
+    hideLabel = false,
+    className,
 }: SearchSelectProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLDivElement>(null);
@@ -333,8 +341,16 @@ export function SearchSelect({
             : null;
 
     return (
-        <div ref={containerRef} className="relative grid gap-1.5">
-            {label ? <Label htmlFor={id}>{label}</Label> : null}
+        <div
+            ref={containerRef}
+            className={cn('relative grid', compact || hideLabel ? 'gap-0' : 'gap-1.5', className)}
+        >
+            {label && !hideLabel ? <Label htmlFor={id}>{label}</Label> : null}
+            {label && hideLabel ? (
+                <span id={`${id}-label`} className="sr-only">
+                    {label}
+                </span>
+            ) : null}
 
             <div
                 ref={triggerRef}
@@ -343,6 +359,8 @@ export function SearchSelect({
                 aria-controls={listboxId}
                 aria-expanded={open}
                 aria-haspopup="listbox"
+                aria-label={hideLabel ? label : undefined}
+                aria-labelledby={hideLabel ? `${id}-label` : undefined}
                 tabIndex={isDisabled ? -1 : 0}
                 onClick={handleToggle}
                 onKeyDown={(event) => {
@@ -357,8 +375,9 @@ export function SearchSelect({
                     }
                 }}
                 className={cn(
-                    'flex h-10 w-full cursor-pointer items-center justify-between rounded-md border border-input bg-card px-3 text-left text-sm',
+                    'flex w-full cursor-pointer items-center justify-between rounded-md border border-input bg-card text-left text-sm',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+                    compact ? 'h-9 min-w-[140px] px-2.5' : 'h-10 px-3',
                     open && 'border-indigo-300 ring-2 ring-indigo-200',
                     isDisabled && 'cursor-not-allowed opacity-50'
                 )}
@@ -366,11 +385,11 @@ export function SearchSelect({
                 <span className={cn('truncate', !selectedOption && 'text-muted-foreground')}>
                     {selectedOption ? selectedOption.label : placeholder}
                 </span>
-                <span className="ml-2 flex items-center gap-1">
+                <span className="ml-2 flex shrink-0 items-center gap-0.5">
                     {loading ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
                     ) : null}
-                    {selectedOption && !isDisabled && !loading ? (
+                    {selectedOption && !isDisabled && !loading && !compact ? (
                         <button
                             type="button"
                             onClick={handleClear}

@@ -596,6 +596,34 @@ const BookingsPage = () => {
         );
     };
 
+    const handleChangeProvider = async (id: string, providerId: string) => {
+        const customerId = single?.customer_id?.trim();
+        if (!customerId) throw new Error('Customer is required to change provider');
+        const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ booking_id: id, provider_id: providerId }),
+        });
+        const payload = (await response.json()) as { error?: string };
+        if (!response.ok) throw new Error(payload.error || 'Failed to change provider');
+        await dispatch(fetchBookingById(id));
+        reloadBookings();
+    };
+
+    const handleChangeCustomer = async (id: string, customerId: string) => {
+        const providerId = single?.provider_id?.trim();
+        if (!providerId) throw new Error('Provider is required to change customer');
+        const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ booking_id: id, customer_id: customerId }),
+        });
+        const payload = (await response.json()) as { error?: string };
+        if (!response.ok) throw new Error(payload.error || 'Failed to change customer');
+        await dispatch(fetchBookingById(id));
+        reloadBookings();
+    };
+
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
 
@@ -970,6 +998,8 @@ const BookingsPage = () => {
                     onUpdateStatus={canWriteBookings ? handleUpdateBookingStatus : undefined}
                     updatingStatus={updatingStatus}
                     onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+                    onChangeProvider={canWriteBookings ? handleChangeProvider : undefined}
+                    onChangeCustomer={canWriteBookings ? handleChangeCustomer : undefined}
                 />
                 {isLocalhost && (
                     <BookingDebugModal

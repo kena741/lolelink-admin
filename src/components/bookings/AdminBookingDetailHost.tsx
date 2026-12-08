@@ -170,6 +170,44 @@ export function AdminBookingDetailHost({
         [dispatch, onChanged]
     );
 
+    const handleChangeProvider = useCallback(
+        async (id: string, providerId: string) => {
+            const customerId = booking?.customer_id?.trim();
+            if (!customerId) throw new Error('Customer is required to change provider');
+            const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    booking_id: id,
+                    provider_id: providerId,
+                }),
+            });
+            const payload = (await response.json()) as { error?: string };
+            if (!response.ok) throw new Error(payload.error || 'Failed to change provider');
+            await refresh();
+        },
+        [booking?.customer_id, refresh]
+    );
+
+    const handleChangeCustomer = useCallback(
+        async (id: string, customerId: string) => {
+            const providerId = booking?.provider_id?.trim();
+            if (!providerId) throw new Error('Provider is required to change customer');
+            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    booking_id: id,
+                    customer_id: customerId,
+                }),
+            });
+            const payload = (await response.json()) as { error?: string };
+            if (!response.ok) throw new Error(payload.error || 'Failed to change customer');
+            await refresh();
+        },
+        [booking?.provider_id, refresh]
+    );
+
     return (
         <BookingDetailModal
             open={open}
@@ -188,6 +226,8 @@ export function AdminBookingDetailHost({
             onUpdateStatus={canWriteBookings ? handleUpdateStatus : undefined}
             updatingStatus={updatingStatus}
             onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+            onChangeProvider={canWriteBookings ? handleChangeProvider : undefined}
+            onChangeCustomer={canWriteBookings ? handleChangeCustomer : undefined}
         />
     );
 }
