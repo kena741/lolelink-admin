@@ -11,7 +11,7 @@ import {
     isPastHireDescription,
     summarizeServiceHistory,
 } from '@/lib/provider-service-history';
-import { applyAdminHistoryBookingFields } from '@/lib/recurring-payments';
+import { applyAdminHistoryBookingFields, ensureRecurringPeriodFields } from '@/lib/recurring-payments';
 import {
     buildHistoryFinanceFields,
     CLEARANCE_META_MIGRATION_HINT,
@@ -578,7 +578,7 @@ export async function PATCH(
         const supabaseAdmin = getSupabaseAdminFromRequest(request);
 
         const patchSelect = hasClearance
-            ? 'id, customer_id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta'
+            ? 'id, customer_id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta, bookingDate, createdAt, currentPeriodStart, currentPeriodEnd, serviceDetails'
             : 'id, customer_id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission';
 
         const existingResult = await supabaseAdmin
@@ -716,11 +716,29 @@ export async function PATCH(
                 }
                 patch.clearanceMeta = nextClearance;
                 if (!hasCommission) patch.adminCommission = nextClearance.platformFee;
+                const period = ensureRecurringPeriodFields({
+                    bookingDate:
+                        typeof existing.bookingDate === 'string' ? existing.bookingDate : null,
+                    createdAt: typeof existing.createdAt === 'string' ? existing.createdAt : null,
+                    currentPeriodStart:
+                        typeof existing.currentPeriodStart === 'string'
+                            ? existing.currentPeriodStart
+                            : null,
+                    currentPeriodEnd:
+                        typeof existing.currentPeriodEnd === 'string'
+                            ? existing.currentPeriodEnd
+                            : null,
+                    serviceDetails: existing.serviceDetails,
+                });
+                if (period) {
+                    patch.currentPeriodStart = period.currentPeriodStart;
+                    patch.currentPeriodEnd = period.currentPeriodEnd;
+                }
             }
         }
 
         const updateSelect = hasClearance
-            ? 'id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta, firstName, lastName, email, phoneNumber'
+            ? 'id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta, firstName, lastName, email, phoneNumber, currentPeriodStart, currentPeriodEnd'
             : 'id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, firstName, lastName, email, phoneNumber';
 
         const updateResult = await supabaseAdmin

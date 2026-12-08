@@ -18,6 +18,7 @@ import {
     normalizeClearanceMetaPatch,
     parseClearanceMeta,
 } from '@/lib/booking-history-enrich';
+import { ensureRecurringPeriodFields } from '@/lib/recurring-payments';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
@@ -137,7 +138,9 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
         if (hasClearance && !(body.status ?? '').trim()) {
             const { data: existing, error: existingError } = await supabaseAdmin
                 .from('booked_service')
-                .select('id, provider_id, clearanceMeta, adminCommission')
+                .select(
+                    'id, provider_id, clearanceMeta, adminCommission, bookingDate, createdAt, currentPeriodStart, currentPeriodEnd, serviceDetails'
+                )
                 .eq('id', id)
                 .maybeSingle();
             if (existingError) {
@@ -196,14 +199,34 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                 );
             }
 
+            const period = ensureRecurringPeriodFields({
+                bookingDate:
+                    typeof existing.bookingDate === 'string' ? existing.bookingDate : null,
+                createdAt: typeof existing.createdAt === 'string' ? existing.createdAt : null,
+                currentPeriodStart:
+                    typeof existing.currentPeriodStart === 'string'
+                        ? existing.currentPeriodStart
+                        : null,
+                currentPeriodEnd:
+                    typeof existing.currentPeriodEnd === 'string'
+                        ? existing.currentPeriodEnd
+                        : null,
+                serviceDetails: existing.serviceDetails,
+            });
+            const clearancePatch: Record<string, unknown> = {
+                clearanceMeta: nextClearance,
+                adminCommission: nextClearance.platformFee,
+            };
+            if (period) {
+                clearancePatch.currentPeriodStart = period.currentPeriodStart;
+                clearancePatch.currentPeriodEnd = period.currentPeriodEnd;
+            }
+
             const { data: updated, error: updateError } = await supabaseAdmin
                 .from('booked_service')
-                .update({
-                    clearanceMeta: nextClearance,
-                    adminCommission: nextClearance.platformFee,
-                })
+                .update(clearancePatch)
                 .eq('id', id)
-                .select('id, adminCommission, clearanceMeta')
+                .select('id, adminCommission, clearanceMeta, currentPeriodStart, currentPeriodEnd')
                 .single();
             if (updateError) {
                 return NextResponse.json({ error: updateError.message }, { status: 500 });
@@ -226,6 +249,8 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                     id: updated.id,
                     adminCommission: nextClearance.platformFee,
                     clearanceMeta: nextClearance,
+                    currentPeriodStart: updated.currentPeriodStart ?? period?.currentPeriodStart ?? null,
+                    currentPeriodEnd: updated.currentPeriodEnd ?? period?.currentPeriodEnd ?? null,
                 },
             });
         }

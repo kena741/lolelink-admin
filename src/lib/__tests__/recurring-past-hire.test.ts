@@ -49,4 +49,19 @@ describe('recurring past hire', () => {
         expect(row.paymentCompleted).toBe(false);
         expect(row.paymentType).toBe('pay_later');
     });
+
+    it('sets billing period for unpaid recurring history so reminders can list', () => {
+        const row: Record<string, unknown> = {
+            serviceDetails: {
+                pricing_type: 'RECURRING',
+                billing_interval: 'MONTH',
+                billing_interval_count: 1,
+            },
+        };
+        const result = applyAdminHistoryBookingFields(row, '2026-12-03T12:00:00.000Z');
+        expect(result.recurring).toBe(true);
+        expect(row.status).toBe('pending');
+        expect(row.currentPeriodStart).toBe('2026-12-03T12:00:00.000Z');
+        expect(row.currentPeriodEnd).toBe('2027-01-03T12:00:00.000Z');
+    });
 });

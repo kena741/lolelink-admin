@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { Loader2, Megaphone, RefreshCw } from 'lucide-react';
 import { adminFetch } from '@/lib/admin-api';
 import { formatAdminDateTimeUtc } from '@/lib/admin-datetime';
+import type { AdminNotifyChannel, AdminNotifyDraft } from '@/lib/admin-notify';
+import { createAdminNotifyDraft } from '@/lib/admin-notify';
 import { Button } from '@/components/ui/button';
 
 interface ReminderRow {
@@ -21,12 +23,51 @@ interface ReminderRow {
     paymentPlan?: 'half' | 'full' | null;
 }
 
+export interface ReminderNotifyCompose {
+    draft: AdminNotifyDraft;
+    route: string;
+}
+
 interface CycleRemindersBoardProps {
     providerId?: string;
     customerId?: string;
+    onComposeNotification?: (compose: ReminderNotifyCompose) => void;
 }
 
-export function CycleRemindersBoard({ providerId, customerId }: CycleRemindersBoardProps) {
+function reminderNotifyCompose(row: ReminderRow): ReminderNotifyCompose {
+    const due = row.dueAt ? row.dueAt.slice(0, 10) : '';
+    const service = row.serviceName || 'your service';
+    if (row.kind === 'payment_due') {
+        const amount =
+            row.amount != null && Number.isFinite(row.amount) ? ` · ${row.amount} ETB` : '';
+        return {
+            draft: createAdminNotifyDraft(
+                {
+                    title: 'Payment due reminder',
+                    body: `${row.label} for ${service}${due ? ` on ${due}` : ''}${amount}.`,
+                },
+                'both' satisfies AdminNotifyChannel
+            ),
+            route: `/bookings/${row.bookingId}`,
+        };
+    }
+    return {
+        draft: createAdminNotifyDraft(
+            {
+                title: 'Cycle renewal reminder',
+                body: `${row.label}: ${service}${due ? ` renews on ${due}` : ''}.`,
+            },
+            'both' satisfies AdminNotifyChannel
+        ),
+        route: `/bookings/${row.bookingId}`,
+    };
+}
+
+export function CycleRemindersBoard({
+    providerId,
+    customerId,
+    onComposeNotification,
+}: CycleRemindersBoardProps) {
     const [rows, setRows] = useState<ReminderRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -97,6 +138,9 @@ export function CycleRemindersBoard({ providerId, customerId }: CycleRemindersBo
                     </h3>
                     <p className="text-[14px] text-secondary">
                         Payment dues (50%/100% schedule) and cycle-end milestones. Manual send only.
+                        {onComposeNotification
+                            ? ' Use Notify to open the Notifications tab with a draft.'
+                            : null}
                     </p>
                 </div>
                 <Button
@@ -135,6 +179,9 @@ export function CycleRemindersBoard({ providerId, customerId }: CycleRemindersBo
                                 <th className="px-3 py-2">Label</th>
                                 <th className="px-3 py-2">Last sent</th>
                                 <th className="px-3 py-2">Send</th>
+                                {onComposeNotification ? (
+                                    <th className="px-3 py-2">Notify</th>
+                                ) : null}
                             </tr>
                         </thead>
                         <tbody>
@@ -192,6 +239,21 @@ export function CycleRemindersBoard({ providerId, customerId }: CycleRemindersBo
                                             })}
                                         </div>
                                     </td>
+                                    {onComposeNotification ? (
+                                        <td className="px-3 py-2">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                className="h-8 gap-1 px-2 text-[12px]"
+                                                onClick={() =>
+                                                    onComposeNotification(reminderNotifyCompose(row))
+                                                }
+                                            >
+                                                <Megaphone className="h-3.5 w-3.5" />
+                                                Notify
+                                            </Button>
+                                        </td>
+                                    ) : null}
                                 </tr>
                             ))}
                         </tbody>

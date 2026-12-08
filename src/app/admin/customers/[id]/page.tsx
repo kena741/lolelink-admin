@@ -593,7 +593,19 @@ export default function CustomerDetailPage() {
                             {activeTab === 'history' ? <CustomerServiceHistory customerId={customerId} /> : null}
 
                             {activeTab === 'reminders' ? (
-                                <CycleRemindersBoard customerId={customerId} />
+                                <CycleRemindersBoard
+                                    customerId={customerId}
+                                    onComposeNotification={
+                                        canWriteNotifications
+                                            ? ({ draft, route }) => {
+                                                  setNotifyDraft(draft);
+                                                  setNotifyRoute(route);
+                                                  setNotifyMessage(null);
+                                                  setActiveTab('notifications');
+                                              }
+                                            : undefined
+                                    }
+                                />
                             ) : null}
 
                             {activeTab === 'wallet' && canFinanceRead ? (

@@ -9,6 +9,7 @@ import {
     daysUntilPeriodEnd,
     reminderLabel,
 } from '@/lib/cycle-reminders';
+import { ensureRecurringPeriodFields } from '@/lib/recurring-payments';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
         let query = supabaseAdmin
             .from('booked_service')
             .select(
-                'id, serviceName, provider_id, customer_id, firstName, lastName, bookingDate, currentPeriodStart, currentPeriodEnd, nextCycleDue, cycleReminderLog, clearanceMeta'
+                'id, serviceName, provider_id, customer_id, firstName, lastName, bookingDate, createdAt, currentPeriodStart, currentPeriodEnd, nextCycleDue, cycleReminderLog, clearanceMeta, serviceDetails'
             )
             .or('is_archived.is.null,is_archived.eq.false')
             .order('currentPeriodEnd', { ascending: true, nullsFirst: false });
@@ -44,8 +45,37 @@ export async function GET(request: Request) {
         const now = Date.now();
         const horizonMs = now + 21 * 86_400_000;
         const rows: Array<Record<string, unknown>> = [];
+        const periodBackfills: Array<{
+            id: string;
+            currentPeriodStart: string;
+            currentPeriodEnd: string;
+        }> = [];
 
         for (const row of data ?? []) {
+            const hadPeriod =
+                typeof row.currentPeriodStart === 'string' &&
+                row.currentPeriodStart &&
+                typeof row.currentPeriodEnd === 'string' &&
+                row.currentPeriodEnd;
+            const ensured = ensureRecurringPeriodFields({
+                bookingDate: typeof row.bookingDate === 'string' ? row.bookingDate : null,
+                createdAt: typeof row.createdAt === 'string' ? row.createdAt : null,
+                currentPeriodStart:
+                    typeof row.currentPeriodStart === 'string' ? row.currentPeriodStart : null,
+                currentPeriodEnd:
+                    typeof row.currentPeriodEnd === 'string' ? row.currentPeriodEnd : null,
+                serviceDetails: row.serviceDetails,
+            });
+            if (ensured && !hadPeriod) {
+                row.currentPeriodStart = ensured.currentPeriodStart;
+                row.currentPeriodEnd = ensured.currentPeriodEnd;
+                periodBackfills.push({
+                    id: String(row.id),
+                    currentPeriodStart: ensured.currentPeriodStart,
+                    currentPeriodEnd: ensured.currentPeriodEnd,
+                });
+            }
+
             const customerName = [row.firstName, row.lastName].filter(Boolean).join(' ').trim();
             const periodEnd =
                 typeof row.currentPeriodEnd === 'string' ? row.currentPeriodEnd : '';
@@ -135,6 +165,21 @@ export async function GET(request: Request) {
             const bDue = Date.parse(String(b.dueAt ?? '')) || 0;
             return aDue - bDue;
         });
+
+        // ponytail: fire-and-forget period backfill; list already uses in-memory periods
+        if (periodBackfills.length > 0) {
+            void Promise.all(
+                periodBackfills.map((item) =>
+                    supabaseAdmin
+                        .from('booked_service')
+                        .update({
+                            currentPeriodStart: item.currentPeriodStart,
+                            currentPeriodEnd: item.currentPeriodEnd,
+                        })
+                        .eq('id', item.id)
+                )
+            );
+        }
 
         return NextResponse.json({ data: rows });
     } catch (error: unknown) {

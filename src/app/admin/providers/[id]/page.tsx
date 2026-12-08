@@ -1048,7 +1048,19 @@ export default function ProviderDetailPage() {
                                     )}
 
                                     {activeTab === 'reminders' && (
-                                        <CycleRemindersBoard providerId={id} />
+                                        <CycleRemindersBoard
+                                            providerId={id}
+                                            onComposeNotification={
+                                                canWriteNotifications
+                                                    ? ({ draft, route }) => {
+                                                          setNotifyDraft(draft);
+                                                          setNotifyRoute(route);
+                                                          setNotifyMessage(null);
+                                                          setActiveTab('notifications');
+                                                      }
+                                                    : undefined
+                                            }
+                                        />
                                     )}
 
                                     {activeTab === 'documents' && (
