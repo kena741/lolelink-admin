@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
+import { getSupabase } from "@/lib/supabaseClient";
 import { logClientAdminActivity } from "@/lib/record-admin-activity";
 import { buildChangeMetadata } from "@/lib/activity-log-changes";
 import { adminFetch } from '@/lib/admin-api';
@@ -117,79 +118,37 @@ const initialState: ProviderState = {
 // Shape returned by Supabase (snake_case) with minimal typing
 type ProviderRow = Omit<Provider, 'createdAt'> & { created_at?: string; createdAt?: string };
 
-function normalizeProviderApiRow(row: Record<string, unknown>): Provider {
-    const archived_at =
-        (typeof row.archived_at === "string" ? row.archived_at : null)
-        ?? (typeof row.archivedAt === "string" ? row.archivedAt : null);
-    return {
-        id: String(row.id),
-        user_id: typeof row.userId === "string" ? row.userId : typeof row.user_id === "string" ? row.user_id : undefined,
-        firstName: typeof row.firstName === "string" ? row.firstName : typeof row.first_name === "string" ? row.first_name : undefined,
-        lastName: typeof row.lastName === "string" ? row.lastName : typeof row.last_name === "string" ? row.last_name : undefined,
-        first_name: typeof row.firstName === "string" ? row.firstName : typeof row.first_name === "string" ? row.first_name : undefined,
-        last_name: typeof row.lastName === "string" ? row.lastName : typeof row.last_name === "string" ? row.last_name : undefined,
-        email: typeof row.email === "string" ? row.email : undefined,
-        userName: typeof row.userName === "string" ? row.userName : undefined,
-        phoneNumber: typeof row.phoneNumber === "string" ? row.phoneNumber : undefined,
-        profileImage: typeof row.profileImage === "string" ? row.profileImage : undefined,
-        banner: typeof row.banner === "string" ? row.banner : undefined,
-        address: typeof row.address === "string" ? row.address : undefined,
-        country: typeof row.country === "string" ? row.country : undefined,
-        countryCode: typeof row.countryCode === "string" ? row.countryCode : undefined,
-        country_code: typeof row.countryCode === "string" ? row.countryCode : undefined,
-        currency: typeof row.currency === "string" ? row.currency : undefined,
-        location: row.location && typeof row.location === "object" ? (row.location as Record<string, unknown>) : null,
-        slug: typeof row.slug === "string" ? row.slug : undefined,
-        walletAmount: typeof row.walletAmount === "string" ? row.walletAmount : undefined,
-        active: row.active !== false,
-        activationPaid: Boolean(row.activationPaid ?? row.activation_paid),
-        providerType: typeof row.providerType === "string" ? row.providerType : undefined,
-        companyVerificationStatus: typeof row.companyVerificationStatus === "string" ? row.companyVerificationStatus : undefined,
-        serviceTierMax: typeof row.serviceTierMax === "number" ? row.serviceTierMax : undefined,
-        admin_note: typeof row.adminNote === "string" ? row.adminNote : typeof row.admin_note === "string" ? row.admin_note : undefined,
-        signupSource:
-            typeof row.signupSource === "string"
-                ? row.signupSource
-                : typeof row.signup_source === "string"
-                  ? row.signup_source
-                  : undefined,
-        referred_by:
-            typeof row.referred_by === "string"
-                ? row.referred_by
-                : typeof row.referredBy === "string"
-                  ? row.referredBy
-                  : row.referred_by === null || row.referredBy === null
-                    ? null
-                    : undefined,
-        createdAt: typeof row.createdAt === "string" ? row.createdAt : typeof row.created_at === "string" ? row.created_at : undefined,
-        archived_at,
-        archivedAt: archived_at,
-    } as Provider;
-}
-
-async function readProviderError(res: Response): Promise<string> {
-    const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
-    return payload?.error || payload?.detail || `Request failed (${res.status})`;
-}
-
 export const fetchProviders = createAsyncThunk(
     "provider/fetchProviders",
     async (_, { rejectWithValue }) => {
-        const res = await adminFetch("/api/admin/providers?includeArchived=true");
-        if (!res.ok) return rejectWithValue(await readProviderError(res));
-        const payload = (await res.json()) as { data?: Record<string, unknown>[] };
-        return (payload.data ?? []).map(normalizeProviderApiRow);
+        const { data, error } = await getSupabase().from("provider").select("*");
+        if (error) return rejectWithValue(error.message);
+        // Normalize snake_case -> camelCase for createdAt
+        const normalized: Provider[] = ((data as ProviderRow[] | null) ?? []).map((p) => {
+            const { created_at, ...rest } = p;
+            const row = rest as Record<string, unknown>;
+            const archived_at =
+                (typeof row.archived_at === "string" ? row.archived_at : null)
+                ?? (typeof row.archivedAt === "string" ? row.archivedAt : null);
+            return {
+                ...rest,
+                createdAt: created_at ?? p.createdAt,
+                archived_at,
+            } as Provider;
+        });
+        return normalized;
     }
 );
 
 export const fetchProviderById = createAsyncThunk<Provider, string, { rejectValue: string }>(
     "provider/fetchProviderById",
     async (id, { rejectWithValue }) => {
-        const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(id)}`);
-        if (!res.ok) return rejectWithValue(await readProviderError(res));
-        const payload = (await res.json()) as { data?: Record<string, unknown> };
-        if (!payload.data) return rejectWithValue("Provider not found");
-        return normalizeProviderApiRow(payload.data);
+        const { data, error } = await getSupabase().from("provider").select("*").eq("id", id).single();
+        if (error) return rejectWithValue(error.message);
+        type ProviderRow = Provider & { created_at?: string };
+        const row = data as ProviderRow;
+        const { created_at, ...rest } = row ?? ({} as ProviderRow);
+        return { ...rest, createdAt: row?.createdAt ?? created_at } as Provider;
     }
 );
 
@@ -278,14 +237,27 @@ export const fetchProviderServices = createAsyncThunk<
 >(
     "provider/fetchProviderServices",
     async ({ providerId, includeArchived = false }, { rejectWithValue }) => {
-        const qs = new URLSearchParams({
-            providerId,
-            includeArchived: includeArchived ? "true" : "false",
-        });
-        const res = await adminFetch(`/api/admin/services?${qs.toString()}`);
-        if (!res.ok) return rejectWithValue(await readProviderError(res));
-        const payload = (await res.json()) as { data?: ServiceRow[] };
-        return normalizeService(payload.data ?? []);
+        let query = getSupabase()
+            .from("service")
+            .select("*")
+            .eq("provider_id", providerId);
+        if (!includeArchived) query = query.neq("isArchived", true);
+
+        let { data, error } = await query;
+
+        if (error) {
+            let fallbackQuery = getSupabase()
+                .from("services")
+                .select("*")
+                .eq("provider_id", providerId);
+            if (!includeArchived) fallbackQuery = fallbackQuery.neq("isArchived", true);
+            const fallback = await fallbackQuery;
+            data = fallback.data;
+            error = fallback.error;
+        }
+
+        if (error) return rejectWithValue(error.message);
+        return normalizeService(data as ServiceRow[] | null | undefined);
     }
 );
 
@@ -296,9 +268,42 @@ export const fetchServiceCountsByProvider = createAsyncThunk<
 >(
     "provider/fetchServiceCountsByProvider",
     async (_, { rejectWithValue }) => {
-        const res = await adminFetch("/api/admin/providers/service-counts");
-        if (!res.ok) return rejectWithValue(await readProviderError(res));
-        return (await res.json()) as Record<string, number>;
+        // Count rows per provider_id. Avoid `count:id` alias (PostgREST treats it as a column alias, not GROUP BY).
+        const map: Record<string, number> = {};
+        const pageSize = 1000;
+        let from = 0;
+
+        for (;;) {
+            let { data, error } = await getSupabase()
+                .from("service")
+                .select("provider_id")
+                .neq("isArchived", true)
+                .range(from, from + pageSize - 1);
+
+            if (error) {
+                const fallback = await getSupabase()
+                    .from("services")
+                    .select("provider_id")
+                    .neq("isArchived", true)
+                    .range(from, from + pageSize - 1);
+                data = fallback.data;
+                error = fallback.error;
+            }
+
+            if (error) return rejectWithValue(error.message);
+
+            const rows = (data ?? []) as { provider_id?: string | null }[];
+            for (const row of rows) {
+                const id = row.provider_id?.trim();
+                if (!id) continue;
+                map[id] = (map[id] ?? 0) + 1;
+            }
+
+            if (rows.length < pageSize) break;
+            from += pageSize;
+        }
+
+        return map;
     }
 );
 
@@ -420,11 +425,16 @@ export const verifyActivationPayment = createAsyncThunk<
         if (payload.status === 'pending') {
             return rejectWithValue(payload.message || 'Payment not yet confirmed by Chapa');
         }
-        const reload = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}`);
-        if (!reload.ok) return rejectWithValue(await readProviderError(reload));
-        const body = (await reload.json()) as { data?: Record<string, unknown> };
-        if (!body.data) return rejectWithValue("Failed to reload provider");
-        return normalizeProviderApiRow(body.data);
+        const { data, error } = await getSupabase()
+            .from("provider")
+            .select("*")
+            .eq("id", providerId)
+            .single();
+        if (error || !data) return rejectWithValue(error?.message || 'Failed to reload provider');
+        type ProviderRow = Provider & { created_at?: string };
+        const row = data as ProviderRow;
+        const { created_at, ...rest } = row ?? {};
+        return { ...rest, createdAt: row?.createdAt ?? created_at } as Provider;
     }
 );
 
@@ -444,11 +454,16 @@ export const markActivationPaid = createAsyncThunk<
         if (!response.ok || payload.status !== 'success') {
             return rejectWithValue(payload.error || 'Failed to mark activation as paid');
         }
-        const reload = await adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}`);
-        if (!reload.ok) return rejectWithValue(await readProviderError(reload));
-        const body = (await reload.json()) as { data?: Record<string, unknown> };
-        if (!body.data) return rejectWithValue("Failed to reload provider");
-        return normalizeProviderApiRow(body.data);
+        const { data, error } = await getSupabase()
+            .from("provider")
+            .select("*")
+            .eq("id", providerId)
+            .single();
+        if (error || !data) return rejectWithValue(error?.message || 'Failed to reload provider');
+        type ProviderRow = Provider & { created_at?: string };
+        const row = data as ProviderRow;
+        const { created_at, ...rest } = row ?? {};
+        return { ...rest, createdAt: row?.createdAt ?? created_at } as Provider;
     }
 );
 
@@ -515,47 +530,44 @@ export const createService = createAsyncThunk<
 >(
     "provider/createService",
     async ({ provider_id, values }, { rejectWithValue }) => {
-        const serviceImage =
-            typeof values.serviceImage === "string"
-                ? [values.serviceImage]
-                : Array.isArray(values.serviceImage)
-                  ? values.serviceImage
-                  : [];
-        const res = await adminFetch("/api/admin/services", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                provider_id,
-                serviceName: values.serviceName,
-                description: values.description,
-                price: values.price != null ? Number(values.price) : 0,
-                categoryId: (values as { categoryId?: string }).categoryId,
-                subCategoryId: (values as { subCategoryId?: string }).subCategoryId,
-                serviceImage,
-                discount: values.discount,
-                status: values.status,
-                feature: values.feature,
-                type: values.type,
-                prePayment: values.prePayment,
-                prePaymentPercent: values.prePaymentPercent,
-                pricing_type: values.pricing_type,
-                billing_interval: values.billing_interval,
-                billing_interval_count: values.billing_interval_count,
-                duration: values.duration,
-                approved: true,
-            }),
-        });
-        if (!res.ok) return rejectWithValue(await readProviderError(res));
-        const data = (await res.json()) as ServiceRow;
-        const created = normalizeService([data])[0];
-        const logged = await logClientAdminActivity({
-            action: "create",
-            resource_type: "service",
-            resource_id: created.id,
-            summary: `Created service ${created.serviceName || created.id} for provider ${provider_id}`,
-        });
-        if (!logged) return rejectWithValue("Service created, but failed to write admin activity log");
-        return created;
+        const base = { provider_id, ...values } as Record<string, unknown>;
+        // Prefer 'images' array if provided as comma separated string in serviceImage
+        if (typeof values.serviceImage === 'string') {
+            base.images = [values.serviceImage];
+        }
+        try {
+            const { data, error } = await getSupabase()
+                .from("service")
+                .insert(base)
+                .select("*")
+                .single();
+            if (error) throw error;
+            const created = normalizeService([data as ServiceRow])[0];
+            const logged = await logClientAdminActivity({
+                action: 'create',
+                resource_type: 'service',
+                resource_id: created.id,
+                summary: `Created service ${created.serviceName || created.id} for provider ${provider_id}`,
+            });
+            if (!logged) return rejectWithValue('Service created, but failed to write admin activity log');
+            return created;
+    } catch {
+            const { data, error } = await getSupabase()
+                .from("services")
+                .insert(base)
+                .select("*")
+                .single();
+            if (error) return rejectWithValue(error.message);
+            const created = normalizeService([data as ServiceRow])[0];
+            const logged = await logClientAdminActivity({
+                action: 'create',
+                resource_type: 'service',
+                resource_id: created.id,
+                summary: `Created service ${created.serviceName || created.id} for provider ${provider_id}`,
+            });
+            if (!logged) return rejectWithValue('Service created, but failed to write admin activity log');
+            return created;
+        }
     }
 );
 
@@ -567,26 +579,63 @@ export const updateService = createAsyncThunk<
     "provider/updateService",
     async ({ id, values }, { rejectWithValue }) => {
         const base = { ...values } as Record<string, unknown>;
-        if (typeof values.serviceImage === "string") {
-            base.serviceImage = [values.serviceImage];
+        if (typeof values.serviceImage === 'string') {
+            base.images = [values.serviceImage];
         }
-        const res = await adminFetch(`/api/admin/services/${encodeURIComponent(id)}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(base),
-        });
-        if (!res.ok) return rejectWithValue(await readProviderError(res));
-        const data = (await res.json()) as ServiceRow;
-        const updated = normalizeService([data])[0];
-        const logged = await logClientAdminActivity({
-            action: "update",
-            resource_type: "service",
-            resource_id: id,
-            summary: `Updated service ${updated.serviceName || id}`,
-            metadata: buildChangeMetadata({}, updated as unknown as Record<string, unknown>, Object.keys(base)),
-        });
-        if (!logged) return rejectWithValue("Service updated, but failed to write admin activity log");
-        return updated;
+
+        const { data: existing, error: existingError } = await getSupabase()
+            .from('service')
+            .select('*')
+            .eq('id', id)
+            .maybeSingle();
+        if (existingError) return rejectWithValue(existingError.message);
+        if (!existing) return rejectWithValue('Service not found');
+
+        try {
+            const { data, error } = await getSupabase()
+                .from("service")
+                .update(base)
+                .eq("id", id)
+                .select("*")
+                .single();
+            if (error) throw error;
+            const updated = normalizeService([data as ServiceRow])[0];
+            const logged = await logClientAdminActivity({
+                action: 'update',
+                resource_type: 'service',
+                resource_id: id,
+                summary: `Updated service ${updated.serviceName || id}`,
+                metadata: buildChangeMetadata(
+                    existing as Record<string, unknown>,
+                    updated as unknown as Record<string, unknown>,
+                    Object.keys(base)
+                ),
+            });
+            if (!logged) return rejectWithValue('Service updated, but failed to write admin activity log');
+            return updated;
+    } catch {
+            const { data, error } = await getSupabase()
+                .from("services")
+                .update(base)
+                .eq("id", id)
+                .select("*")
+                .single();
+            if (error) return rejectWithValue(error.message);
+            const updated = normalizeService([data as ServiceRow])[0];
+            const logged = await logClientAdminActivity({
+                action: 'update',
+                resource_type: 'service',
+                resource_id: id,
+                summary: `Updated service ${updated.serviceName || id}`,
+                metadata: buildChangeMetadata(
+                    existing as Record<string, unknown>,
+                    updated as unknown as Record<string, unknown>,
+                    Object.keys(base)
+                ),
+            });
+            if (!logged) return rejectWithValue('Service updated, but failed to write admin activity log');
+            return updated;
+        }
     }
 );
 

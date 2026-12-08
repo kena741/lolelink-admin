@@ -1,5 +1,5 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
-import { adminFetch } from '@/lib/admin-api';
+import { getSupabase } from '@/lib/supabaseClient';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 
 interface DeleteServiceState {
@@ -14,41 +14,49 @@ const initialState: DeleteServiceState = {
     success: false,
 };
 
-async function readError(res: Response): Promise<string> {
-    const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
-    return payload?.error || payload?.detail || `Request failed (${res.status})`;
-}
-
-async function archiveAction(
-    serviceId: string,
-    action: 'archive' | 'unarchive'
-): Promise<{ ok: true } | { ok: false; error: string }> {
-    const res = await adminFetch(`/api/admin/services/${encodeURIComponent(serviceId)}/archive`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
-    });
-    if (!res.ok) return { ok: false, error: await readError(res) };
-    return { ok: true };
-}
-
 /** Soft-archive only — never hard-delete (bookings/history keep service_id). */
 export const deleteService = createAsyncThunk<string, string, { rejectValue: string }>(
     'service/deleteService',
     async (serviceId, thunkAPI) => {
         try {
-            const result = await archiveAction(serviceId, 'archive');
-            if (!result.ok) return thunkAPI.rejectWithValue(result.error);
+            const { data: found, error: fetchError } = await getSupabase()
+                .from('service')
+                .select('id, serviceName, isArchived')
+                .eq('id', serviceId)
+                .single();
 
+            if (fetchError || !found) {
+                return thunkAPI.rejectWithValue(fetchError?.message || 'Service not found.');
+            }
+
+            if (found.isArchived === true) {
+                return serviceId;
+            }
+
+            const { error: softDeleteError } = await getSupabase()
+                .from('service')
+                .update({
+                    isArchived: true,
+                    status: false,
+                    active: false,
+                })
+                .eq('id', serviceId);
+
+            if (softDeleteError) {
+                return thunkAPI.rejectWithValue(softDeleteError.message || 'Archive failed');
+            }
+
+            const serviceName = typeof found.serviceName === 'string' ? found.serviceName : serviceId;
             const logged = await logClientAdminActivity({
                 action: 'archive',
                 resource_type: 'service',
                 resource_id: serviceId,
-                summary: `Archived service ${serviceId}`,
+                summary: `Archived service ${serviceName}`,
             });
             if (!logged) {
                 return thunkAPI.rejectWithValue('Service archived, but failed to write admin activity log');
             }
+
             return serviceId;
         } catch (error) {
             const msg = error instanceof Error ? error.message : 'Unexpected error';
@@ -62,18 +70,44 @@ export const unarchiveService = createAsyncThunk<string, string, { rejectValue: 
     'service/unarchiveService',
     async (serviceId, thunkAPI) => {
         try {
-            const result = await archiveAction(serviceId, 'unarchive');
-            if (!result.ok) return thunkAPI.rejectWithValue(result.error);
+            const { data: found, error: fetchError } = await getSupabase()
+                .from('service')
+                .select('id, serviceName, isArchived')
+                .eq('id', serviceId)
+                .single();
 
+            if (fetchError || !found) {
+                return thunkAPI.rejectWithValue(fetchError?.message || 'Service not found.');
+            }
+
+            if (found.isArchived !== true) {
+                return serviceId;
+            }
+
+            const { error: restoreError } = await getSupabase()
+                .from('service')
+                .update({
+                    isArchived: false,
+                    status: true,
+                    active: true,
+                })
+                .eq('id', serviceId);
+
+            if (restoreError) {
+                return thunkAPI.rejectWithValue(restoreError.message || 'Unarchive failed');
+            }
+
+            const serviceName = typeof found.serviceName === 'string' ? found.serviceName : serviceId;
             const logged = await logClientAdminActivity({
                 action: 'update',
                 resource_type: 'service',
                 resource_id: serviceId,
-                summary: `Unarchived service ${serviceId}`,
+                summary: `Unarchived service ${serviceName}`,
             });
             if (!logged) {
                 return thunkAPI.rejectWithValue('Service unarchived, but failed to write admin activity log');
             }
+
             return serviceId;
         } catch (error) {
             const msg = error instanceof Error ? error.message : 'Unexpected error';

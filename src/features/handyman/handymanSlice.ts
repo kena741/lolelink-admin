@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { adminFetch } from '@/lib/admin-api';
+import { getSupabase } from '@/lib/supabaseClient';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { buildChangeMetadata } from '@/lib/activity-log-changes';
 
@@ -39,79 +39,74 @@ const initialState: HandymanState = {
     error: null,
 };
 
-type HandymanApiRow = Record<string, unknown>;
+// DB row shape
+type HandymanRow = {
+    id: string;
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    phoneNumber?: string;
+    userName?: string;
+    userType?: string;
+    category?: string;
+    subCategory?: string;
+    profileImage?: string;
+    provider_id?: string;
+    fcmToken?: string;
+    countryCode?: string;
+    address?: string;
+    active?: boolean;
+    isActive?: boolean;
+    createdAt?: string;
+    user_id?: string;
+    categoryld?: string;
+    subCategoryld?: string;
+    slug?: string;
+};
 
-function asString(value: unknown): string | undefined {
-    return typeof value === 'string' ? value : undefined;
-}
+const normalizeRows = (rows: HandymanRow[] | null | undefined): Handyman[] =>
+    (rows ?? []).map((row) => ({
+        id: row.id,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        email: row.email,
+        phoneNumber: row.phoneNumber,
+        userName: row.userName,
+        userType: row.userType,
+        category: row.category,
+        subCategory: row.subCategory,
+        profileImage: row.profileImage,
+        providerId: row.provider_id,
+        fcmToken: row.fcmToken,
+        countryCode: row.countryCode,
+        address: row.address,
+        active: row.active,
+        isActive: row.isActive,
+        createdAt: row.createdAt,
+        userId: row.user_id,
+        categoryId: row.categoryld,
+        subCategoryId: row.subCategoryld,
+        slug: row.slug,
+    }));
 
-function asBool(value: unknown): boolean | undefined {
-    return typeof value === 'boolean' ? value : undefined;
-}
-
-function normalizeRow(row: HandymanApiRow): Handyman {
-    return {
-        id: String(row.id),
-        firstName: asString(row.firstName ?? row.first_name),
-        lastName: asString(row.lastName ?? row.last_name),
-        email: asString(row.email),
-        phoneNumber: asString(row.phoneNumber ?? row.phone_number),
-        userName: asString(row.userName ?? row.user_name),
-        userType: asString(row.userType ?? row.user_type),
-        category: asString(row.category),
-        subCategory: asString(row.subCategory ?? row.sub_category),
-        profileImage: asString(row.profileImage ?? row.profile_image),
-        providerId: asString(row.providerId ?? row.provider_id),
-        fcmToken: asString(row.fcmToken ?? row.fcm_token),
-        countryCode: asString(row.countryCode ?? row.country_code),
-        address: asString(row.address),
-        active: asBool(row.active),
-        isActive: asBool(row.isActive ?? row.is_active),
-        createdAt: asString(row.createdAt ?? row.created_at),
-        userId: asString(row.userId ?? row.user_id),
-        categoryId: asString(row.categoryId ?? row.category_id),
-        subCategoryId: asString(row.subCategoryId ?? row.sub_category_id),
-        slug: asString(row.slug),
-    };
-}
-
-function toCreateBody(handymanData: Partial<Handyman>): Record<string, unknown> {
-    return {
-        providerId: handymanData.providerId,
-        firstName: handymanData.firstName,
-        lastName: handymanData.lastName,
-        email: handymanData.email,
-        phoneNumber: handymanData.phoneNumber,
-        userName: handymanData.userName,
-        userType: handymanData.userType,
-        category: handymanData.category,
-        subCategory: handymanData.subCategory,
-        profileImage: handymanData.profileImage,
-        countryCode: handymanData.countryCode,
-        address: handymanData.address,
-        active: handymanData.active ?? true,
-        isActive: handymanData.isActive ?? true,
-        slug: handymanData.slug,
-        categoryId: handymanData.categoryId,
-        subCategoryId: handymanData.subCategoryId,
-    };
-}
-
-async function readError(res: Response): Promise<string> {
-    const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
-    return payload?.error || payload?.detail || `Request failed (${res.status})`;
-}
-
-export const fetchHandymen = createAsyncThunk<Handyman[], void, { rejectValue: string }>(
+export const fetchHandymen = createAsyncThunk<
+    Handyman[],
+    void,
+    { rejectValue: string }
+>(
     'handyman/fetchHandymen',
     async (_, { rejectWithValue }) => {
         try {
-            const res = await adminFetch('/api/admin/handymen?limit=500');
-            if (!res.ok) return rejectWithValue(await readError(res));
-            const payload = (await res.json()) as { items?: HandymanApiRow[] };
-            return (payload.items ?? []).map(normalizeRow);
+            const { data, error } = await getSupabase()
+                .from('handyman')
+                .select('*')
+                .order('createdAt', { ascending: false });
+
+            if (error) throw error;
+            return normalizeRows(data as HandymanRow[]);
         } catch (e: unknown) {
-            return rejectWithValue(e instanceof Error ? e.message : 'Failed to fetch handymen');
+            const msg = e instanceof Error ? e.message : 'Failed to fetch handymen';
+            return rejectWithValue(msg);
         }
     }
 );
@@ -120,79 +115,142 @@ export const createHandyman = createAsyncThunk<
     Handyman,
     Partial<Handyman>,
     { rejectValue: string }
->('handyman/createHandyman', async (handymanData, { rejectWithValue }) => {
-    try {
-        if (!handymanData.providerId) {
-            return rejectWithValue('providerId is required');
+>(
+    'handyman/createHandyman',
+    async (handymanData, { rejectWithValue }) => {
+        try {
+            const { data, error } = await getSupabase()
+                .from('handyman')
+                .insert({
+                    firstName: handymanData.firstName,
+                    lastName: handymanData.lastName,
+                    email: handymanData.email,
+                    phoneNumber: handymanData.phoneNumber,
+                    userName: handymanData.userName,
+                    userType: handymanData.userType,
+                    category: handymanData.category,
+                    subCategory: handymanData.subCategory,
+                    profileImage: handymanData.profileImage,
+                    provider_id: handymanData.providerId,
+                    fcmToken: handymanData.fcmToken,
+                    countryCode: handymanData.countryCode,
+                    address: handymanData.address,
+                    active: handymanData.active,
+                    isActive: handymanData.isActive,
+                    user_id: handymanData.userId,
+                    categoryld: handymanData.categoryId,
+                    subCategoryld: handymanData.subCategoryId,
+                    slug: handymanData.slug,
+                })
+                .select()
+                .single();
+
+            if (error) throw error;
+            const created = normalizeRows([data as HandymanRow])[0];
+            const displayName = [created.firstName, created.lastName].filter(Boolean).join(' ').trim();
+            logClientAdminActivity({
+                action: 'create',
+                resource_type: 'handyman',
+                resource_id: created.id,
+                summary: `Created handyman ${displayName || created.id}`,
+            });
+            return created;
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : 'Failed to create handyman';
+            return rejectWithValue(msg);
         }
-        const res = await adminFetch('/api/admin/handymen', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(toCreateBody(handymanData)),
-        });
-        if (!res.ok) return rejectWithValue(await readError(res));
-        const created = normalizeRow((await res.json()) as HandymanApiRow);
-        const displayName = [created.firstName, created.lastName].filter(Boolean).join(' ').trim();
-        logClientAdminActivity({
-            action: 'create',
-            resource_type: 'handyman',
-            resource_id: created.id,
-            summary: `Created handyman ${displayName || created.id}`,
-        });
-        return created;
-    } catch (e: unknown) {
-        return rejectWithValue(e instanceof Error ? e.message : 'Failed to create handyman');
     }
-});
+);
 
 export const updateHandyman = createAsyncThunk<
     Handyman,
     { id: string } & Partial<Handyman>,
     { rejectValue: string }
->('handyman/updateHandyman', async ({ id, ...updates }, { rejectWithValue, getState }) => {
-    try {
-        const state = getState() as { handyman: HandymanState };
-        const existing = state.handyman.handymen.find((h) => h.id === id);
-        const res = await adminFetch(`/api/admin/handymen/${encodeURIComponent(id)}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(toCreateBody(updates)),
-        });
-        if (!res.ok) return rejectWithValue(await readError(res));
-        const updated = normalizeRow((await res.json()) as HandymanApiRow);
-        const displayName = [updated.firstName, updated.lastName].filter(Boolean).join(' ').trim();
-        logClientAdminActivity({
-            action: 'update',
-            resource_type: 'handyman',
-            resource_id: id,
-            summary: `Updated handyman ${displayName || id}`,
-            metadata: existing
-                ? buildChangeMetadata(
-                      existing as unknown as Record<string, unknown>,
-                      updated as unknown as Record<string, unknown>,
-                      Object.keys(updates)
-                  )
-                : undefined,
-        });
-        return updated;
-    } catch (e: unknown) {
-        return rejectWithValue(e instanceof Error ? e.message : 'Failed to update handyman');
-    }
-});
-
-export const deleteHandyman = createAsyncThunk<string, string, { rejectValue: string }>(
-    'handyman/deleteHandyman',
-    async (id, { rejectWithValue, getState }) => {
+>(
+    'handyman/updateHandyman',
+    async ({ id, ...updates }, { rejectWithValue }) => {
         try {
-            const state = getState() as { handyman: HandymanState };
-            const existing = state.handyman.handymen.find((h) => h.id === id);
-            const res = await adminFetch(`/api/admin/handymen/${encodeURIComponent(id)}`, {
-                method: 'DELETE',
+            const { data: existing, error: existingError } = await getSupabase()
+                .from('handyman')
+                .select('*')
+                .eq('id', id)
+                .maybeSingle();
+            if (existingError) throw existingError;
+            if (!existing) return rejectWithValue('Handyman not found');
+
+            const updateData: Partial<HandymanRow> = {};
+            if (updates.firstName !== undefined) updateData.firstName = updates.firstName;
+            if (updates.lastName !== undefined) updateData.lastName = updates.lastName;
+            if (updates.email !== undefined) updateData.email = updates.email;
+            if (updates.phoneNumber !== undefined) updateData.phoneNumber = updates.phoneNumber;
+            if (updates.userName !== undefined) updateData.userName = updates.userName;
+            if (updates.userType !== undefined) updateData.userType = updates.userType;
+            if (updates.category !== undefined) updateData.category = updates.category;
+            if (updates.subCategory !== undefined) updateData.subCategory = updates.subCategory;
+            if (updates.profileImage !== undefined) updateData.profileImage = updates.profileImage;
+            if (updates.providerId !== undefined) updateData.provider_id = updates.providerId;
+            if (updates.fcmToken !== undefined) updateData.fcmToken = updates.fcmToken;
+            if (updates.countryCode !== undefined) updateData.countryCode = updates.countryCode;
+            if (updates.address !== undefined) updateData.address = updates.address;
+            if (updates.active !== undefined) updateData.active = updates.active;
+            if (updates.isActive !== undefined) updateData.isActive = updates.isActive;
+            if (updates.userId !== undefined) updateData.user_id = updates.userId;
+            if (updates.categoryId !== undefined) updateData.categoryld = updates.categoryId;
+            if (updates.subCategoryId !== undefined) updateData.subCategoryld = updates.subCategoryId;
+            if (updates.slug !== undefined) updateData.slug = updates.slug;
+
+            const { data, error } = await getSupabase()
+                .from('handyman')
+                .update(updateData)
+                .eq('id', id)
+                .select()
+                .single();
+
+            if (error) throw error;
+            const updated = normalizeRows([data as HandymanRow])[0];
+            const displayName = [updated.firstName, updated.lastName].filter(Boolean).join(' ').trim();
+            logClientAdminActivity({
+                action: 'update',
+                resource_type: 'handyman',
+                resource_id: id,
+                summary: `Updated handyman ${displayName || id}`,
+                metadata: buildChangeMetadata(
+                    existing as Record<string, unknown>,
+                    updated as unknown as Record<string, unknown>,
+                    Object.keys(updateData)
+                ),
             });
-            if (!res.ok) return rejectWithValue(await readError(res));
-            const displayName = existing
-                ? [existing.firstName, existing.lastName].filter(Boolean).join(' ').trim()
-                : '';
+            return updated;
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : 'Failed to update handyman';
+            return rejectWithValue(msg);
+        }
+    }
+);
+
+export const deleteHandyman = createAsyncThunk<
+    string,
+    string,
+    { rejectValue: string }
+>(
+    'handyman/deleteHandyman',
+    async (id, { rejectWithValue }) => {
+        try {
+            const { data: existing, error: existingError } = await getSupabase()
+                .from('handyman')
+                .select('firstName, lastName')
+                .eq('id', id)
+                .maybeSingle();
+            if (existingError) throw existingError;
+
+            const { error } = await getSupabase()
+                .from('handyman')
+                .delete()
+                .eq('id', id);
+
+            if (error) throw error;
+            const row = existing as HandymanRow | null;
+            const displayName = row ? [row.firstName, row.lastName].filter(Boolean).join(' ').trim() : '';
             logClientAdminActivity({
                 action: 'delete',
                 resource_type: 'handyman',
@@ -201,7 +259,8 @@ export const deleteHandyman = createAsyncThunk<string, string, { rejectValue: st
             });
             return id;
         } catch (e: unknown) {
-            return rejectWithValue(e instanceof Error ? e.message : 'Failed to delete handyman');
+            const msg = e instanceof Error ? e.message : 'Failed to delete handyman';
+            return rejectWithValue(msg);
         }
     }
 );
@@ -242,8 +301,10 @@ const handymanSlice = createSlice({
             })
             .addCase(updateHandyman.fulfilled, (state, action: PayloadAction<Handyman>) => {
                 state.loading = false;
-                const index = state.handymen.findIndex((h) => h.id === action.payload.id);
-                if (index !== -1) state.handymen[index] = action.payload;
+                const index = state.handymen.findIndex(h => h.id === action.payload.id);
+                if (index !== -1) {
+                    state.handymen[index] = action.payload;
+                }
             })
             .addCase(updateHandyman.rejected, (state, action) => {
                 state.loading = false;
@@ -255,7 +316,7 @@ const handymanSlice = createSlice({
             })
             .addCase(deleteHandyman.fulfilled, (state, action: PayloadAction<string>) => {
                 state.loading = false;
-                state.handymen = state.handymen.filter((h) => h.id !== action.payload);
+                state.handymen = state.handymen.filter(h => h.id !== action.payload);
             })
             .addCase(deleteHandyman.rejected, (state, action) => {
                 state.loading = false;
@@ -265,3 +326,4 @@ const handymanSlice = createSlice({
 });
 
 export default handymanSlice.reducer;
+

@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction, createAsyncThunk } from '@reduxjs/toolkit';
-import { adminFetch } from '@/lib/admin-api';
+import { getSupabase } from '@/lib/supabaseClient';
 import { getRemovedStorageUrls, getServiceImageUrls } from '@/lib/media-url';
 import { validateServiceDiscount } from '@/lib/service-discount';
 import { deleteStorageFilesFromUrls, uploadFilesToSupabase } from '@/lib/upload';
@@ -204,26 +204,17 @@ export const updateService = createAsyncThunk<ServiceModel, UpdateServiceArgs, {
                 rest.discount = discountResult.value;
             }
 
-            async function readError(res: Response): Promise<string> {
-                const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
-                return payload?.error || payload?.detail || `Request failed (${res.status})`;
+            const { data: original, error: fetchError } = await getSupabase()
+                .from('service')
+                .select('*')
+                .eq('id', id)
+                .single();
+
+            if (fetchError) {
+                return thunkAPI.rejectWithValue(fetchError.message || 'Failed to fetch original service');
             }
 
-            const providerHint = typeof rest.provider_id === 'string' ? rest.provider_id : '';
-            const listQs = new URLSearchParams({ includeArchived: 'true' });
-            if (providerHint) listQs.set('providerId', providerHint);
-            const listRes = await adminFetch(`/api/admin/services?${listQs.toString()}`);
-            if (!listRes.ok) {
-                return thunkAPI.rejectWithValue(await readError(listRes));
-            }
-            const listPayload = (await listRes.json()) as { data?: Record<string, unknown>[] };
-            const found = (listPayload.data ?? []).find((row) => String(row.id) === id);
-            if (!found) {
-                return thunkAPI.rejectWithValue('Failed to fetch original service');
-            }
-            const original = mapServiceRowToEditServiceModel(found, providerHint || undefined);
-
-            const providerId = (rest.provider_id as string | undefined) || original.provider_id;
+            const providerId = (rest.provider_id as string | undefined) || (original as ServiceModel)?.provider_id;
 
             let finalVideoUrl: string | null | undefined = (rest as ServiceModel).video ?? (original as ServiceModel)?.video ?? null;
 
@@ -301,20 +292,18 @@ export const updateService = createAsyncThunk<ServiceModel, UpdateServiceArgs, {
                 return original as ServiceModel;
             }
 
-            const patchRes = await adminFetch(`/api/admin/services/${encodeURIComponent(id)}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(serviceData),
-            });
-            if (!patchRes.ok) {
-                return thunkAPI.rejectWithValue(await readError(patchRes));
+            const { data, error } = await getSupabase()
+                .from('service')
+                .update(serviceData)
+                .eq('id', id)
+                .select()
+                .single();
+
+            if (error) {
+                return thunkAPI.rejectWithValue(error.message || 'Failed to update service');
             }
-            const patched = (await patchRes.json()) as Record<string, unknown>;
-            const updated = {
-                ...original,
-                ...serviceData,
-                ...mapServiceRowToEditServiceModel(patched, providerId),
-            } as ServiceModel;
+
+            const updated = { ...(original as ServiceModel), ...serviceData, ...data } as ServiceModel;
             const logged = await logClientAdminActivity({
                 action: 'update',
                 resource_type: 'service',

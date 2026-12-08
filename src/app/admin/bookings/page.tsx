@@ -6,6 +6,7 @@ import type { BookingSettlementPayload } from "./BookingSettlementPanel";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import AdminPageHeader, { adminHeaderButtonClassName } from "@/components/AdminPageHeader";
 import { adminFetch } from '@/lib/admin-api';
+import { getSupabase } from '@/lib/supabaseClient';
 import {
     AdminErrorAlert,
     AdminShell,
@@ -111,29 +112,19 @@ const BookingDebugModal: React.FC<{
 
     const loadBookingDebug = useCallback(async () => {
         if (!bookingId) return;
-        const [bookingRes, ledgerRes] = await Promise.all([
-            adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`),
-            adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/wallet-ledger`),
+        const supabase = getSupabase();
+        const [bookingRes, paymentsRes] = await Promise.all([
+            supabase.from('booked_service').select('*').eq('id', bookingId).single(),
+            supabase.from('payments').select('*').eq('booking_id', bookingId).maybeSingle(),
         ]);
-        const bookingPayload = (await bookingRes.json().catch(() => null)) as
-            | { data?: Record<string, unknown>; error?: string; detail?: string }
-            | null;
-        const ledgerPayload = (await ledgerRes.json().catch(() => null)) as
-            | { data?: Record<string, unknown>[]; error?: string; detail?: string }
-            | null;
 
         setDebugData({
             listRow: listRow ? (listRow as unknown as Record<string, unknown>) : null,
-            booked_service: bookingRes.ok ? (bookingPayload?.data ?? null) : null,
-            // ponytail: no payments-by-booking admin route; ledger covers payment debug
-            payments: ledgerRes.ok ? { walletLedger: ledgerPayload?.data ?? [] } : null,
+            booked_service: (bookingRes.data as Record<string, unknown> | null) ?? null,
+            payments: (paymentsRes.data as Record<string, unknown> | null) ?? null,
             errors: {
-                booked_service: bookingRes.ok
-                    ? undefined
-                    : bookingPayload?.error || bookingPayload?.detail || `Request failed (${bookingRes.status})`,
-                payments: ledgerRes.ok
-                    ? undefined
-                    : ledgerPayload?.error || ledgerPayload?.detail || `Request failed (${ledgerRes.status})`,
+                booked_service: bookingRes.error?.message,
+                payments: paymentsRes.error?.message,
             },
             fetchedAt: new Date().toISOString(),
         });
