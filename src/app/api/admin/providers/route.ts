@@ -73,6 +73,45 @@ async function insertProviderRow(
     return { data: null, error: lastError, code: lastCode };
 }
 
+export async function GET(request: Request) {
+    const auth = await requireAdminPermission(request, 'providers:read');
+    if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+    const admin = getSupabaseAdminFromRequest(request);
+    try {
+        const includeArchived =
+            new URL(request.url).searchParams.get('includeArchived') === 'true';
+
+        let query = admin
+            .from('provider')
+            .select('*')
+            .order('createdAt', { ascending: false });
+
+        if (!includeArchived) {
+            query = query.is('archived_at', null);
+        }
+
+        const { data, error } = await query;
+        if (error) {
+            if (error.message.includes('referred_by')) {
+                return NextResponse.json(
+                    {
+                        error:
+                            'provider.referred_by column missing. Run migration 20261208063025_provider_referred_by.sql',
+                    },
+                    { status: 500 }
+                );
+            }
+            return NextResponse.json({ error: error.message }, { status: 500 });
+        }
+
+        return NextResponse.json({ data: data ?? [] });
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'Unexpected error';
+        return NextResponse.json({ error: message }, { status: 500 });
+    }
+}
+
 export async function POST(request: Request) {
     const auth = await requireAdminPermission(request, 'providers:write');
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });

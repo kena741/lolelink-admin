@@ -57,6 +57,7 @@ export interface Provider {
     company_rejection_reason?: string | null;
     admin_note?: string | null;
     signupSource?: string | null;
+    referred_by?: string | null;
 }
 
 export interface ProviderState {
@@ -146,6 +147,20 @@ function normalizeProviderApiRow(row: Record<string, unknown>): Provider {
         companyVerificationStatus: typeof row.companyVerificationStatus === "string" ? row.companyVerificationStatus : undefined,
         serviceTierMax: typeof row.serviceTierMax === "number" ? row.serviceTierMax : undefined,
         admin_note: typeof row.adminNote === "string" ? row.adminNote : typeof row.admin_note === "string" ? row.admin_note : undefined,
+        signupSource:
+            typeof row.signupSource === "string"
+                ? row.signupSource
+                : typeof row.signup_source === "string"
+                  ? row.signup_source
+                  : undefined,
+        referred_by:
+            typeof row.referred_by === "string"
+                ? row.referred_by
+                : typeof row.referredBy === "string"
+                  ? row.referredBy
+                  : row.referred_by === null || row.referredBy === null
+                    ? null
+                    : undefined,
         createdAt: typeof row.createdAt === "string" ? row.createdAt : typeof row.created_at === "string" ? row.created_at : undefined,
         archived_at,
         archivedAt: archived_at,
@@ -299,6 +314,7 @@ const PROVIDER_UPDATE_KEYS = new Set([
     "companyName",
     "countryCode",
     "admin_note",
+    "referred_by",
 ]);
 
 function sanitizeProviderUpdates(updates: Partial<Provider>): Record<string, unknown> {

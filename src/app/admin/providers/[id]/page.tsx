@@ -1,10 +1,21 @@
 
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
 import { useParams } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { fetchProviderById, fetchProviderServices, clearSelected, clearServices, updateProvider } from '@/features/provider/providerSlice';
+import {
+    fetchProviderById,
+    fetchProviders,
+    fetchProviderServices,
+    clearSelected,
+    clearServices,
+    updateProvider,
+} from '@/features/provider/providerSlice';
+import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
+import { providerDisplayName } from '@/lib/booking-worker-options';
+import { countReferralsByProvider } from '@/lib/provider-referrals';
 import { addService, openAddServiceModal, closeAddServiceModal } from '@/features/service/addServiceSlice';
 import { mapServiceRowToEditServiceModel, openEditModal } from '@/features/service/editServiceSlice';
 import EditServiceModal from './EditServiceModal';
@@ -79,7 +90,14 @@ export default function ProviderDetailPage() {
     const canEditBank = canWriteProviders || canWriteFinance;
 
     const dispatch = useAppDispatch();
-    const { selected: provider, selectedLoading, error, services, servicesLoading } = useAppSelector((s) => s.provider);
+    const {
+        selected: provider,
+        selectedLoading,
+        error,
+        services,
+        servicesLoading,
+        providers,
+    } = useAppSelector((s) => s.provider);
     const { loading: deleteLoading, error: deleteError } = useAppSelector((s: RootState) => s.deleteService ?? { loading: false, error: null, success: false });
 
     const { requests: payoutRequests } = useAppSelector((state) => state.payout);
@@ -125,6 +143,7 @@ export default function ProviderDetailPage() {
     useEffect(() => {
         if (!id) return;
         dispatch(fetchProviderById(id));
+        dispatch(fetchProviders());
         dispatch(fetchVerifyDocuments());
         dispatch(fetchPayoutRequests());
         dispatch(fetchHandymen());
@@ -136,6 +155,27 @@ export default function ProviderDetailPage() {
             dispatch(clearServices());
         };
     }, [dispatch, id]);
+
+    const referrerOptions = useMemo<SearchSelectOption[]>(() => {
+        return providers
+            .filter((row) => Boolean(row.id) && row.id !== id && !row.archived_at && !row.archivedAt)
+            .map((row) => {
+                const label = providerDisplayName(row);
+                const phone = (row.phoneNumber ?? row.phone ?? '').trim();
+                return {
+                    value: row.id,
+                    label,
+                    description: [phone, row.email].filter(Boolean).join(' · ') || undefined,
+                    searchText: [label, phone, row.email, row.id].filter(Boolean).join(' '),
+                };
+            })
+            .sort((a, b) => a.label.localeCompare(b.label));
+    }, [providers, id]);
+
+    const referralCount = useMemo(
+        () => countReferralsByProvider(providers)[id] ?? 0,
+        [providers, id]
+    );
 
     useEffect(() => {
         if (!id) return;
@@ -579,6 +619,57 @@ export default function ProviderDetailPage() {
                                         await dispatch(fetchProviderById(id));
                                     }}
                                 />
+                                <span className="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs font-semibold tabular-nums text-foreground">
+                                    Referrals: {referralCount}
+                                </span>
+                            </div>
+                            <div className="mb-6 max-w-md">
+                                {canWriteProviders ? (
+                                    <SearchSelect
+                                        id="provider-referred-by"
+                                        label="Referred by"
+                                        value={provider.referred_by ?? ''}
+                                        onChange={(value) => {
+                                            void (async () => {
+                                                await dispatch(
+                                                    updateProvider({
+                                                        id,
+                                                        updates: { referred_by: value || null },
+                                                    })
+                                                ).unwrap();
+                                                await dispatch(fetchProviderById(id));
+                                                await dispatch(fetchProviders());
+                                            })().catch((saveErr: unknown) => {
+                                                setSaveError(
+                                                    saveErr instanceof Error
+                                                        ? saveErr.message
+                                                        : 'Failed to save referrer'
+                                                );
+                                            });
+                                        }}
+                                        options={referrerOptions}
+                                        placeholder="No referrer"
+                                        searchPlaceholder="Search providers…"
+                                        emptyMessage="No providers found"
+                                    />
+                                ) : provider.referred_by ? (
+                                    <p className="text-sm text-secondary">
+                                        Referred by{' '}
+                                        <Link
+                                            href={`/admin/providers/${provider.referred_by}`}
+                                            className="font-medium text-primary hover:underline"
+                                        >
+                                            {(() => {
+                                                const referrer = providers.find(
+                                                    (row) => row.id === provider.referred_by
+                                                );
+                                                return referrer
+                                                    ? providerDisplayName(referrer)
+                                                    : 'Provider';
+                                            })()}
+                                        </Link>
+                                    </p>
+                                ) : null}
                             </div>
 
                                     {canFinanceRead ? (

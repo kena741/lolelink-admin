@@ -54,6 +54,8 @@ import { fetchSettings } from "@/features/settings/settingsSlice";
 import { adminFetch } from "@/lib/admin-api";
 import { formatBookingJobStatusLabel } from "@/lib/booking-status";
 import type { CurrentHireLink, HireLinksPayload } from "@/lib/current-hire";
+import { countReferralsByProvider } from "@/lib/provider-referrals";
+import { providerDisplayName } from "@/lib/booking-worker-options";
 import { cn } from "@/lib/utils";
 import { markAdminListFetched, shouldRefetchAdminList } from "@/lib/admin-list-cache";
 import * as XLSX from "xlsx";
@@ -173,6 +175,18 @@ const ProvidersPage = () => {
     const dispatch = useAppDispatch();
     const { canWriteProviders } = useAdminPermissions();
     const { providers, loading, error, serviceCounts } = useAppSelector((state) => state.provider);
+    const providerNameById = useMemo(() => {
+        const map: Record<string, string> = {};
+        for (const provider of providers) {
+            if (!provider.id) continue;
+            map[provider.id] = providerDisplayName(provider);
+        }
+        return map;
+    }, [providers]);
+    const referralCountById = useMemo(
+        () => countReferralsByProvider(providers),
+        [providers]
+    );
 
     type SortKey = "name" | "email" | "services" | "createdAt";
     type SortDir = "asc" | "desc";
@@ -373,6 +387,11 @@ const ProvidersPage = () => {
                 Services: p.id ? (serviceCounts[p.id] ?? 0) : 0,
                 "Hired by": hiredBy?.peerName ?? "",
                 "Hired by status": hiredBy ? formatBookingJobStatusLabel(hiredBy.status) : "",
+                "Referred by":
+                    p.referred_by && providerNameById[p.referred_by]
+                        ? providerNameById[p.referred_by]
+                        : "",
+                Referrals: p.id ? (referralCountById[p.id] ?? 0) : 0,
                 "Signup source": p.signupSource ?? "",
                 "Provider type": providerTypeKey(p) === "company" ? "Company" : "Individual",
                 "Admin note": p.admin_note ?? "",
@@ -1060,6 +1079,8 @@ const ProvidersPage = () => {
                                                     </button>
                                                 </TableHead>
                                                 <TableHead className="font-semibold text-foreground">Hired by</TableHead>
+                                                <TableHead className="font-semibold text-foreground">Referred by</TableHead>
+                                                <TableHead className="font-semibold text-foreground">Referrals</TableHead>
                                                 <TableHead className="font-semibold text-foreground">
                                                     <button 
                                                         className="inline-flex items-center gap-1 transition-colors hover:text-primary" 
@@ -1199,6 +1220,23 @@ const ProvidersPage = () => {
                                                                     </div>
                                                                 );
                                                             })()}
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            {p.referred_by && providerNameById[p.referred_by] ? (
+                                                                <Link
+                                                                    href={`/admin/providers/${p.referred_by}`}
+                                                                    className="font-medium text-primary hover:underline"
+                                                                >
+                                                                    {providerNameById[p.referred_by]}
+                                                                </Link>
+                                                            ) : (
+                                                                "—"
+                                                            )}
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            <span className="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs font-semibold tabular-nums text-foreground">
+                                                                {p.id ? (referralCountById[p.id] ?? 0) : 0}
+                                                            </span>
                                                         </TableCell>
                                                         <TableCell>
                                                             <div className="flex items-center gap-2 text-sm text-muted-foreground">
