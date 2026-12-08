@@ -803,21 +803,21 @@ export function ProviderServiceHistory({
                 </div>
             </div>
 
-            <p className="mb-4 text-[14px] leading-relaxed text-secondary">
-                <span className="font-semibold text-primary">{stats?.bookingCount ?? (loading ? '…' : 0)}</span> bookings
+            <p className="mb-4 text-[14px] leading-relaxed text-gray-600">
+                <span className="font-semibold text-gray-900">{stats?.bookingCount ?? (loading ? '…' : 0)}</span> bookings
                 {' · '}
-                <span className="font-semibold text-primary">{stats?.completedCount ?? (loading ? '…' : 0)}</span> completed
+                <span className="font-semibold text-gray-900">{stats?.completedCount ?? (loading ? '…' : 0)}</span> completed
                 {' · '}
-                <span className="font-semibold text-primary">{stats?.activeCount ?? (loading ? '…' : 0)}</span> active
+                <span className="font-semibold text-gray-900">{stats?.activeCount ?? (loading ? '…' : 0)}</span> active
                 {' · '}
-                <span className="font-semibold text-primary">{stats?.uniqueCustomers ?? (loading ? '…' : 0)}</span> customers
+                <span className="font-semibold text-gray-900">{stats?.uniqueCustomers ?? (loading ? '…' : 0)}</span> customers
                 {' · '}
-                <span className="font-semibold text-primary">
+                <span className="font-semibold text-gray-900">
                     {stats?.hiredBeforeCustomers ?? (loading ? '…' : 0)}
                 </span>{' '}
                 hired before ({stats?.hiredBeforeBookings ?? 0} repeats)
                 {' · '}
-                <span className="font-semibold text-primary">
+                <span className="font-semibold text-gray-900">
                     {stats ? formatCurrency(stats.completedRevenue) : loading ? '…' : formatCurrency(0)}
                 </span>{' '}
                 completed revenue
