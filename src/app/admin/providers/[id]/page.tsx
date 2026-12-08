@@ -158,7 +158,7 @@ export default function ProviderDetailPage() {
 
     const referrerOptions = useMemo<SearchSelectOption[]>(() => {
         return providers
-            .filter((row) => Boolean(row.id) && row.id !== id && !row.archived_at && !row.archivedAt)
+            .filter((row) => Boolean(row.id) && row.id !== id && !row.archived_at)
             .map((row) => {
                 const label = providerDisplayName(row);
                 const phone = (row.phoneNumber ?? row.phone ?? '').trim();
