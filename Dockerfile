@@ -44,8 +44,8 @@ ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL \
 	NEXT_PUBLIC_FIREBASE_PROJECT_ID=$NEXT_PUBLIC_FIREBASE_PROJECT_ID \
 	NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=$NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
 
-# ponytail: GCP admin branch requires API base at build time (baked into Next client)
-RUN if [ -z "$NEXT_PUBLIC_API_BASE_URL" ]; then echo "NEXT_PUBLIC_API_BASE_URL required" >&2; exit 1; fi
+# Optional on main (Supabase BFF). Set in Coolify when using GCP /api/v1 client.
+RUN if [ -z "$NEXT_PUBLIC_API_BASE_URL" ]; then echo "NEXT_PUBLIC_API_BASE_URL unset (ok for Supabase BFF)"; fi
 
 RUN npm run build
 
