@@ -44,6 +44,7 @@ import {
     computePercentCommissionFee,
     parseAdminCommissionConfig,
     resolveBookingAdminCommissionAmount,
+    suggestBookingCommission,
     type AdminCommissionConfig,
 } from '@/lib/booking-admin-commission';
 import { computeProviderPayoutWithPercent } from '@/lib/booking-completion-payout';
@@ -103,6 +104,7 @@ function customerPhone(customer: Customer): string {
 }
 
 type CompletionCommissionPreset = '10' | '7' | 'custom';
+type RecurringFeePreset = '1000' | '2000' | 'custom';
 
 interface WalletLedgerRow {
     id: string;
@@ -342,7 +344,11 @@ export function BookingDetailModal({
     onUpdateStatus?: (
         id: string,
         status: BookedServiceStatus,
-        options?: { applyCommission?: boolean; commissionPercent?: number }
+        options?: {
+            applyCommission?: boolean;
+            commissionPercent?: number;
+            commissionAmount?: number;
+        }
     ) => Promise<void>;
     updatingStatus?: boolean;
     onSaveFollowUp?: (id: string, note: string) => Promise<void>;
@@ -358,6 +364,8 @@ export function BookingDetailModal({
     const [completionCommissionPreset, setCompletionCommissionPreset] =
         useState<CompletionCommissionPreset>('10');
     const [customCompletionCommissionPercent, setCustomCompletionCommissionPercent] = useState('10');
+    const [recurringFeePreset, setRecurringFeePreset] = useState<RecurringFeePreset>('1000');
+    const [customRecurringFee, setCustomRecurringFee] = useState('1000');
     const [clearanceMeta, setClearanceMeta] = useState<ClearanceMeta | null>(null);
     const [clearanceSuggestion, setClearanceSuggestion] =
         useState<RecurringClearanceSuggestion | null>(null);
@@ -446,11 +454,19 @@ export function BookingDetailModal({
     const canSettlePayment = Boolean(onSettlePayment) && Boolean(booking?.id) && canDelete;
 
     const canEditStatus = Boolean(onUpdateStatus) && Boolean(booking?.id);
+    const bookingIsRecurring = booking ? isRecurringBooking(booking) : false;
 
     const resolvedCompletionCommissionPercent = (() => {
         if (completionCommissionPreset === '10') return 10;
         if (completionCommissionPreset === '7') return 7;
         return clampCommissionPercent(parseFloat(customCompletionCommissionPercent));
+    })();
+
+    const resolvedRecurringCommissionAmount = (() => {
+        if (recurringFeePreset === '1000') return 1000;
+        if (recurringFeePreset === '2000') return 2000;
+        const custom = Number(customRecurringFee);
+        return Number.isFinite(custom) && custom >= 0 ? Math.round(custom * 100) / 100 : 0;
     })();
 
     const completePayoutPreview = (() => {
@@ -463,6 +479,17 @@ export function BookingDetailModal({
             parseBookingAmount(booking.subTotal) ??
             platform;
         const hybrid = feeBase > platform + 0.009;
+        if (bookingIsRecurring) {
+            const fee = resolvedRecurringCommissionAmount;
+            return {
+                gross: platform,
+                fee,
+                payout: Math.max(0, Math.round((platform - fee) * 100) / 100),
+                percent: feeBase > 0 ? Math.round((fee / feeBase) * 1000) / 10 : 0,
+                hybrid,
+                mode: 'fixed' as const,
+            };
+        }
         const fee =
             resolvedCompletionCommissionPercent > 0
                 ? computePercentCommissionFee(
@@ -479,6 +506,7 @@ export function BookingDetailModal({
             payout,
             percent: resolvedCompletionCommissionPercent,
             hybrid,
+            mode: 'percent' as const,
         };
     })();
 
@@ -488,13 +516,54 @@ export function BookingDetailModal({
             booking.id,
             status,
             status === 'completed'
-                ? {
-                      applyCommission: resolvedCompletionCommissionPercent > 0,
-                      commissionPercent: resolvedCompletionCommissionPercent,
-                  }
+                ? bookingIsRecurring
+                    ? {
+                          applyCommission: resolvedRecurringCommissionAmount > 0,
+                          commissionAmount: resolvedRecurringCommissionAmount,
+                      }
+                    : {
+                          applyCommission: resolvedCompletionCommissionPercent > 0,
+                          commissionPercent: resolvedCompletionCommissionPercent,
+                      }
                 : undefined
         );
     };
+
+    useEffect(() => {
+        if (!booking) return;
+        const base =
+            parseBookingAmount(booking.price) ??
+            parseBookingAmount(booking.subTotal) ??
+            parseBookingAmount(booking.totalAmount) ??
+            0;
+        const suggested = suggestBookingCommission({
+            isRecurring: isRecurringBooking(booking),
+            baseAmount: base,
+            storedCommission: parseBookingAmount(booking.adminCommission),
+            providerSalary: clearanceMeta?.providerSalary ?? null,
+        });
+        if (suggested.mode !== 'fixed') {
+            setCompletionCommissionPreset('10');
+            setCustomCompletionCommissionPercent('10');
+            return;
+        }
+        if (suggested.fee === 1000) setRecurringFeePreset('1000');
+        else if (suggested.fee === 2000) setRecurringFeePreset('2000');
+        else {
+            setRecurringFeePreset('custom');
+            setCustomRecurringFee(String(suggested.fee));
+        }
+    }, [
+        booking?.id,
+        booking?.adminCommission,
+        booking?.price,
+        booking?.subTotal,
+        booking?.totalAmount,
+        booking?.nextCycleDue,
+        booking?.currentPeriodStart,
+        booking?.currentPeriodEnd,
+        clearanceMeta?.providerSalary,
+    ]);
 
     useEffect(() => {
         if (!open || !booking?.id) {
@@ -704,50 +773,112 @@ export function BookingDetailModal({
                           {booking.status !== 'completed' ? (
                               <details className="max-w-xs text-[11px] leading-snug text-gray-600">
                                   <summary className="cursor-pointer list-none font-medium text-gray-500 transition-colors hover:text-gray-800 [&::-webkit-details-marker]:hidden">
-                                      Platform fee · {resolvedCompletionCommissionPercent}%
+                                      {bookingIsRecurring
+                                          ? `Platform fee · ${formatBookingAmount(resolvedRecurringCommissionAmount)}`
+                                          : `Platform fee · ${resolvedCompletionCommissionPercent}%`}
                                   </summary>
                                   <div className="mt-2 space-y-2">
-                                      <div className="flex flex-wrap gap-1.5">
-                                          {(['10', '7', 'custom'] as const).map((preset) => (
-                                              <button
-                                                  key={preset}
-                                                  type="button"
-                                                  onClick={() => setCompletionCommissionPreset(preset)}
-                                                  className={cn(
-                                                      'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                      completionCommissionPreset === preset
-                                                          ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                                                          : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                                                  )}
-                                              >
-                                                  {preset === 'custom' ? 'Custom' : `${preset}%`}
-                                              </button>
-                                          ))}
-                                      </div>
-                                      {completionCommissionPreset === 'custom' ? (
-                                          <label className="flex items-center gap-2">
-                                              <span>Percent</span>
-                                              <input
-                                                  type="number"
-                                                  min={0}
-                                                  max={100}
-                                                  step={0.01}
-                                                  value={customCompletionCommissionPercent}
-                                                  onChange={(event) =>
-                                                      setCustomCompletionCommissionPercent(
-                                                          event.target.value
+                                      {bookingIsRecurring ? (
+                                          <>
+                                              <div className="flex flex-wrap gap-1.5">
+                                                  {(['1000', '2000', 'custom'] as const).map(
+                                                      (preset) => (
+                                                          <button
+                                                              key={preset}
+                                                              type="button"
+                                                              onClick={() =>
+                                                                  setRecurringFeePreset(preset)
+                                                              }
+                                                              className={cn(
+                                                                  'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                                  recurringFeePreset === preset
+                                                                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                                              )}
+                                                          >
+                                                              {preset === 'custom'
+                                                                  ? 'Custom'
+                                                                  : `ETB ${Number(preset).toLocaleString('en-US')}`}
+                                                          </button>
                                                       )
-                                                  }
-                                                  className="h-8 w-20 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
-                                              />
-                                          </label>
-                                      ) : null}
+                                                  )}
+                                              </div>
+                                              {recurringFeePreset === 'custom' ? (
+                                                  <label className="flex items-center gap-2">
+                                                      <span>ETB</span>
+                                                      <input
+                                                          type="number"
+                                                          min={0}
+                                                          step={0.01}
+                                                          value={customRecurringFee}
+                                                          onChange={(event) =>
+                                                              setCustomRecurringFee(
+                                                                  event.target.value
+                                                              )
+                                                          }
+                                                          className="h-8 w-24 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
+                                                      />
+                                                  </label>
+                                              ) : null}
+                                          </>
+                                      ) : (
+                                          <>
+                                              <div className="flex flex-wrap gap-1.5">
+                                                  {(['10', '7', 'custom'] as const).map(
+                                                      (preset) => (
+                                                          <button
+                                                              key={preset}
+                                                              type="button"
+                                                              onClick={() =>
+                                                                  setCompletionCommissionPreset(
+                                                                      preset
+                                                                  )
+                                                              }
+                                                              className={cn(
+                                                                  'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                                  completionCommissionPreset ===
+                                                                      preset
+                                                                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                                              )}
+                                                          >
+                                                              {preset === 'custom'
+                                                                  ? 'Custom'
+                                                                  : `${preset}%`}
+                                                          </button>
+                                                      )
+                                                  )}
+                                              </div>
+                                              {completionCommissionPreset === 'custom' ? (
+                                                  <label className="flex items-center gap-2">
+                                                      <span>Percent</span>
+                                                      <input
+                                                          type="number"
+                                                          min={0}
+                                                          max={100}
+                                                          step={0.01}
+                                                          value={customCompletionCommissionPercent}
+                                                          onChange={(event) =>
+                                                              setCustomCompletionCommissionPercent(
+                                                                  event.target.value
+                                                              )
+                                                          }
+                                                          className="h-8 w-20 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
+                                                      />
+                                                  </label>
+                                              ) : null}
+                                          </>
+                                      )}
                                       {completePayoutPreview ? (
                                           <p className="font-medium text-gray-800">
                                               Provider wallet +
                                               {formatBookingAmount(completePayoutPreview.payout)}
-                                              {completePayoutPreview.percent > 0
-                                                  ? ` (fee ${formatBookingAmount(completePayoutPreview.fee)} · ${completePayoutPreview.percent}%)`
+                                              {completePayoutPreview.fee > 0
+                                                  ? ` (fee ${formatBookingAmount(completePayoutPreview.fee)}${
+                                                        completePayoutPreview.mode === 'percent'
+                                                            ? ` · ${completePayoutPreview.percent}%`
+                                                            : ''
+                                                    })`
                                                   : ' (full service)'}
                                               {completePayoutPreview.hybrid
                                                   ? ' · hybrid: fee from job total, credit from platform collected'

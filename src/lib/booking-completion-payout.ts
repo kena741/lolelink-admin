@@ -3,6 +3,8 @@ import {
     computeAdminCommissionFee,
     computePercentCommissionFee,
     loadAdminCommissionConfig,
+    loadCommissionTiers,
+    suggestBookingCommission,
     type AdminCommissionConfig,
 } from '@/lib/booking-admin-commission';
 import { customerBookingFundsHeld, hasBookingCustomerRefund } from '@/lib/booking-display';
@@ -10,6 +12,7 @@ import {
     isBookingActuallyPaid,
     isPaymentRecordSettled,
 } from '@/lib/booking-status';
+import { isRecurringBooking } from '@/lib/recurring-payments';
 import { walletTransactionMagnitude } from '@/lib/wallet-transaction-metrics';
 import { resolveCustomerAuthUserId } from '@/lib/wallet-transaction-user';
 
@@ -25,6 +28,10 @@ interface BookingPayoutRow {
     payment_status?: string | null;
     paymentCompleted?: boolean | null;
     status?: string | null;
+    nextCycleDue?: boolean | null;
+    currentPeriodStart?: string | null;
+    currentPeriodEnd?: string | null;
+    serviceDetails?: unknown;
 }
 
 interface WalletNoteRow {
@@ -95,6 +102,8 @@ export interface CreditProviderPayoutOptions {
     applyCommission?: boolean;
     /** Admin completion override — percentage fee from gross (e.g. 7 or 10). */
     commissionPercent?: number;
+    /** Admin completion override — fixed ETB fee (recurring 1k/2k). */
+    commissionAmount?: number;
     /** Explicit wallet credit (hybrid settlement: platform collected − commission). */
     payoutAmountOverride?: number;
     /** When using payoutAmountOverride, store this as adminCommission. */
@@ -242,6 +251,10 @@ export async function creditProviderForCompletedBooking(
     if (!id) return { ok: false, error: 'bookingId is required', status: 400 };
     const applyCommission = options?.applyCommission !== false;
     const commissionPercentOverride = options?.commissionPercent;
+    const commissionAmountOverride =
+        options?.commissionAmount != null && Number.isFinite(options.commissionAmount)
+            ? roundMoney(options.commissionAmount)
+            : null;
     const payoutAmountOverride =
         options?.payoutAmountOverride != null && Number.isFinite(options.payoutAmountOverride)
             ? roundMoney(options.payoutAmountOverride)
@@ -254,7 +267,7 @@ export async function creditProviderForCompletedBooking(
     const { data: bookingRaw, error: bookingError } = await admin
         .from('booked_service')
         .select(
-            'id, provider_id, customer_id, totalAmount, price, subTotal, adminCommission, paymentType, payment_status, paymentCompleted, status'
+            'id, provider_id, customer_id, totalAmount, price, subTotal, adminCommission, paymentType, payment_status, paymentCompleted, status, nextCycleDue, currentPeriodStart, currentPeriodEnd, serviceDetails'
         )
         .eq('id', id)
         .maybeSingle();
@@ -292,6 +305,7 @@ export async function creditProviderForCompletedBooking(
     const platformCollected = bookingGrossAmount(booking);
     const feeBase = bookingFeeBaseAmount(booking);
     const hybridPartial = feeBase > platformCollected + 0.009;
+    const feeBasis = hybridPartial ? feeBase : platformCollected;
     let commissionFee = 0;
     let payoutAmount = 0;
     if (payoutAmountOverride != null) {
@@ -300,23 +314,38 @@ export async function creditProviderForCompletedBooking(
             commissionFeeOverride ?? Math.max(0, roundMoney(feeBase - payoutAmount));
     } else if (!applyCommission) {
         payoutAmount = roundMoney(platformCollected);
+    } else if (commissionAmountOverride != null) {
+        commissionFee = Math.max(0, commissionAmountOverride);
+        payoutAmount = Math.max(0, roundMoney(platformCollected - commissionFee));
+    } else if (
+        commissionPercentOverride != null &&
+        Number.isFinite(commissionPercentOverride) &&
+        !isRecurringBooking(booking)
+    ) {
+        commissionFee = computePercentCommissionFee(feeBasis, commissionPercentOverride);
+        payoutAmount = hybridPartial
+            ? Math.max(0, roundMoney(platformCollected - commissionFee))
+            : computeProviderPayoutWithPercent(platformCollected, commissionPercentOverride);
+    } else if (isRecurringBooking(booking)) {
+        const tiers = await loadCommissionTiers(admin);
+        commissionFee = suggestBookingCommission({
+            isRecurring: true,
+            baseAmount: feeBasis,
+            storedCommission: parseAmount(booking.adminCommission),
+            tiers,
+        }).fee;
+        payoutAmount = Math.max(0, roundMoney(platformCollected - commissionFee));
     } else if (
         commissionPercentOverride != null &&
         Number.isFinite(commissionPercentOverride)
     ) {
-        commissionFee = computePercentCommissionFee(
-            hybridPartial ? feeBase : platformCollected,
-            commissionPercentOverride
-        );
+        commissionFee = computePercentCommissionFee(feeBasis, commissionPercentOverride);
         payoutAmount = hybridPartial
             ? Math.max(0, roundMoney(platformCollected - commissionFee))
             : computeProviderPayoutWithPercent(platformCollected, commissionPercentOverride);
     } else {
         const commission = await loadAdminCommissionConfig(admin);
-        commissionFee = computeAdminCommissionFee(
-            hybridPartial ? feeBase : platformCollected,
-            commission
-        );
+        commissionFee = computeAdminCommissionFee(feeBasis, commission);
         payoutAmount = hybridPartial
             ? Math.max(0, roundMoney(platformCollected - commissionFee))
             : computeProviderPayoutAmount(platformCollected, commission, true);

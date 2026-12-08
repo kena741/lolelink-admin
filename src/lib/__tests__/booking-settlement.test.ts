@@ -33,6 +33,23 @@ describe('computeHybridSettlement', () => {
             })
         ).toBeNull();
     });
+
+    it('uses fixed recurring commission amount without percent drift', () => {
+        expect(
+            computeHybridSettlement({
+                jobTotal: 16000,
+                platformCollected: 16000,
+                commissionAmount: 1000,
+            })
+        ).toEqual({
+            jobTotal: 16000,
+            platformCollected: 16000,
+            cashToProvider: 0,
+            commissionFee: 1000,
+            walletCredit: 15000,
+            commissionPercent: 6.25,
+        });
+    });
 });
 
 describe('completed underpaid one-time', () => {

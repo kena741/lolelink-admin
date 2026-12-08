@@ -667,11 +667,20 @@ export const updateBookingStatus = createAsyncThunk<
             | { skipped: false; amount: number; walletAmount: number }
             | null;
     },
-    { bookingId: string; status: BookedServiceStatus; applyCommission?: boolean; commissionPercent?: number },
+    {
+        bookingId: string;
+        status: BookedServiceStatus;
+        applyCommission?: boolean;
+        commissionPercent?: number;
+        commissionAmount?: number;
+    },
     { rejectValue: string }
 >(
     'bookedService/updateBookingStatus',
-    async ({ bookingId, status, applyCommission, commissionPercent }, { rejectWithValue }) => {
+    async (
+        { bookingId, status, applyCommission, commissionPercent, commissionAmount },
+        { rejectWithValue }
+    ) => {
         try {
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
@@ -680,6 +689,7 @@ export const updateBookingStatus = createAsyncThunk<
                     status,
                     apply_commission: applyCommission !== false,
                     commission_percent: commissionPercent,
+                    commission_amount: commissionAmount,
                 }),
             });
 

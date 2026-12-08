@@ -7,6 +7,7 @@ import {
     parseCommissionTiers,
     platformFeeFromSalary,
     resolveBookingAdminCommissionAmount,
+    suggestBookingCommission,
     suggestRecurringClearance,
     DEFAULT_COMMISSION_TIERS,
 } from '@/lib/booking-admin-commission';
@@ -35,6 +36,31 @@ describe('booking-admin-commission', () => {
         expect(platformFeeFromSalary(19999.99)).toBe(1000);
         expect(platformFeeFromSalary(20000)).toBe(2000);
         expect(parseCommissionTiers(DEFAULT_COMMISSION_TIERS).recurring.feeUnder).toBe(1000);
+    });
+
+    it('suggests fixed recurring vs 10% one-time commissions', () => {
+        expect(suggestBookingCommission({ isRecurring: true, baseAmount: 16000 })).toEqual({
+            mode: 'fixed',
+            fee: 1000,
+            percent: 6.25,
+        });
+        expect(suggestBookingCommission({ isRecurring: true, baseAmount: 25000 })).toEqual({
+            mode: 'fixed',
+            fee: 2000,
+            percent: 8,
+        });
+        expect(suggestBookingCommission({ isRecurring: false, baseAmount: 16000 })).toEqual({
+            mode: 'percent',
+            fee: 1600,
+            percent: 10,
+        });
+        expect(
+            suggestBookingCommission({
+                isRecurring: true,
+                baseAmount: 16000,
+                storedCommission: 1000,
+            }).fee
+        ).toBe(1000);
     });
 
     it('suggests ereft first-month clearance for 10k salary', () => {

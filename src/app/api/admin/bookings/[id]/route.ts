@@ -121,8 +121,10 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
             notifyCustomer?: boolean;
             /** When completing: waive platform fee (provider gets full service). */
             apply_commission?: boolean;
-            /** When completing: platform fee percent from gross. Default 10. */
+            /** When completing: platform fee percent from gross. Default 10 for one-time. */
             commission_percent?: number;
+            /** When completing: fixed ETB fee (recurring 1k/2k). */
+            commission_amount?: number;
             clearanceMeta?: {
                 providerSalary?: number;
                 paymentPlan?: 'half' | 'full';
@@ -292,7 +294,15 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
         }
 
         let commissionPercent = 10;
+        let commissionAmount: number | undefined;
         if (body.apply_commission === false) {
+            commissionPercent = 0;
+            commissionAmount = 0;
+        } else if (
+            typeof body.commission_amount === 'number' &&
+            Number.isFinite(body.commission_amount)
+        ) {
+            commissionAmount = Math.max(0, Math.round(body.commission_amount * 100) / 100);
             commissionPercent = 0;
         } else if (
             typeof body.commission_percent === 'number' &&
@@ -300,7 +310,8 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
         ) {
             commissionPercent = clampCommissionPercent(body.commission_percent);
         }
-        const applyCommission = commissionPercent > 0;
+        const applyCommission =
+            (commissionAmount != null && commissionAmount > 0) || commissionPercent > 0;
 
         const { data: bookingRaw, error: bookingError } = await supabaseAdmin
             .from('booked_service')
@@ -366,7 +377,10 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
         if (nextStatus === 'completed') {
             const credit = await creditProviderForCompletedBooking(supabaseAdmin, id, {
                 applyCommission,
-                commissionPercent: applyCommission ? commissionPercent : undefined,
+                commissionAmount:
+                    applyCommission && commissionAmount != null ? commissionAmount : undefined,
+                commissionPercent:
+                    applyCommission && commissionAmount == null ? commissionPercent : undefined,
             });
             if (!credit.ok) {
                 return NextResponse.json({ error: credit.error }, { status: credit.status });

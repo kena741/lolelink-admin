@@ -392,6 +392,40 @@ export function clampCommissionPercent(value: number): number {
     return Math.min(100, Math.max(0, value));
 }
 
+/** One-time jobs: 10%. Recurring: fixed ETB (1k under 20k / 2k at-or-above). */
+export const NON_RECURRING_COMMISSION_PERCENT = 10;
+
+export function suggestBookingCommission(input: {
+    isRecurring: boolean;
+    baseAmount: number;
+    storedCommission?: number | null;
+    providerSalary?: number | null;
+    tiers?: CommissionTiersConfig;
+}): {
+    mode: 'fixed' | 'percent';
+    fee: number;
+    percent: number;
+} {
+    const base = Number.isFinite(input.baseAmount) ? Math.max(0, input.baseAmount) : 0;
+    const stored = Number(input.storedCommission);
+    if (input.isRecurring) {
+        const salaryRaw = Number(input.providerSalary);
+        const salary = Number.isFinite(salaryRaw) && salaryRaw > 0 ? salaryRaw : base;
+        const fee =
+            Number.isFinite(stored) && stored > 0
+                ? roundMoney(stored)
+                : platformFeeFromSalary(salary, input.tiers);
+        const percent = base > 0 ? roundMoney((fee / base) * 100) : 0;
+        return { mode: 'fixed', fee, percent };
+    }
+    const percent = NON_RECURRING_COMMISSION_PERCENT;
+    const fee =
+        Number.isFinite(stored) && stored > 0
+            ? roundMoney(stored)
+            : computePercentCommissionFee(base, percent);
+    return { mode: 'percent', fee, percent };
+}
+
 export async function loadAdminCommissionConfig(
     admin: SupabaseClient
 ): Promise<AdminCommissionConfig> {

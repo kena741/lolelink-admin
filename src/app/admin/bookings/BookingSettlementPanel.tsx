@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { BookedService } from '@/features/bookedService/bookedServiceSlice';
+import { suggestBookingCommission } from '@/lib/booking-admin-commission';
 import { formatBookingAmount, parseBookingAmount } from '@/lib/booking-display';
 import { computeHybridSettlement } from '@/lib/booking-settlement';
 import {
     customerObligationAmount,
     remainingServiceBalance,
 } from '@/lib/booking-payment-progress';
+import { isRecurringBooking } from '@/lib/recurring-payments';
 import { cn } from '@/lib/utils';
 
 export interface BookingSettlementPayload {
@@ -15,6 +17,7 @@ export interface BookingSettlementPayload {
     platformCollected: number;
     cashToProvider: number;
     commissionPercent: number;
+    commissionAmount?: number;
     completeJob: boolean;
     replaceExistingPayout: boolean;
 }
@@ -61,16 +64,24 @@ export function BookingSettlementPanel({
         currentPeriodEnd: booking.currentPeriodEnd,
     });
     const storedCommission = parseBookingAmount(booking.adminCommission) ?? 0;
+    const recurring = isRecurringBooking(booking);
     const jobStatus = String(booking.status ?? '')
         .trim()
         .toLowerCase();
     const isCompleted = jobStatus === 'completed';
 
+    const suggested = suggestBookingCommission({
+        isRecurring: recurring,
+        baseAmount: obligation || collected || 0,
+        storedCommission,
+    });
+
     const [jobTotal, setJobTotal] = useState(moneyInputValue(obligation || collected || 0));
     const [platformCollected, setPlatformCollected] = useState(
         moneyInputValue(collected > 0 ? collected : obligation > 0 ? obligation / 2 : 0)
     );
-    const [commissionPercent, setCommissionPercent] = useState('10');
+    const [commissionPercent, setCommissionPercent] = useState(String(suggested.percent));
+    const [commissionAmount, setCommissionAmount] = useState(moneyInputValue(suggested.fee));
     const [completeJob, setCompleteJob] = useState(!isCompleted);
     const [replaceExistingPayout, setReplaceExistingPayout] = useState(isCompleted);
 
@@ -82,28 +93,49 @@ export function BookingSettlementPanel({
             quantity: booking.quantity,
         });
         const nextCollected = parseBookingAmount(booking.totalAmount) ?? 0;
+        const nextSuggested = suggestBookingCommission({
+            isRecurring: isRecurringBooking(booking),
+            baseAmount: nextObligation || nextCollected || 0,
+            storedCommission: parseBookingAmount(booking.adminCommission) ?? 0,
+        });
         setJobTotal(moneyInputValue(nextObligation || nextCollected || 0));
         setPlatformCollected(
             moneyInputValue(
                 nextCollected > 0 ? nextCollected : nextObligation > 0 ? nextObligation / 2 : 0
             )
         );
-        if (storedCommission > 0 && nextObligation > 0) {
-            setCommissionPercent(String(Math.round((storedCommission / nextObligation) * 1000) / 10));
-        } else {
-            setCommissionPercent('10');
-        }
+        setCommissionPercent(String(nextSuggested.percent));
+        setCommissionAmount(moneyInputValue(nextSuggested.fee));
         setCompleteJob(String(booking.status ?? '').toLowerCase() !== 'completed');
         setReplaceExistingPayout(String(booking.status ?? '').toLowerCase() === 'completed');
-    }, [booking.id, booking.totalAmount, booking.subTotal, booking.price, booking.quantity, booking.status, storedCommission]);
+    }, [
+        booking.id,
+        booking.totalAmount,
+        booking.subTotal,
+        booking.price,
+        booking.quantity,
+        booking.status,
+        booking.adminCommission,
+        booking.nextCycleDue,
+        booking.currentPeriodStart,
+        booking.currentPeriodEnd,
+        booking.serviceDetails,
+    ]);
 
     const preview = useMemo(() => {
+        if (recurring) {
+            return computeHybridSettlement({
+                jobTotal: Number(jobTotal),
+                platformCollected: Number(platformCollected),
+                commissionAmount: Number(commissionAmount),
+            });
+        }
         return computeHybridSettlement({
             jobTotal: Number(jobTotal),
             platformCollected: Number(platformCollected),
             commissionPercent: Number(commissionPercent),
         });
-    }, [jobTotal, platformCollected, commissionPercent]);
+    }, [jobTotal, platformCollected, commissionPercent, commissionAmount, recurring]);
 
     const canSubmit = Boolean(preview) && !disabled && !busy;
 
@@ -124,6 +156,9 @@ export function BookingSettlementPanel({
                         Use when part of the job was paid on-platform and the rest went cash to the
                         provider. Wallet credit = platform collected − commission (fee is taken from
                         the platform slice).
+                        {recurring
+                            ? ' Recurring fee: ETB 1,000 under 20k / ETB 2,000 at or above.'
+                            : ' One-time fee defaults to 10%.'}
                     </p>
                 </div>
                 {remaining > 0 ? (
@@ -158,19 +193,34 @@ export function BookingSettlementPanel({
                         className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                     />
                 </label>
-                <label className="block text-[12px] font-medium text-slate-700">
-                    Commission %
-                    <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step={0.01}
-                        value={commissionPercent}
-                        disabled={disabled || busy}
-                        onChange={(event) => setCommissionPercent(event.target.value)}
-                        className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-                    />
-                </label>
+                {recurring ? (
+                    <label className="block text-[12px] font-medium text-slate-700">
+                        Commission (ETB)
+                        <input
+                            type="number"
+                            min={0}
+                            step={0.01}
+                            value={commissionAmount}
+                            disabled={disabled || busy}
+                            onChange={(event) => setCommissionAmount(event.target.value)}
+                            className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        />
+                    </label>
+                ) : (
+                    <label className="block text-[12px] font-medium text-slate-700">
+                        Commission %
+                        <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={0.01}
+                            value={commissionPercent}
+                            disabled={disabled || busy}
+                            onChange={(event) => setCommissionPercent(event.target.value)}
+                            className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        />
+                    </label>
+                )}
                 <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2 text-[12px] text-slate-700">
                     <p>
                         Cash to provider:{' '}
@@ -246,6 +296,7 @@ export function BookingSettlementPanel({
                             platformCollected: preview.platformCollected,
                             cashToProvider: preview.cashToProvider,
                             commissionPercent: preview.commissionPercent,
+                            commissionAmount: recurring ? preview.commissionFee : undefined,
                             completeJob: isCompleted ? false : completeJob,
                             replaceExistingPayout,
                         });

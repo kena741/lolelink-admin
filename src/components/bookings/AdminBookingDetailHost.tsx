@@ -111,6 +111,7 @@ export function AdminBookingDetailHost({
                         platformCollected: payload.platformCollected,
                         cashToProvider: payload.cashToProvider,
                         commissionPercent: payload.commissionPercent,
+                        commissionAmount: payload.commissionAmount,
                         completeJob: payload.completeJob,
                         replaceExistingPayout: payload.replaceExistingPayout,
                     })
@@ -127,7 +128,11 @@ export function AdminBookingDetailHost({
         async (
             id: string,
             status: BookedServiceStatus,
-            options?: { applyCommission?: boolean; commissionPercent?: number }
+            options?: {
+                applyCommission?: boolean;
+                commissionPercent?: number;
+                commissionAmount?: number;
+            }
         ) => {
             setUpdatingStatus(true);
             try {
@@ -137,6 +142,7 @@ export function AdminBookingDetailHost({
                         status,
                         applyCommission: options?.applyCommission,
                         commissionPercent: options?.commissionPercent,
+                        commissionAmount: options?.commissionAmount,
                     })
                 ).unwrap();
                 await refresh();

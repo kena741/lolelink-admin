@@ -474,6 +474,7 @@ const BookingsPage = () => {
                     platformCollected: payload.platformCollected,
                     cashToProvider: payload.cashToProvider,
                     commissionPercent: payload.commissionPercent,
+                    commissionAmount: payload.commissionAmount,
                     completeJob: payload.completeJob,
                     replaceExistingPayout: payload.replaceExistingPayout,
                 })
@@ -502,7 +503,11 @@ const BookingsPage = () => {
     const handleUpdateBookingStatus = async (
         id: string,
         status: BookedServiceStatus,
-        options?: { applyCommission?: boolean; commissionPercent?: number }
+        options?: {
+            applyCommission?: boolean;
+            commissionPercent?: number;
+            commissionAmount?: number;
+        }
     ) => {
         setUpdatingStatus(true);
         try {
@@ -512,6 +517,7 @@ const BookingsPage = () => {
                     status,
                     applyCommission: options?.applyCommission,
                     commissionPercent: options?.commissionPercent,
+                    commissionAmount: options?.commissionAmount,
                 })
             ).unwrap();
             const payout = result.provider_payout;
