@@ -1,7 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit';
 import providerReducer from '../features/provider/providerSlice';
 import bookedServiceReducer from '../features/bookedService/bookedServiceSlice';
-import '../features/bookedService/bookingsApi';
 import customerReducer from '../features/customer/customerSlice';
 import { addServiceModalSliceReducer } from '../features/service/addServiceSlice';
 import editServiceReducer from '../features/service/editServiceSlice';

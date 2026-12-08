@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { legacyAdminFetch, reportGcpApiError } from "@/lib/gcp-api-error";
 import { GCP_NO_SUPABASE } from "@/lib/gcp-branch";
 import { adminFetch } from "@/lib/admin-api";
+import { getSupabase } from "@/lib/supabaseClient";
 import {
 	fetchProviders,
 	Provider,
@@ -595,33 +596,21 @@ function DashboardContent() {
 
 			const [
 				walletRows,
-				bookingsResult,
-				customersResult,
-				jobRequestsResult,
+				{ data: bookings, error: bookingsError },
+				{ data: customerRows, error: customerError },
+				{ data: jobRequestRows, error: jobRequestError },
 				analyticsResult,
 			] = await Promise.all([
 				fetchWalletRowsForDashboard(),
-				adminFetch("/api/admin/bookings")
-					.then(async (response) => {
-						if (!response.ok) return { data: null as BookedServiceRow[] | null, error: true };
-						const payload = (await response.json()) as { data?: BookedServiceRow[] };
-						return { data: payload.data ?? [], error: false };
-					})
-					.catch(() => ({ data: null as BookedServiceRow[] | null, error: true })),
-				adminFetch("/api/admin/customers")
-					.then(async (response) => {
-						if (!response.ok) return { data: null as CustomerLiteRow[] | null, error: true };
-						const payload = (await response.json()) as { data?: CustomerLiteRow[] };
-						return { data: payload.data ?? [], error: false };
-					})
-					.catch(() => ({ data: null as CustomerLiteRow[] | null, error: true })),
-				adminFetch("/api/admin/job-requests")
-					.then(async (response) => {
-						if (!response.ok) return { data: null as JobRequestLiteRow[] | null, error: true };
-						const payload = (await response.json()) as { data?: JobRequestLiteRow[] };
-						return { data: payload.data ?? [], error: false };
-					})
-					.catch(() => ({ data: null as JobRequestLiteRow[] | null, error: true })),
+				getSupabase()
+					.from("booked_service")
+					.select("*")
+					.or("is_archived.is.null,is_archived.eq.false")
+					.order("createdAt", { ascending: false }),
+				getSupabase().from("customer").select("created_at"),
+				getSupabase()
+					.from("job_request")
+					.select("id, createdAt, is_paid, price, title, status"),
 				legacyAdminFetch(`/api/admin/dashboard/analytics?range=${dashboardRange}`)
 					.then(async (response) => {
 						if (!response.ok) return null;
@@ -633,16 +622,9 @@ function DashboardContent() {
 					.catch(() => null),
 			]);
 
-			const bookings = bookingsResult.data;
-			const bookingsError = bookingsResult.error;
-			const customerRows = customersResult.data;
-			const customerError = customersResult.error;
-			const jobRequestRows = jobRequestsResult.data;
-			const jobRequestError = jobRequestsResult.error;
-
-			if (bookingsError) reportGcpApiError("Failed to load bookings for dashboard");
-			if (customerError) reportGcpApiError("Failed to load customers for dashboard");
-			if (jobRequestError) reportGcpApiError("Failed to load job requests for dashboard");
+			if (bookingsError) reportGcpApiError(bookingsError.message || GCP_NO_SUPABASE);
+			if (customerError) reportGcpApiError(customerError.message || GCP_NO_SUPABASE);
+			if (jobRequestError) reportGcpApiError(jobRequestError.message || GCP_NO_SUPABASE);
 
 			const chapaAvailableBalance: number | null = null;
 			const chapaLedgerBalance: number | null = null;

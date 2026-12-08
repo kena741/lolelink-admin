@@ -34,7 +34,7 @@ import {
     X,
     Newspaper,
 } from 'lucide-react';
-import { clearAdminTokens } from '@/lib/auth/adminTokenStore';
+import { getSupabase } from '@/lib/supabaseClient';
 import { SupabaseEnvSwitcher, SupabaseStagingBanner } from '@/components/SupabaseEnvSwitcher';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
@@ -598,8 +598,8 @@ const Sidebar = () => {
                     </button>
                     <button
                         type="button"
-                        onClick={() => {
-                            clearAdminTokens();
+                        onClick={async () => {
+                            await getSupabase().auth.signOut();
                             location.href = '/login';
                         }}
                         className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
