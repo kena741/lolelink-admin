@@ -1,6 +1,7 @@
 "use client";
-import React, { useEffect, useMemo, useState, useCallback } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "../../../store/hooks";
 import { fetchProviders, fetchServiceCountsByProvider, archiveProvider, restoreProvider, deleteProvider, updateProvider } from "../../../features/provider/providerSlice";
 import type { Provider } from "@/features/provider/providerSlice";
@@ -57,7 +58,12 @@ import type { CurrentHireLink, HireLinksPayload } from "@/lib/current-hire";
 import { countReferralsByProvider } from "@/lib/provider-referrals";
 import { providerDisplayName } from "@/lib/booking-worker-options";
 import { cn } from "@/lib/utils";
-import { markAdminListFetched, shouldRefetchAdminList } from "@/lib/admin-list-cache";
+import {
+    markAdminListFetched,
+    readAdminListSearch,
+    shouldRefetchAdminList,
+    writeAdminListSearch,
+} from "@/lib/admin-list-cache";
 import * as XLSX from "xlsx";
 
 const PAGE_SIZE = 20;
@@ -173,6 +179,9 @@ function SegmentGroup<V extends string>({ label, value, options, onChange }: Seg
 
 const ProvidersPage = () => {
     const dispatch = useAppDispatch();
+    const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
     const { canWriteProviders } = useAdminPermissions();
     const { providers, loading, error, serviceCounts } = useAppSelector((state) => state.provider);
     const providerNameById = useMemo(() => {
@@ -193,7 +202,8 @@ const ProvidersPage = () => {
     type ViewMode = "grid" | "table";
     const [sortBy, setSortBy] = useState<SortKey>("createdAt");
     const [sortDir, setSortDir] = useState<SortDir>("desc");
-    const [query, setQuery] = useState<string>("");
+    const [query, setQuery] = useState<string>(() => searchParams.get("q") ?? "");
+    const searchHydrated = useRef(false);
     const [viewMode, setViewMode] = useState<ViewMode>("grid");
     const [currentPage, setCurrentPage] = useState(1);
     const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
@@ -476,6 +486,31 @@ const ProvidersPage = () => {
     useEffect(() => {
         setCurrentPage(1);
     }, [query, archiveVisibility, activationFilter, servicesFilter, accountFilter, tierFilter]);
+
+    useEffect(() => {
+        if (!searchHydrated.current) {
+            searchHydrated.current = true;
+            const fromUrl = (searchParams.get("q") ?? "").trim();
+            if (fromUrl) {
+                writeAdminListSearch("providers", fromUrl);
+            } else {
+                const stored = readAdminListSearch("providers");
+                if (stored) {
+                    setQuery(stored);
+                    return;
+                }
+            }
+        }
+        writeAdminListSearch("providers", query);
+        const trimmed = query.trim();
+        const current = (searchParams.get("q") ?? "").trim();
+        if (trimmed === current) return;
+        const next = new URLSearchParams(searchParams.toString());
+        if (trimmed) next.set("q", trimmed);
+        else next.delete("q");
+        const qs = next.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }, [query, pathname, router, searchParams]);
 
     // Calculate statistics
     const stats = useMemo(() => {
@@ -1459,4 +1494,10 @@ const ProvidersPage = () => {
     );
 };
 
-export default ProvidersPage;
+export default function ProvidersPageRoute() {
+    return (
+        <Suspense fallback={<div className="min-h-screen bg-background" />}>
+            <ProvidersPage />
+        </Suspense>
+    );
+}

@@ -60,6 +60,7 @@ import { parseProviderLocation } from '@/lib/provider-location';
 import { StorageImage } from '@/components/StorageImage';
 import { ServiceTierBadge } from '@/components/ServiceTierBadge';
 import { AdminNoteField } from '@/components/AdminNoteField';
+import { adminListHref } from '@/lib/admin-list-cache';
 import { formatDisplayPhone } from '@/lib/phone-display';
 import { AdminNotifyComposer } from '@/components/admin/AdminNotifyComposer';
 import {
@@ -571,7 +572,7 @@ export default function ProviderDetailPage() {
                             <AdminPageHeader
                                 title={displayName}
                                 description={`${provider.email || '—'} · ${provider.phoneNumber || provider.phone || '—'} · ${provider.address || '—'}`}
-                                backHref="/admin/providers"
+                                backHref={adminListHref('/admin/providers', 'providers')}
                                 actions={
                                     <>
                                         {canWriteProviders && !provider.activation_paid && (

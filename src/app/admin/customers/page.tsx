@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchAllCustomers, convertToProvider, resetConvertState, archiveCustomer, restoreCustomer, deleteCustomer, setCustomerAdminNote } from '@/features/customer/customerSlice';
 import { ChevronLeft, ChevronRight, ChevronDown, Download, Users, ArrowRightLeft, CheckCircle2, Loader2, Archive, ArchiveRestore, Trash2, MoreVertical, ExternalLink, Plus, KeyRound, Filter, RotateCcw, X } from 'lucide-react';
@@ -27,10 +27,15 @@ import {
 import { AdminTableShell } from '@/components/admin/data-table';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
-import { markAdminListFetched, shouldRefetchAdminList } from '@/lib/admin-list-cache';
+import {
+    markAdminListFetched,
+    readAdminListSearch,
+    shouldRefetchAdminList,
+    writeAdminListSearch,
+} from '@/lib/admin-list-cache';
 import { cn } from '@/lib/utils';
 
 import {
@@ -95,12 +100,15 @@ function SegmentGroup<V extends string>({ label, value, options, onChange }: Seg
     );
 }
 
-export default function CustomersPage() {
+function CustomersPage() {
     const dispatch = useAppDispatch();
     const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
     const { canWriteCustomers } = useAdminPermissions();
     const { customers, loading, error, convertingId, convertError } = useAppSelector((s) => s.customer);
-    const [query, setQuery] = useState('');
+    const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
+    const searchHydrated = useRef(false);
     const [archiveVisibility, setArchiveVisibility] = useState<ArchiveVisibility>('active_only');
     const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
     const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
@@ -145,6 +153,31 @@ export default function CustomersPage() {
     useEffect(() => {
         setCurrentPage(1);
     }, [query, archiveVisibility, accountFilter, sourceFilter]);
+
+    useEffect(() => {
+        if (!searchHydrated.current) {
+            searchHydrated.current = true;
+            const fromUrl = (searchParams.get('q') ?? '').trim();
+            if (fromUrl) {
+                writeAdminListSearch('customers', fromUrl);
+            } else {
+                const stored = readAdminListSearch('customers');
+                if (stored) {
+                    setQuery(stored);
+                    return;
+                }
+            }
+        }
+        writeAdminListSearch('customers', query);
+        const trimmed = query.trim();
+        const current = (searchParams.get('q') ?? '').trim();
+        if (trimmed === current) return;
+        const next = new URLSearchParams(searchParams.toString());
+        if (trimmed) next.set('q', trimmed);
+        else next.delete('q');
+        const qs = next.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }, [query, pathname, router, searchParams]);
 
     const nonDefaultFilterCount = useMemo(() => {
         let n = 0;
@@ -1105,5 +1138,13 @@ export default function CustomersPage() {
                     ) : null}
             </AdminShell>
         </>
+    );
+}
+
+export default function CustomersPageRoute() {
+    return (
+        <Suspense fallback={<div className="min-h-screen bg-background" />}>
+            <CustomersPage />
+        </Suspense>
     );
 }

@@ -45,6 +45,7 @@ import { CustomerServiceHistory } from './CustomerServiceHistory';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { RegisterCustomerAuthModal } from '@/components/RegisterCustomerAuthModal';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
+import { adminListHref } from '@/lib/admin-list-cache';
 import { AdminNotifyComposer } from '@/components/admin/AdminNotifyComposer';
 import {
     createAdminNotifyDraft,
@@ -387,7 +388,7 @@ export default function CustomerDetailPage() {
             setActionError(result.payload as string);
             return;
         }
-        router.push('/admin/customers');
+        router.push(adminListHref('/admin/customers', 'customers'));
     }
 
     async function handleSendNotification() {
@@ -422,7 +423,7 @@ export default function CustomerDetailPage() {
                             <AdminPageHeader
                                 title={displayName}
                                 description={`${customer.email || '—'} · ${phone || '—'} · ${address}`}
-                                backHref="/admin/customers"
+                                backHref={adminListHref('/admin/customers', 'customers')}
                                 actions={
                                     canWriteCustomers ? (
                                         <div className="flex flex-wrap items-center gap-2">
