@@ -14,7 +14,10 @@ import {
 import { applyAdminHistoryBookingFields } from '@/lib/recurring-payments';
 import {
     buildHistoryFinanceFields,
+    CLEARANCE_META_MIGRATION_HINT,
     HISTORY_BOOKING_SELECT,
+    HISTORY_BOOKING_SELECT_CORE,
+    isMissingClearanceMetaColumn,
     loadBookingDocumentsByBookingIds,
     loadHistoryTiers,
     loadProviderCompanyByProviderIds,
@@ -181,7 +184,13 @@ export async function GET(
             .order('createdAt', { ascending: false });
 
         // ponytail: tolerate DBs missing newer columns
-        if (bookingsQuery.error?.message) {
+        if (isMissingClearanceMetaColumn(bookingsQuery.error?.message)) {
+            bookingsQuery = await supabaseAdmin
+                .from('booked_service')
+                .select(HISTORY_BOOKING_SELECT_CORE)
+                .eq('provider_id', providerId)
+                .order('createdAt', { ascending: false });
+        } else if (bookingsQuery.error?.message) {
             bookingsQuery = await supabaseAdmin
                 .from('booked_service')
                 .select(
@@ -404,11 +413,20 @@ export async function POST(
         row.adminCommission = createdClearance.adminCommission;
         delete row.payment_id;
 
-        const { data: created, error: insertError } = await supabaseAdmin
+        let { data: created, error: insertError } = await supabaseAdmin
             .from('booked_service')
             .upsert(row, { onConflict: 'id' })
             .select('id, serviceName, customer_id, totalAmount, price, clearanceMeta, adminCommission')
             .single();
+
+        if (isMissingClearanceMetaColumn(insertError?.message)) {
+            delete row.clearanceMeta;
+            ({ data: created, error: insertError } = await supabaseAdmin
+                .from('booked_service')
+                .upsert(row, { onConflict: 'id' })
+                .select('id, serviceName, customer_id, totalAmount, price, adminCommission')
+                .single());
+        }
 
         if (insertError) {
             return NextResponse.json({ error: insertError.message }, { status: 500 });
@@ -523,14 +541,22 @@ export async function PATCH(
         }
 
         const supabaseAdmin = getSupabaseAdminFromRequest(request);
-        const { data: existing, error: existingError } = await supabaseAdmin
+        const patchSelect = hasClearance
+            ? 'id, customer_id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta'
+            : 'id, customer_id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission';
+
+        const existingResult = await supabaseAdmin
             .from('booked_service')
-            .select(
-                'id, customer_id, provider_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta'
-            )
+            .select(patchSelect)
             .eq('id', bookingId)
             .eq('provider_id', providerId)
             .maybeSingle();
+        const existingError = existingResult.error;
+        const existing = existingResult.data as Record<string, unknown> | null;
+
+        if (hasClearance && isMissingClearanceMetaColumn(existingError?.message)) {
+            return NextResponse.json({ error: CLEARANCE_META_MIGRATION_HINT }, { status: 503 });
+        }
 
         if (existingError) {
             const missingColumn =
@@ -634,7 +660,7 @@ export async function PATCH(
                     body.clearanceMeta,
                     companyByProvider[providerId]?.fromEreft === true,
                     tiers,
-                    parseClearanceMeta(existing.clearanceMeta)
+                    parseClearanceMeta(existing.clearanceMeta ?? null)
                 );
                 if (!nextClearance) {
                     return NextResponse.json(
@@ -647,17 +673,24 @@ export async function PATCH(
             }
         }
 
-        const { data: updated, error: updateError } = await supabaseAdmin
+        const updateSelect = hasClearance
+            ? 'id, customer_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta, firstName, lastName'
+            : 'id, customer_id, admin_note, handyman_id, providerMySelf, adminCommission, firstName, lastName';
+
+        const updateResult = await supabaseAdmin
             .from('booked_service')
             .update(patch)
             .eq('id', bookingId)
             .eq('provider_id', providerId)
-            .select(
-                'id, customer_id, admin_note, handyman_id, providerMySelf, adminCommission, clearanceMeta, firstName, lastName'
-            )
+            .select(updateSelect)
             .single();
+        const updateError = updateResult.error;
+        const updated = updateResult.data as Record<string, unknown> | null;
 
         if (updateError) {
+            if (isMissingClearanceMetaColumn(updateError.message)) {
+                return NextResponse.json({ error: CLEARANCE_META_MIGRATION_HINT }, { status: 503 });
+            }
             const missingColumn =
                 updateError.message.includes('admin_note') ||
                 updateError.message.includes('handyman_id') ||
@@ -670,6 +703,9 @@ export async function PATCH(
                 },
                 { status: missingColumn ? 503 : 500 }
             );
+        }
+        if (!updated) {
+            return NextResponse.json({ error: 'Booking not found for this provider' }, { status: 404 });
         }
 
         const handymanNameById = await loadHandymanNames(

@@ -11,6 +11,8 @@ import { formatBookingJobStatusLabel, isBookedServiceStatus } from '@/lib/bookin
 import { clampCommissionPercent } from '@/lib/booking-admin-commission';
 import {
     buildHistoryFinanceFields,
+    CLEARANCE_META_MIGRATION_HINT,
+    isMissingClearanceMetaColumn,
     loadHistoryTiers,
     loadProviderCompanyByProviderIds,
     normalizeClearanceMetaPatch,
@@ -41,13 +43,21 @@ export async function GET(request: Request, context: { params: Promise<RoutePara
         }
 
         const supabaseAdmin = getSupabaseAdminFromRequest(request);
-        const { data: booking, error } = await supabaseAdmin
+        let bookingResult = await supabaseAdmin
             .from('booked_service')
             .select(
                 'id, provider_id, customer_id, totalAmount, price, subTotal, adminCommission, clearanceMeta'
             )
             .eq('id', id)
             .maybeSingle();
+        if (isMissingClearanceMetaColumn(bookingResult.error?.message)) {
+            bookingResult = await supabaseAdmin
+                .from('booked_service')
+                .select('id, provider_id, customer_id, totalAmount, price, subTotal, adminCommission')
+                .eq('id', id)
+                .maybeSingle();
+        }
+        const { data: booking, error } = bookingResult;
 
         if (error) {
             return NextResponse.json({ error: error.message }, { status: 500 });
@@ -129,7 +139,14 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                 .eq('id', id)
                 .maybeSingle();
             if (existingError) {
-                return NextResponse.json({ error: existingError.message }, { status: 500 });
+                return NextResponse.json(
+                    {
+                        error: isMissingClearanceMetaColumn(existingError.message)
+                            ? CLEARANCE_META_MIGRATION_HINT
+                            : existingError.message,
+                    },
+                    { status: isMissingClearanceMetaColumn(existingError.message) ? 503 : 500 }
+                );
             }
             if (!existing) {
                 return NextResponse.json({ error: 'Booking not found' }, { status: 404 });

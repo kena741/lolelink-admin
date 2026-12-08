@@ -17,8 +17,18 @@ import {
 } from '@/lib/booking-document-types';
 import { parseBookingAmount } from '@/lib/booking-display';
 
-export const HISTORY_BOOKING_SELECT =
-    'id, serviceName, status, payment_status, paymentCompleted, totalAmount, subTotal, price, createdAt, bookingDate, customer_id, provider_id, service_id, firstName, lastName, description, admin_note, handyman_id, providerMySelf, adminCommission, prePaymentExtraChargePayment, currentPeriodStart, currentPeriodEnd, nextCycleDue, cycleReminderLog, clearanceMeta';
+/** Core history columns without clearanceMeta (older DBs may lack that migration). */
+export const HISTORY_BOOKING_SELECT_CORE =
+    'id, serviceName, status, payment_status, paymentCompleted, totalAmount, subTotal, price, createdAt, bookingDate, customer_id, provider_id, service_id, firstName, lastName, description, admin_note, handyman_id, providerMySelf, adminCommission, prePaymentExtraChargePayment, currentPeriodStart, currentPeriodEnd, nextCycleDue, cycleReminderLog';
+
+export const HISTORY_BOOKING_SELECT = `${HISTORY_BOOKING_SELECT_CORE}, clearanceMeta`;
+
+export function isMissingClearanceMetaColumn(message: string | undefined | null): boolean {
+    return typeof message === 'string' && message.includes('clearanceMeta');
+}
+
+export const CLEARANCE_META_MIGRATION_HINT =
+    'Missing booked_service.clearanceMeta — run: alter table public.booked_service add column if not exists "clearanceMeta" jsonb;';
 
 export interface HistoryFinanceFields {
     adminCommission: number | null;
