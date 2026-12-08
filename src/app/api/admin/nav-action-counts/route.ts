@@ -100,6 +100,7 @@ export async function GET(request: Request) {
                             .from('booked_service')
                             .select('id', { count: 'exact', head: true })
                             .in('status', ['pending', 'pending_approval'])
+                            .or('is_archived.is.null,is_archived.eq.false')
                     );
                 })()
             );
