@@ -1,5 +1,6 @@
 import { getAdminAccessToken } from '@/lib/auth/adminTokenStore';
 import { getApiBaseUrl } from '@/lib/env';
+import { GCP_NO_SUPABASE, IS_GCP_BRANCH } from '@/lib/gcp-branch';
 import { ApiError, formatApiDetail } from '@/lib/backend/errors';
 
 export interface ApiFetchOptions {
@@ -36,6 +37,10 @@ export async function apiFetch<T = unknown>(
 	path: string,
 	options: ApiFetchOptions = {},
 ): Promise<T> {
+	if (!IS_GCP_BRANCH) {
+		throw new ApiError(501, null, GCP_NO_SUPABASE);
+	}
+
 	const headers: Record<string, string> = {
 		Accept: 'application/json',
 		...options.headers,

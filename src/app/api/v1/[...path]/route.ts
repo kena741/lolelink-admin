@@ -1,12 +1,17 @@
+import { IS_GCP_BRANCH, GCP_NO_SUPABASE } from '@/lib/gcp-branch';
 import { getApiBaseUrl } from '@/lib/env';
 
 export const runtime = 'nodejs';
 
-/** Same-origin proxy — Cloud Run CORS rejects local Origins (OPTIONS 400). */
+/** GCP FastAPI proxy — disabled on main (Supabase BFF). */
 async function proxy(
 	request: Request,
 	context: { params: Promise<{ path: string[] }> },
 ) {
+	if (!IS_GCP_BRANCH) {
+		return Response.json({ error: GCP_NO_SUPABASE }, { status: 501 });
+	}
+
 	const base = getApiBaseUrl();
 	if (!base) {
 		return Response.json({ error: 'API_BASE_URL not configured' }, { status: 500 });

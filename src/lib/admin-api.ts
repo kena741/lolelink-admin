@@ -1,5 +1,5 @@
 import { getAdminAccessToken } from '@/lib/auth/adminTokenStore';
-import { IS_GCP_BRANCH } from '@/lib/gcp-branch';
+import { GCP_NO_SUPABASE, IS_GCP_BRANCH } from '@/lib/gcp-branch';
 import { readFetchError, reportGcpApiError } from '@/lib/gcp-api-error';
 
 /** Exact FE path → Cloud Run admin path (under /api/v1). */
@@ -26,7 +26,13 @@ const PREFIX_REWRITES: Array<[string, string]> = [
 ];
 
 export function rewriteAdminApiUrl(input: string): string {
-	if (!IS_GCP_BRANCH) return input;
+	// Main / Supabase: never rewrite onto FastAPI.
+	if (!IS_GCP_BRANCH) {
+		if (input.startsWith('/api/v1/') || input.startsWith('/api/v1?')) {
+			throw new Error(GCP_NO_SUPABASE);
+		}
+		return input;
+	}
 	if (input.startsWith('/api/v1/')) return input;
 
 	const q = input.indexOf('?');

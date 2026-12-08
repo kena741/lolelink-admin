@@ -21,7 +21,7 @@ export async function readFetchError(response: Response): Promise<string> {
 	return `Request failed (${response.status})`;
 }
 
-/** Leftover /api/admin/* (and remapped) calls — always Bearer + /api/v1. */
+/** Same-origin admin fetch (Supabase BFF on main; GCP rewrite only if IS_GCP_BRANCH). */
 export async function legacyAdminFetch(input: string, init?: RequestInit): Promise<Response> {
 	const { adminFetch } = await import('@/lib/admin-api');
 	return adminFetch(input, init);

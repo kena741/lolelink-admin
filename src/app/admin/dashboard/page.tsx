@@ -853,18 +853,18 @@ function DashboardContent() {
 				});
 			}
 
-			const payoutResponse = await adminFetch("/api/payout/requests?limit=100");
-			const withdrawalError = !payoutResponse.ok;
-			if (withdrawalError) {
-				reportGcpApiError("Failed to load payout requests for dashboard");
-			}
+			const {
+				data: withdrawalRows,
+				error: withdrawalError,
+			} = await getSupabase()
+				.from("withdrawal_history")
+				.select("id, providerId, paymentStatus, adminNote, paymentDate, createdDate")
+				.order("createdDate", { ascending: false })
+				.limit(100);
 
-			const payoutPayload = withdrawalError
-				? null
-				: ((await payoutResponse.json().catch(() => null)) as {
-						data?: WithdrawalRow[];
-				  } | null);
-			const withdrawalRows = payoutPayload?.data ?? null;
+			if (withdrawalError) {
+				reportGcpApiError(withdrawalError.message || GCP_NO_SUPABASE);
+			}
 
 			if (!withdrawalError && withdrawalRows) {
 				const withdrawals = withdrawalRows as WithdrawalRow[];
