@@ -38,6 +38,8 @@ import {
     customerIsRegistered,
     getCustomerDisplayName,
 } from '@/lib/customer-display';
+import type { CurrentHireLink, HireLinksPayload } from '@/lib/current-hire';
+import { formatBookingJobStatusLabel } from '@/lib/booking-status';
 import { formatDisplayPhone } from '@/lib/phone-display';
 
 const PAGE_SIZE = 20;
@@ -114,6 +116,7 @@ export default function CustomersPage() {
     const [createOpen, setCreateOpen] = useState(false);
     const [leadsOpen, setLeadsOpen] = useState(false);
     const [registerCustomerId, setRegisterCustomerId] = useState<string | null>(null);
+    const [hireByCustomerId, setHireByCustomerId] = useState<Record<string, CurrentHireLink>>({});
 
     useEffect(() => {
         if (!shouldRefetchAdminList('customers', { hasRows: customers.length > 0 })) return;
@@ -121,6 +124,23 @@ export default function CustomersPage() {
             if (fetchAllCustomers.fulfilled.match(action)) markAdminListFetched('customers');
         });
     }, [dispatch, customers.length]);
+
+    useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            try {
+                const response = await adminFetch('/api/admin/hire-links');
+                const payload = (await response.json()) as HireLinksPayload & { error?: string };
+                if (!response.ok || cancelled) return;
+                setHireByCustomerId(payload.byCustomerId ?? {});
+            } catch {
+                if (!cancelled) setHireByCustomerId({});
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
         setCurrentPage(1);
@@ -298,12 +318,17 @@ export default function CustomersPage() {
     }, [attributeFiltered, query]);
 
     function exportToXlsx() {
-        const rows = filtered.map((c) => ({
-            'Full Name': [c.first_name, c.last_name].filter(Boolean).join(' '),
-            'Phone': c.phoneNumber ?? c.mobile_number ?? c.phone ?? '',
-            Account: customerIsRegistered(c) ? 'Registered' : 'Lead',
-            'Signup source': c.signup_source ?? '',
-        }));
+        const rows = filtered.map((c) => {
+            const hired = c.id ? hireByCustomerId[c.id] : undefined;
+            return {
+                'Full Name': [c.first_name, c.last_name].filter(Boolean).join(' '),
+                Phone: c.phoneNumber ?? c.mobile_number ?? c.phone ?? '',
+                Account: customerIsRegistered(c) ? 'Registered' : 'Lead',
+                Hired: hired?.peerName ?? '',
+                'Hired status': hired ? formatBookingJobStatusLabel(hired.status) : '',
+                'Signup source': c.signup_source ?? '',
+            };
+        });
         const ws = XLSX.utils.json_to_sheet(rows);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Customers');
@@ -546,6 +571,7 @@ export default function CustomersPage() {
                                         <TableHead>Wallet</TableHead>
                                         <TableHead>Status</TableHead>
                                         <TableHead>Account</TableHead>
+                                        <TableHead>Hired</TableHead>
                                         <TableHead>Source</TableHead>
                                         <TableHead>Address</TableHead>
                                         <TableHead>Created</TableHead>
@@ -611,6 +637,26 @@ export default function CustomersPage() {
                                                         Lead
                                                     </span>
                                                 )}
+                                            </TableCell>
+                                            <TableCell className="text-gray-700">
+                                                {(() => {
+                                                    const hired = c.id ? hireByCustomerId[c.id] : undefined;
+                                                    if (!hired) return '—';
+                                                    return (
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <Link
+                                                                href={`/admin/providers/${hired.peerId}`}
+                                                                className="font-medium text-indigo-600 hover:text-indigo-800"
+                                                                onClick={(event) => event.stopPropagation()}
+                                                            >
+                                                                {hired.peerName}
+                                                            </Link>
+                                                            <span className="text-[11px] text-muted-foreground">
+                                                                {formatBookingJobStatusLabel(hired.status)}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })()}
                                             </TableCell>
                                             <TableCell className="text-gray-700">
                                                 {c.signup_source ? (

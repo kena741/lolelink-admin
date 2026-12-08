@@ -51,6 +51,9 @@ import { CreateAppUserModal } from "@/components/CreateAppUserModal";
 import { useAdminPermissions } from "@/hooks/use-admin-permissions";
 import { ServiceTierBadge } from "@/components/ServiceTierBadge";
 import { fetchSettings } from "@/features/settings/settingsSlice";
+import { adminFetch } from "@/lib/admin-api";
+import { formatBookingJobStatusLabel } from "@/lib/booking-status";
+import type { CurrentHireLink, HireLinksPayload } from "@/lib/current-hire";
 import { cn } from "@/lib/utils";
 import { markAdminListFetched, shouldRefetchAdminList } from "@/lib/admin-list-cache";
 import * as XLSX from "xlsx";
@@ -200,6 +203,24 @@ const ProvidersPage = () => {
     const [pendingDeleteProviderId, setPendingDeleteProviderId] = useState<string | null>(null);
     const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
+    const [hiredByProviderId, setHiredByProviderId] = useState<Record<string, CurrentHireLink>>({});
+
+    useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            try {
+                const response = await adminFetch("/api/admin/hire-links");
+                const payload = (await response.json()) as HireLinksPayload & { error?: string };
+                if (!response.ok || cancelled) return;
+                setHiredByProviderId(payload.byProviderId ?? {});
+            } catch {
+                if (!cancelled) setHiredByProviderId({});
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     const nonDefaultFilterCount = useMemo(() => {
         let n = 0;
@@ -338,18 +359,26 @@ const ProvidersPage = () => {
     }, [sortedProviders, query]);
 
     function exportToXlsx() {
-        const rows = filtered.map((p) => ({
-            'Full Name': [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(' ') || p.name || '',
-            'Phone': p.phoneNumber ?? p.phone ?? '',
-            'Email': p.email ?? '',
-            'Activation paid': providerActivationPaid(p) ? 'Yes' : 'No',
-            'Service tier max': p.service_tier_max ?? 0,
-            'Services': p.id ? (serviceCounts[p.id] ?? 0) : 0,
-            'Signup source': p.signupSource ?? '',
-            'Provider type': providerTypeKey(p) === 'company' ? 'Company' : 'Individual',
-            'Admin note': p.admin_note ?? '',
-            'Archived': providerIsArchived(p) ? 'Yes' : 'No',
-        }));
+        const rows = filtered.map((p) => {
+            const hiredBy = p.id ? hiredByProviderId[p.id] : undefined;
+            return {
+                "Full Name":
+                    [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(" ") ||
+                    p.name ||
+                    "",
+                Phone: p.phoneNumber ?? p.phone ?? "",
+                Email: p.email ?? "",
+                "Activation paid": providerActivationPaid(p) ? "Yes" : "No",
+                "Service tier max": p.service_tier_max ?? 0,
+                Services: p.id ? (serviceCounts[p.id] ?? 0) : 0,
+                "Hired by": hiredBy?.peerName ?? "",
+                "Hired by status": hiredBy ? formatBookingJobStatusLabel(hiredBy.status) : "",
+                "Signup source": p.signupSource ?? "",
+                "Provider type": providerTypeKey(p) === "company" ? "Company" : "Individual",
+                "Admin note": p.admin_note ?? "",
+                Archived: providerIsArchived(p) ? "Yes" : "No",
+            };
+        });
         const ws = XLSX.utils.json_to_sheet(rows);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Providers');
@@ -1030,6 +1059,7 @@ const ProvidersPage = () => {
                                                         <ChevronsUpDown className="h-4 w-4 opacity-60" />
                                                     </button>
                                                 </TableHead>
+                                                <TableHead className="font-semibold text-foreground">Hired by</TableHead>
                                                 <TableHead className="font-semibold text-foreground">
                                                     <button 
                                                         className="inline-flex items-center gap-1 transition-colors hover:text-primary" 
@@ -1150,6 +1180,25 @@ const ProvidersPage = () => {
                                                             <span className="inline-flex items-center rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
                                                                 {serviceCount}
                                                             </span>
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            {(() => {
+                                                                const hiredBy = p.id ? hiredByProviderId[p.id] : undefined;
+                                                                if (!hiredBy) return "—";
+                                                                return (
+                                                                    <div className="flex flex-col gap-0.5">
+                                                                        <Link
+                                                                            href={`/admin/customers/${hiredBy.peerId}`}
+                                                                            className="font-medium text-primary hover:underline"
+                                                                        >
+                                                                            {hiredBy.peerName}
+                                                                        </Link>
+                                                                        <span className="text-[11px] text-muted-foreground">
+                                                                            {formatBookingJobStatusLabel(hiredBy.status)}
+                                                                        </span>
+                                                                    </div>
+                                                                );
+                                                            })()}
                                                         </TableCell>
                                                         <TableCell>
                                                             <div className="flex items-center gap-2 text-sm text-muted-foreground">

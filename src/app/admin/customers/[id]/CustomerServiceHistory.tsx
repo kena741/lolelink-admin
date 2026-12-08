@@ -34,6 +34,7 @@ import {
     formatBookingPaymentStatusLabel,
 } from '@/lib/booking-status';
 import type { ServiceHistoryStats } from '@/lib/provider-service-history';
+import { AdminBookingDetailHost } from '@/components/bookings/AdminBookingDetailHost';
 import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { Button } from '@/components/ui/button';
@@ -153,6 +154,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     const [assigningBookingId, setAssigningBookingId] = useState<string | null>(null);
     const [docsOpenId, setDocsOpenId] = useState<string | null>(null);
     const [clearanceOpenId, setClearanceOpenId] = useState<string | null>(null);
+    const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
 
     const loadHistory = useCallback(async () => {
         setLoading(true);
@@ -891,9 +893,13 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                     <tr className="align-top hover:bg-gray-50/80">
                                         <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">
                                             {formatAdminDateTimeUtc(item.createdAt)}
-                                            <p className="mt-1 font-mono text-[11px] text-gray-400">
-                                                #{formatBookingShortId(item.id)}
-                                            </p>
+                                            <button
+                                                type="button"
+                                                className="mt-1 block font-mono text-[11px] text-indigo-600 hover:text-indigo-800"
+                                                onClick={() => setDetailBookingId(item.id)}
+                                            >
+                                                #{formatBookingShortId(item.id)} · Edit
+                                            </button>
                                         </td>
                                         <td className="px-4 py-3 text-sm text-gray-700">
                                             {item.providerId ? (
@@ -1170,6 +1176,14 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                     </div>
                 </div>
             ) : null}
+
+            <AdminBookingDetailHost
+                bookingId={detailBookingId}
+                onClose={() => setDetailBookingId(null)}
+                onChanged={() => {
+                    void loadHistory();
+                }}
+            />
         </section>
     );
 }
