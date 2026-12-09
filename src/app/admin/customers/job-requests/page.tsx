@@ -109,8 +109,9 @@ const JobRequestsPage = () => {
                 throw new Error(payload.error || 'Failed to update request');
             setItems((prev) => prev.map((item) => {
                 if (item.id !== id) return item;
+                // status=accepted opens the request on provider mobile; accepted stays false until a provider is chosen.
                 if (action === 'accept')
-                    return { ...item, accepted: true, status: 'accepted' };
+                    return { ...item, accepted: false, status: 'accepted' };
                 if (action === 'reject')
                     return { ...item, accepted: false, status: 'rejected' };
                 return { ...item, accepted: false, status: 'pending' };
@@ -193,7 +194,7 @@ const JobRequestsPage = () => {
     const filteredItems = useMemo(() => {
         const normalized = query.trim().toLowerCase();
         return items.filter((item) => {
-            const effectiveStatus = item.accepted ? 'accepted' : ((item.status || 'pending').toLowerCase());
+            const effectiveStatus = (item.status || (item.accepted ? 'accepted' : 'pending')).toLowerCase();
             if (statusFilter !== 'all' && effectiveStatus !== statusFilter)
                 return false;
             if (!normalized) return true;
@@ -305,7 +306,7 @@ const JobRequestsPage = () => {
                                     <TableBody>
                                         {paginated.map((item) => {
                                             const bidsCount = Array.isArray(item.bidList) ? item.bidList.length : 0;
-                                            const displayStatus = item.accepted ? 'accepted' : (item.status || 'pending');
+                                            const displayStatus = (item.status || (item.accepted ? 'accepted' : 'pending')).toLowerCase();
                                             const busy = updatingId === item.id || actionBusy;
                                             return (
                                                 <TableRow key={item.id} className="align-top">

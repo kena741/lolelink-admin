@@ -651,7 +651,14 @@ export default function CustomerDetailPage() {
                                                             </td>
                                                             <td className="px-4 py-3 text-sm text-gray-700">{request.serviceName || '—'}</td>
                                                             <td className="px-4 py-3">
-                                                                <AdminStatusBadge tone={request.accepted ? 'success' : 'neutral'}>
+                                                                <AdminStatusBadge
+                                                                    tone={
+                                                                        (request.status || '').toLowerCase() === 'accepted' ||
+                                                                        request.accepted
+                                                                            ? 'success'
+                                                                            : 'neutral'
+                                                                    }
+                                                                >
                                                                     {request.status || (request.accepted ? 'accepted' : 'pending')}
                                                                 </AdminStatusBadge>
                                                             </td>

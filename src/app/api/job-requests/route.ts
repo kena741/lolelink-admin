@@ -170,8 +170,9 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ error: 'Job request not found' }, { status: 404 });
 
         const updatePayload: Record<string, unknown> = {};
+        // status=accepted = open for provider bidding (mobile). accepted=true = a provider was chosen.
         if (body.action === 'accept') {
-            updatePayload.accepted = true;
+            updatePayload.accepted = false;
             updatePayload.status = 'accepted';
         } else if (body.action === 'reject') {
             updatePayload.accepted = false;
