@@ -36,17 +36,18 @@ function providerPhone(provider: Provider): string {
     return (provider.phoneNumber ?? provider.phone ?? '').trim();
 }
 
-/** Myself + team handymen (empty open). Type to also search all providers. */
+/** Provider-self + team handymen (empty open). Type to also search all providers. */
 export function buildBookingWorkerOptions(
     handymen: Handyman[],
     providers: Provider[],
-    forProviderId?: string
+    forProviderId?: string,
+    selfLabel = 'Myself'
 ): SearchSelectOption[] {
     const self: SearchSelectOption = {
         value: '',
-        label: 'Myself',
+        label: selfLabel,
         description: 'Provider does the job',
-        searchText: 'myself provider self none',
+        searchText: `${selfLabel} myself provider self none`,
         showWhenEmpty: true,
     };
 

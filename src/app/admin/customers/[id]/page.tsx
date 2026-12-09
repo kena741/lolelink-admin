@@ -8,10 +8,8 @@ import {
     Archive,
     ArchiveRestore,
     ArrowRightLeft,
-    Briefcase,
     CheckCircle2,
     ClipboardList,
-    Coins,
     ExternalLink,
     History,
     KeyRound,
@@ -21,8 +19,10 @@ import {
     UserRound,
     Wallet,
     Megaphone,
+    Bell,
 } from 'lucide-react';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
+import { CycleRemindersBoard } from '@/components/bookings/CycleRemindersBoard';
 import { AdminStatusBadge } from '@/components/admin/data-table';
 import { formatAdminDateTimeUtc } from '@/lib/admin-datetime';
 import { formatBookingAmount } from '@/lib/booking-display';
@@ -45,6 +45,7 @@ import { CustomerServiceHistory } from './CustomerServiceHistory';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { RegisterCustomerAuthModal } from '@/components/RegisterCustomerAuthModal';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
+import { adminListHref } from '@/lib/admin-list-cache';
 import { AdminNotifyComposer } from '@/components/admin/AdminNotifyComposer';
 import {
     createAdminNotifyDraft,
@@ -105,7 +106,7 @@ interface CustomerJobRequestRow {
     bidCount: number;
 }
 
-type CustomerTab = 'history' | 'wallet' | 'job_requests' | 'profile' | 'notifications';
+type CustomerTab = 'history' | 'reminders' | 'wallet' | 'job_requests' | 'profile' | 'notifications';
 
 function formatCurrency(value: number): string {
     return `ETB ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -387,7 +388,7 @@ export default function CustomerDetailPage() {
             setActionError(result.payload as string);
             return;
         }
-        router.push('/admin/customers');
+        router.push(adminListHref('/admin/customers', 'customers'));
     }
 
     async function handleSendNotification() {
@@ -422,7 +423,7 @@ export default function CustomerDetailPage() {
                             <AdminPageHeader
                                 title={displayName}
                                 description={`${customer.email || '—'} · ${phone || '—'} · ${address}`}
-                                backHref="/admin/customers"
+                                backHref={adminListHref('/admin/customers', 'customers')}
                                 actions={
                                     canWriteCustomers ? (
                                         <div className="flex flex-wrap items-center gap-2">
@@ -534,64 +535,40 @@ export default function CustomerDetailPage() {
                                 </div>
                             ) : null}
 
-                            <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+                            <p className="mb-6 text-[14px] leading-relaxed text-secondary">
                                 {canFinanceRead ? (
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-sky-100 p-3">
-                                            <Wallet className="h-6 w-6 text-sky-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Wallet balance</p>
-                                            <p className="text-2xl font-bold tabular-nums text-gray-900">
-                                                {formatCurrency(Number.isFinite(walletBalance) ? walletBalance : 0)}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
+                                    <>
+                                        Wallet{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            {formatCurrency(Number.isFinite(walletBalance) ? walletBalance : 0)}
+                                        </span>
+                                        {' · '}
+                                    </>
                                 ) : null}
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-indigo-100 p-3">
-                                            <Briefcase className="h-6 w-6 text-indigo-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Total bookings</p>
-                                            <p className="text-2xl font-bold text-gray-900">{stats?.bookingCount ?? 0}</p>
-                                        </div>
-                                    </div>
-                                </div>
+                                bookings{' '}
+                                <span className="font-semibold tabular-nums text-primary">
+                                    {stats?.bookingCount ?? 0}
+                                </span>
                                 {canFinanceRead ? (
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-emerald-100 p-3">
-                                            <Coins className="h-6 w-6 text-emerald-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Total spent</p>
-                                            <p className="text-2xl font-bold text-gray-900">
-                                                {formatCurrency(stats?.totalSpent ?? 0)}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
+                                    <>
+                                        {' · '}
+                                        spent{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            {formatCurrency(stats?.totalSpent ?? 0)}
+                                        </span>
+                                    </>
                                 ) : null}
-                                <div className="rounded-lg bg-white p-6 shadow">
-                                    <div className="flex items-center gap-3">
-                                        <div className="rounded-lg bg-amber-100 p-3">
-                                            <ClipboardList className="h-6 w-6 text-amber-600" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600">Job requests</p>
-                                            <p className="text-2xl font-bold text-gray-900">{stats?.jobRequestCount ?? 0}</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                                {' · '}
+                                job requests{' '}
+                                <span className="font-semibold tabular-nums text-primary">
+                                    {stats?.jobRequestCount ?? 0}
+                                </span>
+                            </p>
 
                             <div className="mb-6 flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-1 shadow">
                                 {([
                                     ['history', 'History', History],
+                                    ['reminders', 'Reminders', Bell],
                                     ...(canFinanceRead ? [['wallet', 'Wallet', Wallet] as const] : []),
                                     ['job_requests', 'Job requests', ClipboardList],
                                     ['profile', 'Profile', UserRound],
@@ -614,6 +591,22 @@ export default function CustomerDetailPage() {
                             </div>
 
                             {activeTab === 'history' ? <CustomerServiceHistory customerId={customerId} /> : null}
+
+                            {activeTab === 'reminders' ? (
+                                <CycleRemindersBoard
+                                    customerId={customerId}
+                                    onComposeNotification={
+                                        canWriteNotifications
+                                            ? ({ draft, route }) => {
+                                                  setNotifyDraft(draft);
+                                                  setNotifyRoute(route);
+                                                  setNotifyMessage(null);
+                                                  setActiveTab('notifications');
+                                              }
+                                            : undefined
+                                    }
+                                />
+                            ) : null}
 
                             {activeTab === 'wallet' && canFinanceRead ? (
                                 <CustomerWalletHistory

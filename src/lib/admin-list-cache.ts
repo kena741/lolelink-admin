@@ -26,3 +26,39 @@ export function markAdminListFetched(key: string): void {
 export function invalidateAdminList(key: string): void {
     lastOkAt.delete(key);
 }
+
+/** Persist list search across detail navigations (sidebar/back strip ?q=). */
+export type AdminListSearchKey = 'customers' | 'providers';
+
+function listSearchStorageKey(key: AdminListSearchKey): string {
+    return `admin.listSearch.${key}`;
+}
+
+export function readAdminListSearch(key: AdminListSearchKey): string {
+    if (typeof window === 'undefined') return '';
+    try {
+        return sessionStorage.getItem(listSearchStorageKey(key))?.trim() ?? '';
+    } catch {
+        return '';
+    }
+}
+
+export function writeAdminListSearch(key: AdminListSearchKey, value: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+        const trimmed = value.trim();
+        const storageKey = listSearchStorageKey(key);
+        if (trimmed) sessionStorage.setItem(storageKey, trimmed);
+        else sessionStorage.removeItem(storageKey);
+    } catch {
+        // ignore quota / private mode
+    }
+}
+
+export function adminListHref(
+    path: '/admin/customers' | '/admin/providers',
+    key: AdminListSearchKey
+): string {
+    const q = readAdminListSearch(key);
+    return q ? `${path}?q=${encodeURIComponent(q)}` : path;
+}

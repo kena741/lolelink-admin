@@ -1,10 +1,21 @@
 
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
 import { useParams } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { fetchProviderById, fetchProviderServices, clearSelected, clearServices, updateProvider } from '@/features/provider/providerSlice';
+import {
+    fetchProviderById,
+    fetchProviders,
+    fetchProviderServices,
+    clearSelected,
+    clearServices,
+    updateProvider,
+} from '@/features/provider/providerSlice';
+import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
+import { providerDisplayName } from '@/lib/booking-worker-options';
+import { countReferralsByProvider } from '@/lib/provider-referrals';
 import { addService, openAddServiceModal, closeAddServiceModal } from '@/features/service/addServiceSlice';
 import { mapServiceRowToEditServiceModel, openEditModal } from '@/features/service/editServiceSlice';
 import EditServiceModal from './EditServiceModal';
@@ -23,7 +34,8 @@ import {
 import { fetchHandymen, updateHandyman, deleteHandyman, type Handyman } from '@/features/handyman/handymanSlice';
 import { fetchCategories } from '@/features/category/categorySlice';
 import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
-import { Pencil, Trash2, FileText, DollarSign, Wrench, Clock, Briefcase, History, CreditCard, Megaphone, Wallet, Landmark, ArchiveRestore } from 'lucide-react';
+import { Pencil, Trash2, FileText, Wrench, Clock, Briefcase, History, CreditCard, Megaphone, Wallet, Landmark, ArchiveRestore, Bell } from 'lucide-react';
+import { CycleRemindersBoard } from '@/components/bookings/CycleRemindersBoard';
 import { ActivationPaymentModal } from '@/components/ActivationPaymentModal';
 import { fetchSettings, DEFAULT_RECURRING_PAYMENT_SETTINGS, type RecurringBillingCycle } from '@/features/settings/settingsSlice';
 import {
@@ -48,6 +60,7 @@ import { parseProviderLocation } from '@/lib/provider-location';
 import { StorageImage } from '@/components/StorageImage';
 import { ServiceTierBadge } from '@/components/ServiceTierBadge';
 import { AdminNoteField } from '@/components/AdminNoteField';
+import { adminListHref } from '@/lib/admin-list-cache';
 import { formatDisplayPhone } from '@/lib/phone-display';
 import { AdminNotifyComposer } from '@/components/admin/AdminNotifyComposer';
 import {
@@ -78,7 +91,14 @@ export default function ProviderDetailPage() {
     const canEditBank = canWriteProviders || canWriteFinance;
 
     const dispatch = useAppDispatch();
-    const { selected: provider, selectedLoading, error, services, servicesLoading } = useAppSelector((s) => s.provider);
+    const {
+        selected: provider,
+        selectedLoading,
+        error,
+        services,
+        servicesLoading,
+        providers,
+    } = useAppSelector((s) => s.provider);
     const { loading: deleteLoading, error: deleteError } = useAppSelector((s: RootState) => s.deleteService ?? { loading: false, error: null, success: false });
 
     const { requests: payoutRequests } = useAppSelector((state) => state.payout);
@@ -103,7 +123,7 @@ export default function ProviderDetailPage() {
         isActive: true,
     });
     const [deletingHandymanId, setDeletingHandymanId] = useState<string | null>(null);
-    const [activeTab, setActiveTab] = useState<'services' | 'history' | 'documents' | 'bank' | 'withdrawals' | 'wallet' | 'handyman' | 'notifications'>('services');
+    const [activeTab, setActiveTab] = useState<'services' | 'history' | 'reminders' | 'documents' | 'bank' | 'withdrawals' | 'wallet' | 'handyman' | 'notifications'>('services');
     const [activationModalOpen, setActivationModalOpen] = useState(false);
     const [notifyDraft, setNotifyDraft] = useState<AdminNotifyDraft>(
         createAdminNotifyDraft(
@@ -124,6 +144,7 @@ export default function ProviderDetailPage() {
     useEffect(() => {
         if (!id) return;
         dispatch(fetchProviderById(id));
+        dispatch(fetchProviders());
         dispatch(fetchVerifyDocuments());
         dispatch(fetchPayoutRequests());
         dispatch(fetchHandymen());
@@ -135,6 +156,27 @@ export default function ProviderDetailPage() {
             dispatch(clearServices());
         };
     }, [dispatch, id]);
+
+    const referrerOptions = useMemo<SearchSelectOption[]>(() => {
+        return providers
+            .filter((row) => Boolean(row.id) && row.id !== id && !row.archived_at)
+            .map((row) => {
+                const label = providerDisplayName(row);
+                const phone = (row.phoneNumber ?? row.phone ?? '').trim();
+                return {
+                    value: row.id,
+                    label,
+                    description: [phone, row.email].filter(Boolean).join(' · ') || undefined,
+                    searchText: [label, phone, row.email, row.id].filter(Boolean).join(' '),
+                };
+            })
+            .sort((a, b) => a.label.localeCompare(b.label));
+    }, [providers, id]);
+
+    const referralCount = useMemo(
+        () => countReferralsByProvider(providers)[id] ?? 0,
+        [providers, id]
+    );
 
     useEffect(() => {
         if (!id) return;
@@ -530,7 +572,7 @@ export default function ProviderDetailPage() {
                             <AdminPageHeader
                                 title={displayName}
                                 description={`${provider.email || '—'} · ${provider.phoneNumber || provider.phone || '—'} · ${provider.address || '—'}`}
-                                backHref="/admin/providers"
+                                backHref={adminListHref('/admin/providers', 'providers')}
                                 actions={
                                     <>
                                         {canWriteProviders && !provider.activation_paid && (
@@ -578,58 +620,81 @@ export default function ProviderDetailPage() {
                                         await dispatch(fetchProviderById(id));
                                     }}
                                 />
+                                <span className="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs font-semibold tabular-nums text-foreground">
+                                    Referrals: {referralCount}
+                                </span>
+                            </div>
+                            <div className="mb-6 max-w-md">
+                                {canWriteProviders ? (
+                                    <SearchSelect
+                                        id="provider-referred-by"
+                                        label="Referred by"
+                                        value={provider.referred_by ?? ''}
+                                        onChange={(value) => {
+                                            void (async () => {
+                                                await dispatch(
+                                                    updateProvider({
+                                                        id,
+                                                        updates: { referred_by: value || null },
+                                                    })
+                                                ).unwrap();
+                                                await dispatch(fetchProviderById(id));
+                                                await dispatch(fetchProviders());
+                                            })().catch((saveErr: unknown) => {
+                                                setSaveError(
+                                                    saveErr instanceof Error
+                                                        ? saveErr.message
+                                                        : 'Failed to save referrer'
+                                                );
+                                            });
+                                        }}
+                                        options={referrerOptions}
+                                        placeholder="No referrer"
+                                        searchPlaceholder="Search providers…"
+                                        emptyMessage="No providers found"
+                                    />
+                                ) : provider.referred_by ? (
+                                    <p className="text-sm text-secondary">
+                                        Referred by{' '}
+                                        <Link
+                                            href={`/admin/providers/${provider.referred_by}`}
+                                            className="font-medium text-primary hover:underline"
+                                        >
+                                            {(() => {
+                                                const referrer = providers.find(
+                                                    (row) => row.id === provider.referred_by
+                                                );
+                                                return referrer
+                                                    ? providerDisplayName(referrer)
+                                                    : 'Provider';
+                                            })()}
+                                        </Link>
+                                    </p>
+                                ) : null}
                             </div>
 
-                                    {/* Earnings Summary */}
                                     {canFinanceRead ? (
-                                    <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-sky-100 rounded-lg">
-                                                    <Wallet className="h-6 w-6 text-sky-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Wallet balance</p>
-                                                    <p className="text-2xl font-bold tabular-nums text-gray-900">
-                                                        ETB {(Number.isFinite(walletBalance) ? walletBalance : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-emerald-100 rounded-lg">
-                                                    <DollarSign className="h-6 w-6 text-emerald-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Total Earnings</p>
-                                                    <p className="text-2xl font-bold text-gray-900">ETB {totalEarnings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-amber-100 rounded-lg">
-                                                    <Clock className="h-6 w-6 text-amber-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Pending Withdrawals</p>
-                                                    <p className="text-2xl font-bold text-gray-900">ETB {totalPending.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="bg-white rounded-lg shadow p-6">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-3 bg-indigo-100 rounded-lg">
-                                                    <FileText className="h-6 w-6 text-indigo-600" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm text-gray-600">Total Withdrawals</p>
-                                                    <p className="text-2xl font-bold text-gray-900">{providerWithdrawals.length}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    <p className="mb-6 text-[14px] leading-relaxed text-secondary">
+                                        Wallet{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            ETB {(Number.isFinite(walletBalance) ? walletBalance : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                        {' · '}
+                                        earnings{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            ETB {totalEarnings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                        {' · '}
+                                        pending withdrawals{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            ETB {totalPending.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                        {' · '}
+                                        withdrawals{' '}
+                                        <span className="font-semibold tabular-nums text-primary">
+                                            {providerWithdrawals.length}
+                                        </span>
+                                    </p>
                                     ) : null}
 
                                     {/* Tabs */}
@@ -655,6 +720,17 @@ export default function ProviderDetailPage() {
                                         >
                                             <Clock className="h-4 w-4" />
                                             History
+                                        </button>
+                                        <button
+                                            onClick={() => setActiveTab('reminders')}
+                                            className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all ${
+                                                activeTab === 'reminders'
+                                                    ? 'bg-indigo-500 text-white shadow-md'
+                                                    : 'text-gray-700 hover:bg-gray-100'
+                                            }`}
+                                        >
+                                            <Bell className="h-4 w-4" />
+                                            Reminders
                                         </button>
                                         <button
                                             onClick={() => setActiveTab('documents')}
@@ -968,6 +1044,22 @@ export default function ProviderDetailPage() {
                                             providerId={id}
                                             canWriteServices={canWriteServices}
                                             onAddService={canWriteServices ? openAddServiceFromHistory : undefined}
+                                        />
+                                    )}
+
+                                    {activeTab === 'reminders' && (
+                                        <CycleRemindersBoard
+                                            providerId={id}
+                                            onComposeNotification={
+                                                canWriteNotifications
+                                                    ? ({ draft, route }) => {
+                                                          setNotifyDraft(draft);
+                                                          setNotifyRoute(route);
+                                                          setNotifyMessage(null);
+                                                          setActiveTab('notifications');
+                                                      }
+                                                    : undefined
+                                            }
                                         />
                                     )}
 

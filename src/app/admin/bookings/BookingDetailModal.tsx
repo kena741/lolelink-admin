@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { StorageImage } from '@/components/StorageImage';
 import {
     Archive,
     Check,
     ChevronDown,
+    Copy,
     CreditCard,
+    ExternalLink,
     Loader2,
     MapPin,
     Trash2,
@@ -17,6 +20,8 @@ import {
     getBookingProviderDisplayName,
     type BookedService,
 } from '@/features/bookedService/bookedServiceSlice';
+import { fetchAllCustomers, type Customer } from '@/features/customer/customerSlice';
+import { fetchProviders, type Provider } from '@/features/provider/providerSlice';
 import { isAdminBookerBooking } from '@/lib/admin-booker-customer';
 import { formatServiceDiscountLabel } from '@/lib/service-discount';
 import {
@@ -37,7 +42,9 @@ import {
 import {
     clampCommissionPercent,
     computePercentCommissionFee,
+    parseAdminCommissionConfig,
     resolveBookingAdminCommissionAmount,
+    suggestBookingCommission,
     type AdminCommissionConfig,
 } from '@/lib/booking-admin-commission';
 import { computeProviderPayoutWithPercent } from '@/lib/booking-completion-payout';
@@ -70,10 +77,33 @@ import {
     type BookingSettlementPayload,
 } from './BookingSettlementPanel';
 import { AdminNoteField } from '@/components/AdminNoteField';
+import { BookingClearancePanel } from '@/components/bookings/BookingClearancePanel';
+import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { normalizeLocalEthiopianPhone } from '@/lib/customer-phone-login';
 import { cn } from '@/lib/utils';
 import { isRecurringBooking } from '@/lib/recurring-payments';
+import type {
+    ClearanceMeta,
+    RecurringClearanceSuggestion,
+} from '@/lib/booking-admin-commission';
+
+function providerPhone(provider: Provider): string {
+    return (provider.phoneNumber ?? provider.phone ?? '').trim();
+}
+
+function customerDisplayName(customer: Customer): string {
+    const first = (customer.first_name ?? '').trim();
+    const last = (customer.last_name ?? '').trim();
+    return [first, last].filter(Boolean).join(' ').trim() || customer.email?.trim() || 'Customer';
+}
+
+function customerPhone(customer: Customer): string {
+    return formatDisplayPhone(customer.phoneNumber ?? customer.mobile_number ?? customer.phone ?? '');
+}
 
 type CompletionCommissionPreset = '10' | '7' | 'custom';
+type RecurringFeePreset = '1000' | '2000' | 'custom';
 
 interface WalletLedgerRow {
     id: string;
@@ -123,8 +153,10 @@ function PersonBlock({
     phone,
     idLabel,
     idValue,
+    detailHref,
     extra,
     badge,
+    peerEditor,
 }: {
     title: string;
     name: string;
@@ -132,8 +164,10 @@ function PersonBlock({
     phone?: string | null;
     idLabel: string;
     idValue: string;
+    detailHref?: string | null;
     extra?: React.ReactNode;
     badge?: string;
+    peerEditor?: React.ReactNode;
 }) {
     const initial = name.trim().charAt(0).toUpperCase() || '?';
     return (
@@ -145,8 +179,19 @@ function PersonBlock({
                 >
                     {initial}
                 </span>
-                <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-gray-900">{name || '—'}</p>
+                <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-gray-900">{name || '—'}</p>
+                        {detailHref ? (
+                            <Link
+                                href={detailHref}
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600"
+                                aria-label={`Open ${title.toLowerCase()}`}
+                            >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                            </Link>
+                        ) : null}
+                    </div>
                     {badge ? (
                         <span className="mt-0.5 inline-flex rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-100">
                             {badge}
@@ -157,9 +202,17 @@ function PersonBlock({
             </div>
             <dl className="divide-y divide-gray-100">
                 <MetaRow label="Phone" value={formatDisplayPhone(phone) || '—'} />
-                <MetaRow label={idLabel} value={<span className="font-mono text-[12px] text-gray-700">{idValue}</span>} />
+                <MetaRow
+                    label={idLabel}
+                    value={
+                        <span className="font-mono text-[12px] text-gray-700" title={idValue}>
+                            {idValue.length > 12 ? `${idValue.slice(0, 8)}…` : idValue}
+                        </span>
+                    }
+                />
                 {extra}
             </dl>
+            {peerEditor ? <div className="mt-3 border-t border-gray-100 pt-3">{peerEditor}</div> : null}
         </Section>
     );
 }
@@ -270,6 +323,8 @@ export function BookingDetailModal({
     onUpdateStatus,
     updatingStatus = false,
     onSaveFollowUp,
+    onChangeProvider,
+    onChangeCustomer,
 }: {
     open: boolean;
     booking: BookedService | null;
@@ -288,18 +343,89 @@ export function BookingDetailModal({
     onUpdateStatus?: (
         id: string,
         status: BookedServiceStatus,
-        options?: { applyCommission?: boolean; commissionPercent?: number }
+        options?: {
+            applyCommission?: boolean;
+            commissionPercent?: number;
+            commissionAmount?: number;
+        }
     ) => Promise<void>;
     updatingStatus?: boolean;
     onSaveFollowUp?: (id: string, note: string) => Promise<void>;
+    onChangeProvider?: (bookingId: string, providerId: string) => Promise<void>;
+    onChangeCustomer?: (bookingId: string, customerId: string) => Promise<void>;
 }) {
+    const dispatch = useAppDispatch();
+    const { providers, loading: providersLoading } = useAppSelector((state) => state.provider);
+    const { customers, loading: customersLoading } = useAppSelector((state) => state.customer);
     const [walletRows, setWalletRows] = useState<WalletLedgerRow[]>([]);
     const [walletLoading, setWalletLoading] = useState(false);
     const [commissionConfig, setCommissionConfig] = useState<AdminCommissionConfig | null>(null);
     const [completionCommissionPreset, setCompletionCommissionPreset] =
         useState<CompletionCommissionPreset>('10');
     const [customCompletionCommissionPercent, setCustomCompletionCommissionPercent] = useState('10');
+    const [recurringFeePreset, setRecurringFeePreset] = useState<RecurringFeePreset>('1000');
+    const [customRecurringFee, setCustomRecurringFee] = useState('1000');
+    const [clearanceMeta, setClearanceMeta] = useState<ClearanceMeta | null>(null);
+    const [clearanceSuggestion, setClearanceSuggestion] =
+        useState<RecurringClearanceSuggestion | null>(null);
+    const [fromEreft, setFromEreft] = useState(false);
+    const [companyName, setCompanyName] = useState<string | null>(null);
+    const [clearanceLoading, setClearanceLoading] = useState(false);
+    const [idCopied, setIdCopied] = useState(false);
+    const [peerSaving, setPeerSaving] = useState<'customer' | 'provider' | null>(null);
+    const [peerError, setPeerError] = useState<string | null>(null);
     const issuesSectionRef = useRef<HTMLElement>(null);
+
+    useEffect(() => {
+        if (!open || !canDelete) return;
+        if (onChangeProvider) void dispatch(fetchProviders());
+        if (onChangeCustomer) void dispatch(fetchAllCustomers());
+    }, [open, canDelete, onChangeProvider, onChangeCustomer, dispatch]);
+
+    const providerOptions = useMemo<SearchSelectOption[]>(() => {
+        return providers
+            .filter((p) => Boolean(p.id) && !p.archived_at)
+            .map((p) => {
+                const name =
+                    [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(' ').trim() ||
+                    p.name ||
+                    'Provider';
+                const phone = providerPhone(p);
+                const phoneDigits = phone.replace(/\D/g, '');
+                const local9 = normalizeLocalEthiopianPhone(phone) ?? '';
+                return {
+                    value: p.id,
+                    label: name,
+                    description: [phone, p.email].filter(Boolean).join(' · ') || undefined,
+                    searchText: [
+                        name,
+                        phone,
+                        phoneDigits,
+                        local9,
+                        local9 ? `0${local9}` : '',
+                        p.email,
+                        p.id,
+                    ]
+                        .filter(Boolean)
+                        .join(' '),
+                };
+            });
+    }, [providers]);
+
+    const customerOptions = useMemo<SearchSelectOption[]>(() => {
+        return customers
+            .filter((customer): customer is Customer & { id: string } => Boolean(customer.id) && !customer.archived_at)
+            .map((customer) => {
+                const name = customerDisplayName(customer);
+                const phone = customerPhone(customer);
+                return {
+                    value: customer.id,
+                    label: name,
+                    description: [phone, customer.email].filter(Boolean).join(' · ') || undefined,
+                    searchText: [name, phone, customer.email, customer.id].filter(Boolean).join(' '),
+                };
+            });
+    }, [customers]);
 
     const canVerifyChapa =
         Boolean(onVerifyPayment) &&
@@ -327,11 +453,19 @@ export function BookingDetailModal({
     const canSettlePayment = Boolean(onSettlePayment) && Boolean(booking?.id) && canDelete;
 
     const canEditStatus = Boolean(onUpdateStatus) && Boolean(booking?.id);
+    const bookingIsRecurring = booking ? isRecurringBooking(booking) : false;
 
     const resolvedCompletionCommissionPercent = (() => {
         if (completionCommissionPreset === '10') return 10;
         if (completionCommissionPreset === '7') return 7;
         return clampCommissionPercent(parseFloat(customCompletionCommissionPercent));
+    })();
+
+    const resolvedRecurringCommissionAmount = (() => {
+        if (recurringFeePreset === '1000') return 1000;
+        if (recurringFeePreset === '2000') return 2000;
+        const custom = Number(customRecurringFee);
+        return Number.isFinite(custom) && custom >= 0 ? Math.round(custom * 100) / 100 : 0;
     })();
 
     const completePayoutPreview = (() => {
@@ -344,6 +478,17 @@ export function BookingDetailModal({
             parseBookingAmount(booking.subTotal) ??
             platform;
         const hybrid = feeBase > platform + 0.009;
+        if (bookingIsRecurring) {
+            const fee = resolvedRecurringCommissionAmount;
+            return {
+                gross: platform,
+                fee,
+                payout: Math.max(0, Math.round((platform - fee) * 100) / 100),
+                percent: feeBase > 0 ? Math.round((fee / feeBase) * 1000) / 10 : 0,
+                hybrid,
+                mode: 'fixed' as const,
+            };
+        }
         const fee =
             resolvedCompletionCommissionPercent > 0
                 ? computePercentCommissionFee(
@@ -360,6 +505,7 @@ export function BookingDetailModal({
             payout,
             percent: resolvedCompletionCommissionPercent,
             hybrid,
+            mode: 'percent' as const,
         };
     })();
 
@@ -369,13 +515,103 @@ export function BookingDetailModal({
             booking.id,
             status,
             status === 'completed'
-                ? {
-                      applyCommission: resolvedCompletionCommissionPercent > 0,
-                      commissionPercent: resolvedCompletionCommissionPercent,
-                  }
+                ? bookingIsRecurring
+                    ? {
+                          applyCommission: resolvedRecurringCommissionAmount > 0,
+                          commissionAmount: resolvedRecurringCommissionAmount,
+                      }
+                    : {
+                          applyCommission: resolvedCompletionCommissionPercent > 0,
+                          commissionPercent: resolvedCompletionCommissionPercent,
+                      }
                 : undefined
         );
     };
+
+    useEffect(() => {
+        if (!booking) return;
+        const base =
+            parseBookingAmount(booking.price) ??
+            parseBookingAmount(booking.subTotal) ??
+            parseBookingAmount(booking.totalAmount) ??
+            0;
+        const suggested = suggestBookingCommission({
+            isRecurring: isRecurringBooking(booking),
+            baseAmount: base,
+            storedCommission: parseBookingAmount(booking.adminCommission),
+            providerSalary: clearanceMeta?.providerSalary ?? null,
+        });
+        if (suggested.mode !== 'fixed') {
+            setCompletionCommissionPreset('10');
+            setCustomCompletionCommissionPercent('10');
+            return;
+        }
+        if (suggested.fee === 1000) setRecurringFeePreset('1000');
+        else if (suggested.fee === 2000) setRecurringFeePreset('2000');
+        else {
+            setRecurringFeePreset('custom');
+            setCustomRecurringFee(String(suggested.fee));
+        }
+    }, [
+        booking?.id,
+        booking?.adminCommission,
+        booking?.price,
+        booking?.subTotal,
+        booking?.totalAmount,
+        booking?.nextCycleDue,
+        booking?.currentPeriodStart,
+        booking?.currentPeriodEnd,
+        clearanceMeta?.providerSalary,
+    ]);
+
+    useEffect(() => {
+        if (!open || !booking?.id) {
+            setClearanceMeta(null);
+            setClearanceSuggestion(null);
+            setFromEreft(false);
+            setCompanyName(null);
+            return;
+        }
+        let cancelled = false;
+        setClearanceLoading(true);
+        void (async () => {
+            try {
+                const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(booking.id)}`);
+                const payload = (await res.json().catch(() => null)) as {
+                    data?: {
+                        clearanceMeta?: ClearanceMeta | null;
+                        clearanceSuggestion?: RecurringClearanceSuggestion | null;
+                        fromEreft?: boolean;
+                        companyName?: string | null;
+                    };
+                } | null;
+                if (cancelled) return;
+                if (!res.ok) {
+                    setClearanceMeta(null);
+                    setClearanceSuggestion(null);
+                    setFromEreft(false);
+                    setCompanyName(null);
+                    return;
+                }
+                setClearanceMeta(payload?.data?.clearanceMeta ?? null);
+                setClearanceSuggestion(payload?.data?.clearanceSuggestion ?? null);
+                setFromEreft(payload?.data?.fromEreft === true);
+                setCompanyName(payload?.data?.companyName ?? null);
+            } catch {
+                if (!cancelled) {
+                    setClearanceMeta(null);
+                    setClearanceSuggestion(null);
+                    setFromEreft(false);
+                    setCompanyName(null);
+                }
+            } finally {
+                if (!cancelled) setClearanceLoading(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [open, booking?.id]);
 
     useEffect(() => {
         if (!open) return;
@@ -383,18 +619,23 @@ export function BookingDetailModal({
         void (async () => {
             try {
                 const res = await adminFetch('/api/admin/bookings/commission-config');
-                if (!res.ok) throw new Error(`Request failed (${res.status})`);
-                const payload = (await res.json()) as {
+                const payload = (await res.json().catch(() => null)) as {
                     defaultCommissionRate?: number;
-                    default_commission_rate?: number;
-                };
+                    data?: { value?: number; isFix?: boolean; active?: boolean };
+                } | null;
                 if (cancelled) return;
-                const rate = Number(payload.defaultCommissionRate ?? payload.default_commission_rate ?? 10);
-                setCommissionConfig({
-                    value: Number.isFinite(rate) ? rate : 10,
-                    isFix: false,
-                    active: true,
-                });
+                if (!res.ok) {
+                    setCommissionConfig(null);
+                    return;
+                }
+                if (payload?.data) {
+                    setCommissionConfig(parseAdminCommissionConfig(payload.data));
+                } else {
+                    const rate = Number(payload?.defaultCommissionRate ?? 10);
+                    setCommissionConfig(
+                        parseAdminCommissionConfig({ value: rate, isFix: false, active: true })
+                    );
+                }
             } catch {
                 if (!cancelled) setCommissionConfig(null);
             }
@@ -419,10 +660,13 @@ export function BookingDetailModal({
                 const res = await adminFetch(
                     `/api/admin/bookings/${encodeURIComponent(bookingId)}/wallet-ledger`
                 );
-                if (!res.ok) throw new Error(`Request failed (${res.status})`);
-                const payload = (await res.json()) as { data?: WalletLedgerRow[] };
+                const payload = (await res.json().catch(() => null)) as {
+                    data?: WalletLedgerRow[];
+                    error?: string;
+                } | null;
                 if (cancelled) return;
-                setWalletRows(payload.data ?? []);
+                if (!res.ok) throw new Error(payload?.error || 'Failed to load wallet ledger');
+                setWalletRows(payload?.data ?? []);
             } catch {
                 if (!cancelled) setWalletRows([]);
             } finally {
@@ -539,56 +783,122 @@ export function BookingDetailModal({
                               onChange={changeJobStatus}
                           />
                           {booking.status !== 'completed' ? (
-                              <div className="max-w-xs space-y-2 text-[11px] leading-snug text-gray-600">
-                                  <p className="font-medium text-gray-800">Platform fee on complete</p>
-                                  <div className="flex flex-wrap gap-1.5">
-                                      {(['10', '7', 'custom'] as const).map((preset) => (
-                                          <button
-                                              key={preset}
-                                              type="button"
-                                              onClick={() => setCompletionCommissionPreset(preset)}
-                                              className={cn(
-                                                  'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                  completionCommissionPreset === preset
-                                                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                                                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                                              )}
-                                          >
-                                              {preset === 'custom' ? 'Custom' : `${preset}%`}
-                                          </button>
-                                      ))}
+                              <details className="max-w-xs text-[11px] leading-snug text-gray-600">
+                                  <summary className="cursor-pointer list-none font-medium text-gray-500 transition-colors hover:text-gray-800 [&::-webkit-details-marker]:hidden">
+                                      {bookingIsRecurring
+                                          ? `Platform fee · ${formatBookingAmount(resolvedRecurringCommissionAmount)}`
+                                          : `Platform fee · ${resolvedCompletionCommissionPercent}%`}
+                                  </summary>
+                                  <div className="mt-2 space-y-2">
+                                      {bookingIsRecurring ? (
+                                          <>
+                                              <div className="flex flex-wrap gap-1.5">
+                                                  {(['1000', '2000', 'custom'] as const).map(
+                                                      (preset) => (
+                                                          <button
+                                                              key={preset}
+                                                              type="button"
+                                                              onClick={() =>
+                                                                  setRecurringFeePreset(preset)
+                                                              }
+                                                              className={cn(
+                                                                  'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                                  recurringFeePreset === preset
+                                                                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                                              )}
+                                                          >
+                                                              {preset === 'custom'
+                                                                  ? 'Custom'
+                                                                  : `ETB ${Number(preset).toLocaleString('en-US')}`}
+                                                          </button>
+                                                      )
+                                                  )}
+                                              </div>
+                                              {recurringFeePreset === 'custom' ? (
+                                                  <label className="flex items-center gap-2">
+                                                      <span>ETB</span>
+                                                      <input
+                                                          type="number"
+                                                          min={0}
+                                                          step={0.01}
+                                                          value={customRecurringFee}
+                                                          onChange={(event) =>
+                                                              setCustomRecurringFee(
+                                                                  event.target.value
+                                                              )
+                                                          }
+                                                          className="h-8 w-24 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
+                                                      />
+                                                  </label>
+                                              ) : null}
+                                          </>
+                                      ) : (
+                                          <>
+                                              <div className="flex flex-wrap gap-1.5">
+                                                  {(['10', '7', 'custom'] as const).map(
+                                                      (preset) => (
+                                                          <button
+                                                              key={preset}
+                                                              type="button"
+                                                              onClick={() =>
+                                                                  setCompletionCommissionPreset(
+                                                                      preset
+                                                                  )
+                                                              }
+                                                              className={cn(
+                                                                  'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                                  completionCommissionPreset ===
+                                                                      preset
+                                                                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                                              )}
+                                                          >
+                                                              {preset === 'custom'
+                                                                  ? 'Custom'
+                                                                  : `${preset}%`}
+                                                          </button>
+                                                      )
+                                                  )}
+                                              </div>
+                                              {completionCommissionPreset === 'custom' ? (
+                                                  <label className="flex items-center gap-2">
+                                                      <span>Percent</span>
+                                                      <input
+                                                          type="number"
+                                                          min={0}
+                                                          max={100}
+                                                          step={0.01}
+                                                          value={customCompletionCommissionPercent}
+                                                          onChange={(event) =>
+                                                              setCustomCompletionCommissionPercent(
+                                                                  event.target.value
+                                                              )
+                                                          }
+                                                          className="h-8 w-20 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
+                                                      />
+                                                  </label>
+                                              ) : null}
+                                          </>
+                                      )}
+                                      {completePayoutPreview ? (
+                                          <p className="font-medium text-gray-800">
+                                              Provider wallet +
+                                              {formatBookingAmount(completePayoutPreview.payout)}
+                                              {completePayoutPreview.fee > 0
+                                                  ? ` (fee ${formatBookingAmount(completePayoutPreview.fee)}${
+                                                        completePayoutPreview.mode === 'percent'
+                                                            ? ` · ${completePayoutPreview.percent}%`
+                                                            : ''
+                                                    })`
+                                                  : ' (full service)'}
+                                              {completePayoutPreview.hybrid
+                                                  ? ' · hybrid: fee from job total, credit from platform collected'
+                                                  : ''}
+                                          </p>
+                                      ) : null}
                                   </div>
-                                  {completionCommissionPreset === 'custom' ? (
-                                      <label className="flex items-center gap-2">
-                                          <span>Percent</span>
-                                          <input
-                                              type="number"
-                                              min={0}
-                                              max={100}
-                                              step={0.01}
-                                              value={customCompletionCommissionPercent}
-                                              onChange={(event) =>
-                                                  setCustomCompletionCommissionPercent(
-                                                      event.target.value
-                                                  )
-                                              }
-                                              className="h-8 w-20 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
-                                          />
-                                      </label>
-                                  ) : null}
-                                  {completePayoutPreview ? (
-                                      <p className="font-medium text-gray-800">
-                                          Provider wallet +
-                                          {formatBookingAmount(completePayoutPreview.payout)}
-                                          {completePayoutPreview.percent > 0
-                                              ? ` (fee ${formatBookingAmount(completePayoutPreview.fee)} · ${completePayoutPreview.percent}%)`
-                                              : ' (full service)'}
-                                          {completePayoutPreview.hybrid
-                                              ? ' · hybrid: fee from job total, credit from platform collected'
-                                              : ''}
-                                      </p>
-                                  ) : null}
-                              </div>
+                              </details>
                           ) : null}
                       </div>
                   ) : (
@@ -620,9 +930,30 @@ export function BookingDetailModal({
                         {booking ? (
                             <SheetDescription>
                                 <span className="inline-flex flex-wrap items-center gap-2">
-                                    <span className="font-mono text-xs font-medium text-gray-600">
+                                    <span
+                                        className="font-mono text-xs font-medium text-gray-600"
+                                        title={booking.id}
+                                    >
                                         #{formatBookingShortId(booking.id)}
                                     </span>
+                                    <button
+                                        type="button"
+                                        className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-200 bg-white px-2 text-[11px] font-semibold text-gray-600 transition-colors hover:bg-gray-50"
+                                        title={booking.id}
+                                        onClick={() => {
+                                            void navigator.clipboard.writeText(booking.id).then(() => {
+                                                setIdCopied(true);
+                                                window.setTimeout(() => setIdCopied(false), 1500);
+                                            });
+                                        }}
+                                    >
+                                        {idCopied ? (
+                                            <Check className="h-3 w-3 text-emerald-600" aria-hidden />
+                                        ) : (
+                                            <Copy className="h-3 w-3" aria-hidden />
+                                        )}
+                                        {idCopied ? 'Copied' : 'Copy ID'}
+                                    </button>
                                     {isArchived ? (
                                         <span
                                             className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"
@@ -632,9 +963,6 @@ export function BookingDetailModal({
                                             Archived
                                         </span>
                                     ) : null}
-                                </span>
-                                <span className="mt-1 block break-all font-mono text-[11px] text-gray-400">
-                                    {booking.id}
                                 </span>
                             </SheetDescription>
                         ) : null}
@@ -729,6 +1057,12 @@ export function BookingDetailModal({
                             ))}
                         </div>
 
+                        {peerError ? (
+                            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                                {peerError}
+                            </div>
+                        ) : null}
+
                         <div className="grid gap-4 md:grid-cols-2">
                             <PersonBlock
                                 title="Customer"
@@ -737,7 +1071,43 @@ export function BookingDetailModal({
                                 phone={booking.phoneNumber}
                                 idLabel="Customer ID"
                                 idValue={booking.customer_id || '—'}
+                                detailHref={
+                                    booking.customer_id
+                                        ? `/admin/customers/${booking.customer_id}`
+                                        : null
+                                }
                                 badge={isAdminBookerBooking(booking) ? 'Admin booked' : undefined}
+                                peerEditor={
+                                    canDelete && onChangeCustomer && booking.provider_id ? (
+                                        <SearchSelect
+                                            id="booking-change-customer"
+                                            label="Change customer"
+                                            value={booking.customer_id || ''}
+                                            onChange={(value) => {
+                                                if (!value || value === booking.customer_id) return;
+                                                setPeerError(null);
+                                                setPeerSaving('customer');
+                                                void onChangeCustomer(booking.id, value)
+                                                    .catch((error: unknown) => {
+                                                        setPeerError(
+                                                            error instanceof Error
+                                                                ? error.message
+                                                                : 'Failed to change customer'
+                                                        );
+                                                    })
+                                                    .finally(() => setPeerSaving(null));
+                                            }}
+                                            options={customerOptions}
+                                            placeholder="Search customers…"
+                                            searchPlaceholder="Search customers…"
+                                            emptyMessage="No matches"
+                                            loading={customersLoading || peerSaving === 'customer'}
+                                            loadingMessage="Saving…"
+                                            disabled={peerSaving !== null}
+                                            compact
+                                        />
+                                    ) : null
+                                }
                             />
                             <PersonBlock
                                 title="Provider"
@@ -745,7 +1115,12 @@ export function BookingDetailModal({
                                 email={booking.providerEmail}
                                 phone={booking.providerPhone}
                                 idLabel="Provider ID"
-                                idValue={booking.provider_id}
+                                idValue={booking.provider_id || '—'}
+                                detailHref={
+                                    booking.provider_id
+                                        ? `/admin/providers/${booking.provider_id}`
+                                        : null
+                                }
                                 extra={
                                     <MetaRow
                                         label="Assignment"
@@ -755,6 +1130,37 @@ export function BookingDetailModal({
                                                 : 'Myself'
                                         }
                                     />
+                                }
+                                peerEditor={
+                                    canDelete && onChangeProvider && booking.customer_id ? (
+                                        <SearchSelect
+                                            id="booking-change-provider"
+                                            label="Change provider"
+                                            value={booking.provider_id || ''}
+                                            onChange={(value) => {
+                                                if (!value || value === booking.provider_id) return;
+                                                setPeerError(null);
+                                                setPeerSaving('provider');
+                                                void onChangeProvider(booking.id, value)
+                                                    .catch((error: unknown) => {
+                                                        setPeerError(
+                                                            error instanceof Error
+                                                                ? error.message
+                                                                : 'Failed to change provider'
+                                                        );
+                                                    })
+                                                    .finally(() => setPeerSaving(null));
+                                            }}
+                                            options={providerOptions}
+                                            placeholder="Search providers…"
+                                            searchPlaceholder="Search providers…"
+                                            emptyMessage="No matches"
+                                            loading={providersLoading || peerSaving === 'provider'}
+                                            loadingMessage="Saving…"
+                                            disabled={peerSaving !== null}
+                                            compact
+                                        />
+                                    ) : null
                                 }
                             />
                         </div>
@@ -820,6 +1226,29 @@ export function BookingDetailModal({
                                 </p>
                             ) : null}
                         </Section>
+
+                        {booking?.id ? (
+                            <div className="border-t border-gray-100 pt-4">
+                                <p className="mb-3 text-[13px] font-semibold text-gray-900">Clearance</p>
+                                {clearanceLoading ? (
+                                    <p className="text-[13px] text-gray-500">Loading…</p>
+                                ) : (
+                                    <BookingClearancePanel
+                                        actorPath={`/api/admin/bookings/${encodeURIComponent(booking.id)}`}
+                                        bookingId={booking.id}
+                                        fromEreft={fromEreft}
+                                        companyName={companyName}
+                                        clearanceMeta={clearanceMeta}
+                                        clearanceSuggestion={clearanceSuggestion}
+                                        readOnly={!canDelete}
+                                        onSaved={(meta) => {
+                                            setClearanceMeta(meta);
+                                            setFromEreft(meta.fromEreft);
+                                        }}
+                                    />
+                                )}
+                            </div>
+                        ) : null}
 
                         <div className="grid gap-4 md:grid-cols-2">
                             <Section title="Payment">

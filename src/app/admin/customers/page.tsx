@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchAllCustomers, convertToProvider, resetConvertState, archiveCustomer, restoreCustomer, deleteCustomer, setCustomerAdminNote } from '@/features/customer/customerSlice';
 import { ChevronLeft, ChevronRight, ChevronDown, Download, Users, ArrowRightLeft, CheckCircle2, Loader2, Archive, ArchiveRestore, Trash2, MoreVertical, ExternalLink, Plus, KeyRound, Filter, RotateCcw, X } from 'lucide-react';
@@ -27,10 +27,15 @@ import {
 import { AdminTableShell } from '@/components/admin/data-table';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
-import { markAdminListFetched, shouldRefetchAdminList } from '@/lib/admin-list-cache';
+import {
+    markAdminListFetched,
+    readAdminListSearch,
+    shouldRefetchAdminList,
+    writeAdminListSearch,
+} from '@/lib/admin-list-cache';
 import { cn } from '@/lib/utils';
 
 import {
@@ -38,6 +43,8 @@ import {
     customerIsRegistered,
     getCustomerDisplayName,
 } from '@/lib/customer-display';
+import type { CurrentHireLink, HireLinksPayload } from '@/lib/current-hire';
+import { formatBookingJobStatusLabel } from '@/lib/booking-status';
 import { formatDisplayPhone } from '@/lib/phone-display';
 
 const PAGE_SIZE = 20;
@@ -93,12 +100,15 @@ function SegmentGroup<V extends string>({ label, value, options, onChange }: Seg
     );
 }
 
-export default function CustomersPage() {
+function CustomersPage() {
     const dispatch = useAppDispatch();
     const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
     const { canWriteCustomers } = useAdminPermissions();
     const { customers, loading, error, convertingId, convertError } = useAppSelector((s) => s.customer);
-    const [query, setQuery] = useState('');
+    const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
+    const searchHydrated = useRef(false);
     const [archiveVisibility, setArchiveVisibility] = useState<ArchiveVisibility>('active_only');
     const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
     const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
@@ -114,6 +124,7 @@ export default function CustomersPage() {
     const [createOpen, setCreateOpen] = useState(false);
     const [leadsOpen, setLeadsOpen] = useState(false);
     const [registerCustomerId, setRegisterCustomerId] = useState<string | null>(null);
+    const [hireByCustomerId, setHireByCustomerId] = useState<Record<string, CurrentHireLink>>({});
 
     useEffect(() => {
         if (!shouldRefetchAdminList('customers', { hasRows: customers.length > 0 })) return;
@@ -123,8 +134,50 @@ export default function CustomersPage() {
     }, [dispatch, customers.length]);
 
     useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            try {
+                const response = await adminFetch('/api/admin/hire-links');
+                const payload = (await response.json()) as HireLinksPayload & { error?: string };
+                if (!response.ok || cancelled) return;
+                setHireByCustomerId(payload.byCustomerId ?? {});
+            } catch {
+                if (!cancelled) setHireByCustomerId({});
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(() => {
         setCurrentPage(1);
     }, [query, archiveVisibility, accountFilter, sourceFilter]);
+
+    useEffect(() => {
+        if (!searchHydrated.current) {
+            searchHydrated.current = true;
+            const fromUrl = (searchParams.get('q') ?? '').trim();
+            if (fromUrl) {
+                writeAdminListSearch('customers', fromUrl);
+            } else {
+                const stored = readAdminListSearch('customers');
+                if (stored) {
+                    setQuery(stored);
+                    return;
+                }
+            }
+        }
+        writeAdminListSearch('customers', query);
+        const trimmed = query.trim();
+        const current = (searchParams.get('q') ?? '').trim();
+        if (trimmed === current) return;
+        const next = new URLSearchParams(searchParams.toString());
+        if (trimmed) next.set('q', trimmed);
+        else next.delete('q');
+        const qs = next.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }, [query, pathname, router, searchParams]);
 
     const nonDefaultFilterCount = useMemo(() => {
         let n = 0;
@@ -298,12 +351,17 @@ export default function CustomersPage() {
     }, [attributeFiltered, query]);
 
     function exportToXlsx() {
-        const rows = filtered.map((c) => ({
-            'Full Name': [c.first_name, c.last_name].filter(Boolean).join(' '),
-            'Phone': c.phoneNumber ?? c.mobile_number ?? c.phone ?? '',
-            Account: customerIsRegistered(c) ? 'Registered' : 'Lead',
-            'Signup source': c.signup_source ?? '',
-        }));
+        const rows = filtered.map((c) => {
+            const hired = c.id ? hireByCustomerId[c.id] : undefined;
+            return {
+                'Full Name': [c.first_name, c.last_name].filter(Boolean).join(' '),
+                Phone: c.phoneNumber ?? c.mobile_number ?? c.phone ?? '',
+                Account: customerIsRegistered(c) ? 'Registered' : 'Lead',
+                Hired: hired?.peerName ?? '',
+                'Hired status': hired ? formatBookingJobStatusLabel(hired.status) : '',
+                'Signup source': c.signup_source ?? '',
+            };
+        });
         const ws = XLSX.utils.json_to_sheet(rows);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Customers');
@@ -546,6 +604,7 @@ export default function CustomersPage() {
                                         <TableHead>Wallet</TableHead>
                                         <TableHead>Status</TableHead>
                                         <TableHead>Account</TableHead>
+                                        <TableHead>Hired</TableHead>
                                         <TableHead>Source</TableHead>
                                         <TableHead>Address</TableHead>
                                         <TableHead>Created</TableHead>
@@ -611,6 +670,26 @@ export default function CustomersPage() {
                                                         Lead
                                                     </span>
                                                 )}
+                                            </TableCell>
+                                            <TableCell className="text-gray-700">
+                                                {(() => {
+                                                    const hired = c.id ? hireByCustomerId[c.id] : undefined;
+                                                    if (!hired) return '—';
+                                                    return (
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <Link
+                                                                href={`/admin/providers/${hired.peerId}`}
+                                                                className="font-medium text-indigo-600 hover:text-indigo-800"
+                                                                onClick={(event) => event.stopPropagation()}
+                                                            >
+                                                                {hired.peerName}
+                                                            </Link>
+                                                            <span className="text-[11px] text-muted-foreground">
+                                                                {formatBookingJobStatusLabel(hired.status)}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })()}
                                             </TableCell>
                                             <TableCell className="text-gray-700">
                                                 {c.signup_source ? (
@@ -1059,5 +1138,13 @@ export default function CustomersPage() {
                     ) : null}
             </AdminShell>
         </>
+    );
+}
+
+export default function CustomersPageRoute() {
+    return (
+        <Suspense fallback={<div className="min-h-screen bg-background" />}>
+            <CustomersPage />
+        </Suspense>
     );
 }

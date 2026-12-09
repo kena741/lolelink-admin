@@ -113,10 +113,73 @@ export interface AdminHistoryBookingOptions {
     paid?: boolean;
 }
 
+function billingIntervalFromDetails(details: Record<string, unknown> | null): {
+    interval: string;
+    count: number;
+} {
+    const interval =
+        typeof details?.billing_interval === 'string'
+            ? details.billing_interval
+            : typeof details?.billingInterval === 'string'
+              ? details.billingInterval
+              : 'MONTH';
+    const countRaw = details?.billing_interval_count ?? details?.billingIntervalCount;
+    const count =
+        typeof countRaw === 'number'
+            ? countRaw
+            : typeof countRaw === 'string'
+              ? Number.parseInt(countRaw, 10)
+              : 1;
+    return {
+        interval,
+        count: Number.isFinite(count) && count > 0 ? count : 1,
+    };
+}
+
+/** Set / keep currentPeriodStart+End so Reminders can derive payment + cycle dues. */
+export function ensureRecurringPeriodFields(
+    row: {
+        bookingDate?: string | null;
+        createdAt?: string | null;
+        currentPeriodStart?: string | null;
+        currentPeriodEnd?: string | null;
+        serviceDetails?: unknown;
+    },
+    at?: string
+): { currentPeriodStart: string; currentPeriodEnd: string } | null {
+    const details = bookingServiceDetailsRecord(row.serviceDetails);
+    const recurring = isRecurringPricingType(
+        details ? (details.pricing_type ?? details.pricingType)?.toString() : null
+    );
+    if (!recurring) return null;
+
+    const existingStart =
+        typeof row.currentPeriodStart === 'string' ? row.currentPeriodStart.trim() : '';
+    const existingEnd =
+        typeof row.currentPeriodEnd === 'string' ? row.currentPeriodEnd.trim() : '';
+    if (existingStart && existingEnd) {
+        return { currentPeriodStart: existingStart, currentPeriodEnd: existingEnd };
+    }
+
+    const startAt =
+        (typeof at === 'string' && at.trim()) ||
+        (typeof row.bookingDate === 'string' && row.bookingDate.trim()) ||
+        (typeof row.createdAt === 'string' && row.createdAt.trim()) ||
+        '';
+    if (!startAt) return null;
+
+    const { interval, count } = billingIntervalFromDetails(details);
+    const period = computePaidBillingPeriod(startAt, interval, count);
+    row.currentPeriodStart = period.currentPeriodStart;
+    row.currentPeriodEnd = period.currentPeriodEnd;
+    return period;
+}
+
 /**
  * Admin history log from customer/provider detail.
  * Defaults: not completed, not paid (upcoming or pipeline).
  * completed+paid preserves legacy past-hire behavior.
+ * Recurring rows always get a billing period so Reminders can list dues.
  */
 export function applyAdminHistoryBookingFields(
     row: Record<string, unknown>,
@@ -142,6 +205,11 @@ export function applyAdminHistoryBookingFields(
         row.payment_status = 'pending_payment';
     }
 
+    if (recurring) {
+        ensureRecurringPeriodFields(row, at);
+        if (paid) row.nextCycleDue = false;
+    }
+
     if (!completed) {
         row.status = 'pending';
         return { recurring };
@@ -152,27 +220,7 @@ export function applyAdminHistoryBookingFields(
         return { recurring: false };
     }
 
-    const interval =
-        typeof details?.billing_interval === 'string'
-            ? details.billing_interval
-            : typeof details?.billingInterval === 'string'
-              ? details.billingInterval
-              : 'MONTH';
-    const countRaw = details?.billing_interval_count ?? details?.billingIntervalCount;
-    const count =
-        typeof countRaw === 'number'
-            ? countRaw
-            : typeof countRaw === 'string'
-              ? Number.parseInt(countRaw, 10)
-              : 1;
-
-    const period = computePaidBillingPeriod(at, interval, count);
     row.status = 'accepted';
-    if (paid) {
-        row.currentPeriodStart = period.currentPeriodStart;
-        row.currentPeriodEnd = period.currentPeriodEnd;
-        row.nextCycleDue = false;
-    }
     return { recurring: true };
 }
 

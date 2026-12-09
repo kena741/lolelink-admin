@@ -1,6 +1,7 @@
 "use client";
-import React, { useEffect, useMemo, useState, useCallback } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "../../../store/hooks";
 import { fetchProviders, fetchServiceCountsByProvider, archiveProvider, restoreProvider, deleteProvider, updateProvider } from "../../../features/provider/providerSlice";
 import type { Provider } from "@/features/provider/providerSlice";
@@ -51,8 +52,18 @@ import { CreateAppUserModal } from "@/components/CreateAppUserModal";
 import { useAdminPermissions } from "@/hooks/use-admin-permissions";
 import { ServiceTierBadge } from "@/components/ServiceTierBadge";
 import { fetchSettings } from "@/features/settings/settingsSlice";
+import { adminFetch } from "@/lib/admin-api";
+import { formatBookingJobStatusLabel } from "@/lib/booking-status";
+import type { CurrentHireLink, HireLinksPayload } from "@/lib/current-hire";
+import { countReferralsByProvider } from "@/lib/provider-referrals";
+import { providerDisplayName } from "@/lib/booking-worker-options";
 import { cn } from "@/lib/utils";
-import { markAdminListFetched, shouldRefetchAdminList } from "@/lib/admin-list-cache";
+import {
+    markAdminListFetched,
+    readAdminListSearch,
+    shouldRefetchAdminList,
+    writeAdminListSearch,
+} from "@/lib/admin-list-cache";
 import * as XLSX from "xlsx";
 
 const PAGE_SIZE = 20;
@@ -168,15 +179,31 @@ function SegmentGroup<V extends string>({ label, value, options, onChange }: Seg
 
 const ProvidersPage = () => {
     const dispatch = useAppDispatch();
+    const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
     const { canWriteProviders } = useAdminPermissions();
     const { providers, loading, error, serviceCounts } = useAppSelector((state) => state.provider);
+    const providerNameById = useMemo(() => {
+        const map: Record<string, string> = {};
+        for (const provider of providers) {
+            if (!provider.id) continue;
+            map[provider.id] = providerDisplayName(provider);
+        }
+        return map;
+    }, [providers]);
+    const referralCountById = useMemo(
+        () => countReferralsByProvider(providers),
+        [providers]
+    );
 
     type SortKey = "name" | "email" | "services" | "createdAt";
     type SortDir = "asc" | "desc";
     type ViewMode = "grid" | "table";
     const [sortBy, setSortBy] = useState<SortKey>("createdAt");
     const [sortDir, setSortDir] = useState<SortDir>("desc");
-    const [query, setQuery] = useState<string>("");
+    const [query, setQuery] = useState<string>(() => searchParams.get("q") ?? "");
+    const searchHydrated = useRef(false);
     const [viewMode, setViewMode] = useState<ViewMode>("grid");
     const [currentPage, setCurrentPage] = useState(1);
     const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
@@ -200,6 +227,24 @@ const ProvidersPage = () => {
     const [pendingDeleteProviderId, setPendingDeleteProviderId] = useState<string | null>(null);
     const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
+    const [hiredByProviderId, setHiredByProviderId] = useState<Record<string, CurrentHireLink>>({});
+
+    useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            try {
+                const response = await adminFetch("/api/admin/hire-links");
+                const payload = (await response.json()) as HireLinksPayload & { error?: string };
+                if (!response.ok || cancelled) return;
+                setHiredByProviderId(payload.byProviderId ?? {});
+            } catch {
+                if (!cancelled) setHiredByProviderId({});
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     const nonDefaultFilterCount = useMemo(() => {
         let n = 0;
@@ -338,18 +383,31 @@ const ProvidersPage = () => {
     }, [sortedProviders, query]);
 
     function exportToXlsx() {
-        const rows = filtered.map((p) => ({
-            'Full Name': [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(' ') || p.name || '',
-            'Phone': p.phoneNumber ?? p.phone ?? '',
-            'Email': p.email ?? '',
-            'Activation paid': providerActivationPaid(p) ? 'Yes' : 'No',
-            'Service tier max': p.service_tier_max ?? 0,
-            'Services': p.id ? (serviceCounts[p.id] ?? 0) : 0,
-            'Signup source': p.signupSource ?? '',
-            'Provider type': providerTypeKey(p) === 'company' ? 'Company' : 'Individual',
-            'Admin note': p.admin_note ?? '',
-            'Archived': providerIsArchived(p) ? 'Yes' : 'No',
-        }));
+        const rows = filtered.map((p) => {
+            const hiredBy = p.id ? hiredByProviderId[p.id] : undefined;
+            return {
+                "Full Name":
+                    [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(" ") ||
+                    p.name ||
+                    "",
+                Phone: p.phoneNumber ?? p.phone ?? "",
+                Email: p.email ?? "",
+                "Activation paid": providerActivationPaid(p) ? "Yes" : "No",
+                "Service tier max": p.service_tier_max ?? 0,
+                Services: p.id ? (serviceCounts[p.id] ?? 0) : 0,
+                "Hired by": hiredBy?.peerName ?? "",
+                "Hired by status": hiredBy ? formatBookingJobStatusLabel(hiredBy.status) : "",
+                "Referred by":
+                    p.referred_by && providerNameById[p.referred_by]
+                        ? providerNameById[p.referred_by]
+                        : "",
+                Referrals: p.id ? (referralCountById[p.id] ?? 0) : 0,
+                "Signup source": p.signupSource ?? "",
+                "Provider type": providerTypeKey(p) === "company" ? "Company" : "Individual",
+                "Admin note": p.admin_note ?? "",
+                Archived: providerIsArchived(p) ? "Yes" : "No",
+            };
+        });
         const ws = XLSX.utils.json_to_sheet(rows);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Providers');
@@ -428,6 +486,31 @@ const ProvidersPage = () => {
     useEffect(() => {
         setCurrentPage(1);
     }, [query, archiveVisibility, activationFilter, servicesFilter, accountFilter, tierFilter]);
+
+    useEffect(() => {
+        if (!searchHydrated.current) {
+            searchHydrated.current = true;
+            const fromUrl = (searchParams.get("q") ?? "").trim();
+            if (fromUrl) {
+                writeAdminListSearch("providers", fromUrl);
+            } else {
+                const stored = readAdminListSearch("providers");
+                if (stored) {
+                    setQuery(stored);
+                    return;
+                }
+            }
+        }
+        writeAdminListSearch("providers", query);
+        const trimmed = query.trim();
+        const current = (searchParams.get("q") ?? "").trim();
+        if (trimmed === current) return;
+        const next = new URLSearchParams(searchParams.toString());
+        if (trimmed) next.set("q", trimmed);
+        else next.delete("q");
+        const qs = next.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }, [query, pathname, router, searchParams]);
 
     // Calculate statistics
     const stats = useMemo(() => {
@@ -1030,6 +1113,9 @@ const ProvidersPage = () => {
                                                         <ChevronsUpDown className="h-4 w-4 opacity-60" />
                                                     </button>
                                                 </TableHead>
+                                                <TableHead className="font-semibold text-foreground">Hired by</TableHead>
+                                                <TableHead className="font-semibold text-foreground">Referred by</TableHead>
+                                                <TableHead className="font-semibold text-foreground">Referrals</TableHead>
                                                 <TableHead className="font-semibold text-foreground">
                                                     <button 
                                                         className="inline-flex items-center gap-1 transition-colors hover:text-primary" 
@@ -1149,6 +1235,42 @@ const ProvidersPage = () => {
                                                         <TableCell>
                                                             <span className="inline-flex items-center rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
                                                                 {serviceCount}
+                                                            </span>
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            {(() => {
+                                                                const hiredBy = p.id ? hiredByProviderId[p.id] : undefined;
+                                                                if (!hiredBy) return "—";
+                                                                return (
+                                                                    <div className="flex flex-col gap-0.5">
+                                                                        <Link
+                                                                            href={`/admin/customers/${hiredBy.peerId}`}
+                                                                            className="font-medium text-primary hover:underline"
+                                                                        >
+                                                                            {hiredBy.peerName}
+                                                                        </Link>
+                                                                        <span className="text-[11px] text-muted-foreground">
+                                                                            {formatBookingJobStatusLabel(hiredBy.status)}
+                                                                        </span>
+                                                                    </div>
+                                                                );
+                                                            })()}
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            {p.referred_by && providerNameById[p.referred_by] ? (
+                                                                <Link
+                                                                    href={`/admin/providers/${p.referred_by}`}
+                                                                    className="font-medium text-primary hover:underline"
+                                                                >
+                                                                    {providerNameById[p.referred_by]}
+                                                                </Link>
+                                                            ) : (
+                                                                "—"
+                                                            )}
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            <span className="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs font-semibold tabular-nums text-foreground">
+                                                                {p.id ? (referralCountById[p.id] ?? 0) : 0}
                                                             </span>
                                                         </TableCell>
                                                         <TableCell>
@@ -1372,4 +1494,10 @@ const ProvidersPage = () => {
     );
 };
 
-export default ProvidersPage;
+export default function ProvidersPageRoute() {
+    return (
+        <Suspense fallback={<div className="min-h-screen bg-background" />}>
+            <ProvidersPage />
+        </Suspense>
+    );
+}
