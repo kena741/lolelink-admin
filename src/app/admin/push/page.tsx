@@ -9,11 +9,6 @@ import { Input } from '@/components/ui/input';
 import type { BroadcastChannel } from '@/lib/broadcast-notify';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 import { adminFetch } from '@/lib/admin-api';
-import {
-    createAdminNotifyDraft,
-    sendAdminCustomerNotify,
-    sendAdminProviderNotify,
-} from '@/lib/admin-notify';
 
 type ChannelCounts = {
     attempted: number;
@@ -32,6 +27,7 @@ type Result = {
     push?: ChannelCounts;
     sms?: ChannelCounts;
     error?: string;
+    detail?: string;
 };
 
 const CHANNEL_OPTIONS: Array<{ value: BroadcastChannel; label: string; hint: string }> = [
@@ -39,10 +35,6 @@ const CHANNEL_OPTIONS: Array<{ value: BroadcastChannel; label: string; hint: str
     { value: 'sms', label: 'SMS', hint: 'Phone SMS only' },
     { value: 'both', label: 'Both', hint: 'Push and SMS' },
 ];
-
-function emptyCounts(): ChannelCounts {
-    return { attempted: 0, sent: 0, skipped: 0, failed: 0 };
-}
 
 function BroadcastForm({
     title,
@@ -76,81 +68,48 @@ function BroadcastForm({
 
         setSending(true);
         try {
-            // ponytail: BE has no bulk broadcast; fan out via list + /push/notify
-            const listPath =
-                audience === 'provider' ? '/api/admin/providers' : '/api/admin/customers';
-            const listRes = await adminFetch(listPath);
-            if (!listRes.ok) {
+            const broadcastPath =
+                audience === 'provider'
+                    ? '/api/admin/push/providers/broadcast'
+                    : '/api/admin/push/customers/broadcast';
+            const res = await adminFetch(broadcastPath, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: pushTitle.trim(),
+                    body: pushBody.trim(),
+                    route: needsRoute ? route.trim() || undefined : undefined,
+                    channel,
+                    activeOnly: true,
+                }),
+            });
+            const data = (await res.json().catch(() => null)) as Result & {
+                error?: string;
+                detail?: string;
+            } | null;
+            if (!res.ok) {
                 setResult({
                     ok: false,
                     attempted: 0,
                     sent: 0,
                     skipped: 0,
                     failed: 0,
-                    error: 'Could not load recipients',
+                    error: data?.error || data?.detail || 'Could not send broadcast',
                 });
                 return;
             }
-            const listPayload = (await listRes.json()) as {
-                data?: Array<Record<string, unknown>>;
-            };
-            const rows = listPayload.data ?? [];
-            const ids = rows
-                .filter((row) => {
-                    if (audience === 'provider') return row.active !== false;
-                    return !row.archivedAt && !row.archived_at;
-                })
-                .map((row) => String(row.id ?? ''))
-                .filter(Boolean);
-
-            const draft = createAdminNotifyDraft(
-                { title: pushTitle.trim(), body: pushBody.trim() },
-                channel
-            );
-            const notifyRoute = needsRoute ? route.trim() || undefined : undefined;
-            const push = emptyCounts();
-            const sms = emptyCounts();
-            let sent = 0;
-            let failed = 0;
-
-            for (const id of ids) {
-                const outcome =
-                    audience === 'provider'
-                        ? await sendAdminProviderNotify({
-                                providerId: id,
-                                draft,
-                                route: notifyRoute,
-                            })
-                        : await sendAdminCustomerNotify({
-                                customerId: id,
-                                draft,
-                                route: notifyRoute,
-                            });
-                if (channel === 'push' || channel === 'both') push.attempted += 1;
-                if (channel === 'sms' || channel === 'both') sms.attempted += 1;
-                if (outcome.ok) {
-                    sent += 1;
-                    if (channel === 'push' || channel === 'both') push.sent += 1;
-                    if (channel === 'sms' || channel === 'both') sms.sent += 1;
-                } else {
-                    failed += 1;
-                    if (channel === 'push' || channel === 'both') push.failed += 1;
-                    if (channel === 'sms' || channel === 'both') sms.failed += 1;
-                }
-            }
-
             setResult({
-                ok: failed === 0 && ids.length > 0,
-                attempted: ids.length,
-                sent,
-                skipped: 0,
-                failed,
-                channel,
-                push,
-                sms,
-                error: ids.length === 0 ? 'No active recipients' : undefined,
+                ok: data?.ok !== false,
+                attempted: data?.attempted ?? 0,
+                sent: data?.sent ?? 0,
+                skipped: data?.skipped ?? 0,
+                failed: data?.failed ?? 0,
+                channel: data?.channel ?? channel,
+                push: data?.push,
+                sms: data?.sms,
+                error: data?.error,
             });
-            if (failed === 0 && ids.length > 0) {
+            if (data?.ok !== false && (data?.sent ?? 0) > 0) {
                 setPushTitle('');
                 setPushBody('');
             }

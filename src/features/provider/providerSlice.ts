@@ -57,6 +57,7 @@ export interface Provider {
     company_rejection_reason?: string | null;
     admin_note?: string | null;
     signupSource?: string | null;
+    referred_by?: string | null;
 }
 
 export interface ProviderState {

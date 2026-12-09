@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { adminFetch } from '@/lib/admin-api';
 import {
@@ -34,6 +34,7 @@ import {
     ADMIN_UNPAID_SERVICE_TAG,
     isAdminUnpaidService,
 } from '@/lib/service-posting-tiers';
+import { AdminBookingDetailHost } from '@/components/bookings/AdminBookingDetailHost';
 import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { Button } from '@/components/ui/button';
@@ -57,6 +58,16 @@ import {
 } from '@/lib/booking-worker-options';
 import { isRecurringPricingType } from '@/lib/recurring-payments';
 import { cn } from '@/lib/utils';
+import { BookingClearancePanel } from '@/components/bookings/BookingClearancePanel';
+import { ClearancePlanFields } from '@/components/bookings/ClearancePlanFields';
+import { BookingCommissionField } from '@/components/bookings/BookingCommissionField';
+import { BookingHistoryDocsPanel } from '@/components/bookings/BookingHistoryDocsPanel';
+import type {
+    ClearanceMeta,
+    PaymentPlan,
+    RecurringClearanceSuggestion,
+} from '@/lib/booking-admin-commission';
+import type { BookingDocumentSummary } from '@/lib/booking-document-types';
 
 interface ProviderBookingRow {
     id: string;
@@ -80,6 +91,20 @@ interface ProviderBookingRow {
     isPastHire?: boolean;
     note?: string;
     followUp?: string;
+    adminCommission?: number | null;
+    suggestedCommission?: number;
+    prePayment?: boolean;
+    prePaymentPercent?: number | null;
+    prePaymentExtraChargePayment?: boolean;
+    currentPeriodEnd?: string | null;
+    nextCycleDue?: boolean;
+    bookingDocuments?: BookingDocumentSummary[];
+    documentsPresent?: string[];
+    documentsMissing?: string[];
+    fromEreft?: boolean;
+    companyName?: string | null;
+    clearanceMeta?: ClearanceMeta | null;
+    clearanceSuggestion?: RecurringClearanceSuggestion | null;
 }
 
 function providerPhone(provider: Provider): string {
@@ -150,12 +175,16 @@ export function ProviderServiceHistory({
     const [bookingDate, setBookingDate] = useState(todayInputValue);
     const [alreadyCompleted, setAlreadyCompleted] = useState(false);
     const [alreadyPaid, setAlreadyPaid] = useState(false);
-    const [amount, setAmount] = useState('');
+    const [providerSalary, setProviderSalary] = useState('');
+    const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>('half');
     const [note, setNote] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [assigningBookingId, setAssigningBookingId] = useState<string | null>(null);
+    const [docsOpenId, setDocsOpenId] = useState<string | null>(null);
+    const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
+    const [clearanceOpenId, setClearanceOpenId] = useState<string | null>(null);
 
     const loadHistory = useCallback(async () => {
         setLoading(true);
@@ -191,11 +220,11 @@ export function ProviderServiceHistory({
     useEffect(() => {
         void dispatch(fetchHandymen());
         void dispatch(fetchProviders());
+        void dispatch(fetchAllCustomers());
     }, [dispatch]);
 
     useEffect(() => {
         if (!composerOpen) return;
-        void dispatch(fetchAllCustomers());
         void dispatch(fetchProviderServices({ providerId, includeArchived: false }));
     }, [composerOpen, dispatch, providerId]);
 
@@ -261,10 +290,10 @@ export function ProviderServiceHistory({
 
     useEffect(() => {
         if (!serviceId) return;
-        if (amount.trim()) return;
+        if (providerSalary.trim()) return;
         const catalog = servicePriceById[serviceId];
-        if (catalog) setAmount(catalog);
-    }, [serviceId, servicePriceById, amount]);
+        if (catalog) setProviderSalary(catalog);
+    }, [serviceId, servicePriceById, providerSalary]);
 
     const selectedCustomer = useMemo(
         () => customerOptions.find((option) => option.value === customerId),
@@ -278,11 +307,13 @@ export function ProviderServiceHistory({
         services.find((s) => s.id === serviceId)?.pricing_type
     );
 
+    const salaryOk = Number.isFinite(Number(providerSalary)) && Number(providerSalary) >= 0 && providerSalary.trim() !== '';
     const canSubmit =
         canWriteBookings
         && Boolean(customerId)
         && Boolean(serviceId)
         && Boolean(bookingDate)
+        && salaryOk
         && !submitting;
 
     function resetComposer() {
@@ -292,7 +323,8 @@ export function ProviderServiceHistory({
         setNewWorkerName('');
         setNewWorkerPhone('');
         setBookingDate(todayInputValue());
-        setAmount('');
+        setProviderSalary('');
+        setPaymentPlan('half');
         setNote('');
         setAlreadyCompleted(false);
         setAlreadyPaid(false);
@@ -357,13 +389,80 @@ export function ProviderServiceHistory({
         return created.id;
     }
 
+    async function assignCustomer(bookingId: string, nextCustomerId: string) {
+        if (!nextCustomerId) return;
+        setAssigningBookingId(bookingId);
+        try {
+            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    booking_id: bookingId,
+                    customer_id: nextCustomerId,
+                }),
+            });
+            const payload = (await response.json()) as {
+                error?: string;
+                data?: {
+                    customerId?: string | null;
+                    customerName?: string | null;
+                };
+            };
+            if (!response.ok) throw new Error(payload.error || 'Failed to change customer');
+            setItems((prev) =>
+                prev.map((row) =>
+                    row.id === bookingId
+                        ? {
+                              ...row,
+                              customerId: payload.data?.customerId ?? nextCustomerId,
+                              customerName:
+                                  payload.data?.customerName ??
+                                  customerOptions.find((option) => option.value === nextCustomerId)
+                                      ?.label ??
+                                  row.customerName,
+                          }
+                        : row
+                )
+            );
+        } finally {
+            setAssigningBookingId(null);
+        }
+    }
+
     async function assignHandyman(bookingId: string, nextValue: string) {
         setAssigningBookingId(bookingId);
         try {
             const nextHandymanId = await resolveWorkerSelection(nextValue);
-            void nextHandymanId;
-            // ponytail: BE has no admin handyman-assign on provider bookings; provider mobile assign only
-            throw new Error('Handyman assign is not available on the GCP backend yet.');
+            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    booking_id: bookingId,
+                    handyman_id: nextHandymanId,
+                }),
+            });
+            const payload = (await response.json()) as {
+                error?: string;
+                data?: {
+                    handymanId?: string | null;
+                    handymanName?: string | null;
+                    providerMySelf?: boolean;
+                };
+            };
+            if (!response.ok) throw new Error(payload.error || 'Failed to assign handyman');
+            setItems((prev) =>
+                prev.map((row) =>
+                    row.id === bookingId
+                        ? {
+                              ...row,
+                              handymanId: payload.data?.handymanId ?? null,
+                              handymanName: payload.data?.handymanName ?? null,
+                              providerMySelf: payload.data?.providerMySelf ?? !nextHandymanId,
+                          }
+                        : row
+                )
+            );
+            if (nextHandymanId) void dispatch(fetchHandymen());
         } finally {
             setAssigningBookingId(null);
         }
@@ -389,7 +488,7 @@ export function ProviderServiceHistory({
         setSuccessMessage(null);
         try {
             const resolvedHandymanId = await resolveHandymanIdForSubmit();
-            const unitPrice = amount.trim() ? Number(amount.trim()) : undefined;
+            const salary = Number(providerSalary);
             const response = await adminFetch('/api/admin/bookings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -398,7 +497,7 @@ export function ProviderServiceHistory({
                     serviceId,
                     customerId,
                     bookingDate,
-                    unitPrice: Number.isFinite(unitPrice) ? unitPrice : undefined,
+                    unitPrice: Number.isFinite(salary) && salary > 0 ? salary : undefined,
                     description: note.trim() || undefined,
                     paymentPath: alreadyPaid ? 'mark_paid' : 'pay_later',
                 }),
@@ -411,7 +510,38 @@ export function ProviderServiceHistory({
             if (!response.ok) {
                 throw new Error(payload.error || payload.detail || 'Failed to log booking');
             }
+
             const createdId = payload.data?.id;
+            if (createdId && Number.isFinite(salary) && salary > 0) {
+                const clearanceRes = await adminFetch(
+                    `/api/admin/providers/${providerId}/bookings`,
+                    {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            booking_id: createdId,
+                            clearanceMeta: {
+                                providerSalary: salary,
+                                paymentPlan,
+                            },
+                            admin_note: note.trim() || null,
+                            handyman_id: resolvedHandymanId || null,
+                            providerMySelf: !resolvedHandymanId,
+                        }),
+                    }
+                );
+                if (!clearanceRes.ok) {
+                    const clearancePayload = (await clearanceRes.json().catch(() => null)) as {
+                        error?: string;
+                        detail?: string;
+                    } | null;
+                    throw new Error(
+                        clearancePayload?.error ||
+                            clearancePayload?.detail ||
+                            'Booking created but clearance save failed'
+                    );
+                }
+            }
             if (alreadyCompleted && createdId) {
                 const statusRes = await adminFetch(
                     `/api/admin/bookings/${encodeURIComponent(createdId)}/status`,
@@ -433,7 +563,6 @@ export function ProviderServiceHistory({
                     );
                 }
             }
-            void resolvedHandymanId;
 
             const who = selectedCustomer?.label || 'Customer';
             const what = selectedService?.label || 'service';
@@ -474,10 +603,10 @@ export function ProviderServiceHistory({
                     </button>
                     <Link
                         href="/admin/bookings"
-                        className="inline-flex h-9 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-semibold text-indigo-600 transition-colors hover:bg-gray-50"
+                        className="inline-flex h-9 items-center gap-1.5 px-1 text-sm text-gray-500 transition-colors hover:text-indigo-600"
                     >
                         All bookings
-                        <ExternalLink className="h-4 w-4" />
+                        <ExternalLink className="h-3.5 w-3.5" />
                     </Link>
                     {canWriteBookings ? (
                         <Button
@@ -525,19 +654,13 @@ export function ProviderServiceHistory({
                 <div className="overflow-hidden">
                     <form
                         onSubmit={(event) => void handleSubmit(event)}
-                        className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm sm:p-5"
+                        className="border-t border-subtle pt-4"
                     >
-                        <div className="mb-4 flex flex-wrap items-start gap-3">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
-                                <History className="h-5 w-5" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <h3 className="text-base font-semibold text-gray-900">Log booking history</h3>
-                                <p className="mt-0.5 max-w-prose text-sm text-gray-600">
-                                    Sales can register upcoming or past work before it starts. Defaults to unpaid
-                                    and not completed. No wallet credit, SMS, or push.
-                                </p>
-                            </div>
+                        <div className="mb-4">
+                            <h3 className="text-[16px] font-semibold text-primary">Log booking history</h3>
+                            <p className="mt-0.5 max-w-prose text-[14px] text-secondary">
+                                Upcoming or past work. Defaults unpaid / not completed. No wallet, SMS, or push.
+                            </p>
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
@@ -563,7 +686,7 @@ export function ProviderServiceHistory({
                                     onChange={(value) => {
                                         setServiceId(value);
                                         const catalog = servicePriceById[value];
-                                        if (catalog) setAmount(catalog);
+                                        if (catalog) setProviderSalary(catalog);
                                     }}
                                     options={serviceOptions}
                                     placeholder="Select provider service"
@@ -596,20 +719,14 @@ export function ProviderServiceHistory({
                                 />
                                 <p className="mt-1 text-[11px] text-gray-500">Past or upcoming dates allowed.</p>
                             </div>
-                            <div>
-                                <Label htmlFor={`${formId}-amount`}>Amount (ETB)</Label>
-                                <Input
-                                    id={`${formId}-amount`}
-                                    type="number"
-                                    min={0}
-                                    step="0.01"
-                                    inputMode="decimal"
-                                    value={amount}
-                                    onChange={(event) => setAmount(event.target.value)}
-                                    placeholder="Uses service price if empty"
-                                    className="mt-1.5 bg-white"
-                                />
-                            </div>
+                            <ClearancePlanFields
+                                idPrefix={formId}
+                                salary={providerSalary}
+                                paymentPlan={paymentPlan}
+                                disabled={submitting}
+                                onSalaryChange={setProviderSalary}
+                                onPaymentPlanChange={setPaymentPlan}
+                            />
                             <div className="sm:col-span-2">
                                 <SearchSelect
                                     id={`${formId}-handyman`}
@@ -738,45 +855,34 @@ export function ProviderServiceHistory({
                 </div>
             </div>
 
-            <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {[
-                    { label: 'Bookings', value: stats?.bookingCount },
-                    { label: 'Completed', value: stats?.completedCount },
-                    { label: 'Active', value: stats?.activeCount },
-                    { label: 'Customers', value: stats?.uniqueCustomers },
-                ].map((card) => (
-                    <div key={card.label} className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{card.label}</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">
-                            {card.value ?? (loading ? '…' : 0)}
-                        </p>
-                    </div>
-                ))}
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Hired before</p>
-                    <p className="mt-1 text-xl font-bold tabular-nums text-amber-950">
-                        {stats?.hiredBeforeCustomers ?? (loading ? '…' : 0)}
-                    </p>
-                    <p className="mt-1 text-xs text-amber-800">
-                        {stats?.hiredBeforeBookings ?? 0} repeat bookings
-                    </p>
-                </div>
-                <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Completed revenue</p>
-                    <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">
-                        {stats ? formatCurrency(stats.completedRevenue) : loading ? '…' : formatCurrency(0)}
-                    </p>
-                </div>
-            </div>
-
-            {stats?.firstBookingAt || stats?.lastBookingAt ? (
-                <p className="mb-4 text-sm text-gray-600">
-                    First booking {stats.firstBookingAt ? formatAdminDateTimeUtc(stats.firstBookingAt) : '—'}
-                    {' · '}
-                    Last booking {stats.lastBookingAt ? formatAdminDateTimeUtc(stats.lastBookingAt) : '—'}
-                    {stats.rejectedCount > 0 ? ` · ${stats.rejectedCount} rejected` : null}
-                </p>
-            ) : null}
+            <p className="mb-4 text-[14px] leading-relaxed text-gray-600">
+                <span className="font-semibold text-gray-900">{stats?.bookingCount ?? (loading ? '…' : 0)}</span> bookings
+                {' · '}
+                <span className="font-semibold text-gray-900">{stats?.completedCount ?? (loading ? '…' : 0)}</span> completed
+                {' · '}
+                <span className="font-semibold text-gray-900">{stats?.activeCount ?? (loading ? '…' : 0)}</span> active
+                {' · '}
+                <span className="font-semibold text-gray-900">{stats?.uniqueCustomers ?? (loading ? '…' : 0)}</span> customers
+                {' · '}
+                <span className="font-semibold text-gray-900">
+                    {stats?.hiredBeforeCustomers ?? (loading ? '…' : 0)}
+                </span>{' '}
+                hired before ({stats?.hiredBeforeBookings ?? 0} repeats)
+                {' · '}
+                <span className="font-semibold text-gray-900">
+                    {stats ? formatCurrency(stats.completedRevenue) : loading ? '…' : formatCurrency(0)}
+                </span>{' '}
+                completed revenue
+                {stats?.firstBookingAt || stats?.lastBookingAt ? (
+                    <>
+                        {' · '}
+                        first {stats.firstBookingAt ? formatAdminDateTimeUtc(stats.firstBookingAt) : '—'}
+                        {' · '}
+                        last {stats.lastBookingAt ? formatAdminDateTimeUtc(stats.lastBookingAt) : '—'}
+                    </>
+                ) : null}
+                {stats && stats.rejectedCount > 0 ? ` · ${stats.rejectedCount} rejected` : null}
+            </p>
 
             {repeatCustomers.length > 0 ? (
                 <div className="mb-4 overflow-hidden rounded-lg border border-amber-200 bg-white shadow-sm">
@@ -861,31 +967,84 @@ export function ProviderServiceHistory({
 
             {!loading && !error && items.length > 0 ? (
                 <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+                    <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-left">
-                        <thead className="border-b border-gray-200 bg-gray-50">
+                        <thead className="sticky top-0 z-10 border-b border-gray-200 bg-gray-50">
                             <tr>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Date</th>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Customer</th>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Handyman</th>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Service</th>
-                                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wide text-gray-500">Amount</th>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Booking</th>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Payment</th>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">History</th>
-                                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Follow-up</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Date</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Customer</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Worker</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Service</th>
+                                <th className="px-3 py-2.5 text-right text-xs font-bold uppercase tracking-wide text-gray-500">Amount</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Commission</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Down pay</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Docs</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Booking</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Payment</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">History</th>
+                                <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-gray-500">Follow-up</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
                             {items.map((item) => (
-                                <tr key={item.id} className="align-top hover:bg-gray-50/80">
-                                    <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">
+                                <Fragment key={item.id}>
+                                <tr className="align-top hover:bg-gray-50/80">
+                                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-gray-600">
                                         {formatAdminDateTimeUtc(item.createdAt)}
-                                        <p className="mt-1 font-mono text-[11px] text-gray-400">
-                                            #{formatBookingShortId(item.id)}
-                                        </p>
+                                        <div className="mt-1.5 flex items-center gap-2">
+                                            <span className="font-mono text-[11px] text-gray-500">
+                                                #{formatBookingShortId(item.id)}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                className="inline-flex h-7 items-center rounded-md border border-gray-200 bg-white px-2 text-[11px] font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                                                onClick={() => setDetailBookingId(item.id)}
+                                            >
+                                                Open
+                                            </button>
+                                        </div>
                                     </td>
-                                    <td className="px-4 py-3 text-sm text-gray-700">
-                                        {item.customerId ? (
+                                    <td className="min-w-[180px] px-3 py-2.5 text-sm text-gray-700">
+                                        {canWriteBookings ? (
+                                            <div className="flex items-center gap-1.5">
+                                                <SearchSelect
+                                                    id={`${formId}-customer-${item.id}`}
+                                                    label="Customer"
+                                                    hideLabel
+                                                    compact
+                                                    className="min-w-0 flex-1"
+                                                    value={item.customerId || ''}
+                                                    onChange={(value) => {
+                                                        if (!value || value === item.customerId) return;
+                                                        void assignCustomer(item.id, value).catch(
+                                                            (assignError: unknown) => {
+                                                                setError(
+                                                                    assignError instanceof Error
+                                                                        ? assignError.message
+                                                                        : 'Failed to change customer'
+                                                                );
+                                                            }
+                                                        );
+                                                    }}
+                                                    options={customerOptions}
+                                                    placeholder={item.customerName || 'Customer'}
+                                                    searchPlaceholder="Search customers…"
+                                                    emptyMessage="No matches"
+                                                    loading={assigningBookingId === item.id}
+                                                    loadingMessage="Saving…"
+                                                    disabled={assigningBookingId === item.id}
+                                                />
+                                                {item.customerId ? (
+                                                    <Link
+                                                        href={`/admin/customers/${item.customerId}`}
+                                                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-gray-200 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600"
+                                                        aria-label="Open customer"
+                                                    >
+                                                        <ExternalLink className="h-3.5 w-3.5" />
+                                                    </Link>
+                                                ) : null}
+                                            </div>
+                                        ) : item.customerId ? (
                                             <Link
                                                 href={`/admin/customers/${item.customerId}`}
                                                 className="font-medium text-indigo-600 hover:text-indigo-800"
@@ -896,11 +1055,13 @@ export function ProviderServiceHistory({
                                             item.customerName || '—'
                                         )}
                                     </td>
-                                    <td className="min-w-[180px] px-4 py-3">
+                                    <td className="min-w-[180px] px-3 py-2.5">
                                         {canWriteBookings ? (
                                             <SearchSelect
                                                 id={`${formId}-assign-${item.id}`}
                                                 label="Worker"
+                                                hideLabel
+                                                compact
                                                 value={item.handymanId || ''}
                                                 onChange={(value) => {
                                                     void assignHandyman(item.id, value).catch(
@@ -934,24 +1095,107 @@ export function ProviderServiceHistory({
                                                 href="/admin/handyman"
                                                 className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
                                             >
-                                                {item.handymanName || 'Handyman'}
+                                                {item.handymanName || 'Worker'}
                                             </Link>
                                         ) : (
                                             <span className="text-sm text-gray-500">Myself</span>
                                         )}
                                     </td>
-                                    <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                                    <td className="px-3 py-2.5 text-sm font-medium text-gray-900">
                                         {item.serviceName || '—'}
                                     </td>
-                                    <td className="whitespace-nowrap px-4 py-3 text-right text-sm font-semibold tabular-nums text-gray-900">
+                                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-sm font-semibold tabular-nums text-gray-900">
                                         {formatBookingAmount(item.amount)}
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-3 py-2.5">
+                                        {canWriteBookings ? (
+                                            <BookingCommissionField
+                                                actorPath={`/api/admin/providers/${providerId}/bookings`}
+                                                bookingId={item.id}
+                                                adminCommission={item.adminCommission ?? null}
+                                                suggestedCommission={item.suggestedCommission ?? 0}
+                                                onSaved={(value) => {
+                                                    setItems((prev) =>
+                                                        prev.map((row) =>
+                                                            row.id === item.id
+                                                                ? { ...row, adminCommission: value }
+                                                                : row
+                                                        )
+                                                    );
+                                                }}
+                                            />
+                                        ) : (
+                                            <span className="text-sm tabular-nums">
+                                                {item.adminCommission ?? item.suggestedCommission ?? '—'} ETB
+                                            </span>
+                                        )}
+                                    </td>
+                                    <td className="px-3 py-2.5 text-xs text-gray-600">
+                                        {item.clearanceMeta ? (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    className="font-semibold text-indigo-600 hover:text-indigo-800"
+                                                    onClick={() =>
+                                                        setClearanceOpenId((prev) =>
+                                                            prev === item.id ? null : item.id
+                                                        )
+                                                    }
+                                                >
+                                                    {item.clearanceMeta.paymentPlan === 'full'
+                                                        ? '100%'
+                                                        : '50%'}
+                                                    {' · '}
+                                                    {item.clearanceSuggestion?.firstDayDue ??
+                                                        item.clearanceMeta.customerMonthly}{' '}
+                                                    first day
+                                                </button>
+                                                {item.fromEreft ? (
+                                                    <span className="mt-1 block text-[11px] text-secondary">
+                                                        Ereft
+                                                    </span>
+                                                ) : null}
+                                            </>
+                                        ) : item.prePayment ? (
+                                            item.prePaymentPercent != null
+                                                ? `${item.prePaymentPercent}%`
+                                                : 'Yes'
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                className="font-semibold text-indigo-600 hover:text-indigo-800"
+                                                onClick={() =>
+                                                    setClearanceOpenId((prev) =>
+                                                        prev === item.id ? null : item.id
+                                                    )
+                                                }
+                                            >
+                                                Set clearance
+                                            </button>
+                                        )}
+                                    </td>
+                                    <td className="px-3 py-2.5">
+                                        <button
+                                            type="button"
+                                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                                            onClick={() =>
+                                                setDocsOpenId((prev) =>
+                                                    prev === item.id ? null : item.id
+                                                )
+                                            }
+                                        >
+                                            {(item.documentsPresent?.length ?? 0)}/5
+                                            {item.documentsMissing?.length
+                                                ? ` · ${item.documentsMissing.length} missing`
+                                                : ''}
+                                        </button>
+                                    </td>
+                                    <td className="px-3 py-2.5">
                                         <AdminStatusBadge tone={getBookingJobStatusTone(item.status)}>
                                             {formatBookingJobStatusLabel(item.status)}
                                         </AdminStatusBadge>
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-3 py-2.5">
                                         <AdminStatusBadge
                                             tone={getBookingPaymentStatusTone(
                                                 item.paymentStatus,
@@ -980,7 +1224,7 @@ export function ProviderServiceHistory({
                                             )}
                                         </AdminStatusBadge>
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-3 py-2.5">
                                         <div className="flex flex-col items-start gap-1.5">
                                             {item.isPastHire ? (
                                                 <AdminStatusBadge tone="info">Logged</AdminStatusBadge>
@@ -997,25 +1241,25 @@ export function ProviderServiceHistory({
                                             )}
                                         </div>
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-3 py-2.5">
                                         <AdminNoteField
                                             display="text"
                                             value={item.followUp || ''}
                                             disabled={!canWriteBookings}
                                             onSave={async (followUp) => {
-                                                const response = await adminFetch(
-                                                    `/api/admin/bookings/${encodeURIComponent(item.id)}/note`,
+                                                const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`,
                                                     {
                                                         method: 'PATCH',
                                                         headers: { 'Content-Type': 'application/json' },
                                                         body: JSON.stringify({
-                                                            adminNote: followUp || null,
+                                                            booking_id: item.id,
+                                                            admin_note: followUp || null,
                                                         }),
                                                     }
                                                 );
                                                 const payload = (await response.json()) as {
                                                     error?: string;
-                                                    data?: { adminNote?: string | null; followUp?: string };
+                                                    data?: { followUp?: string };
                                                 };
                                                 if (!response.ok) {
                                                     throw new Error(payload.error || 'Failed to save follow-up');
@@ -1025,10 +1269,7 @@ export function ProviderServiceHistory({
                                                         row.id === item.id
                                                             ? {
                                                                   ...row,
-                                                                  followUp:
-                                                                      payload.data?.adminNote ??
-                                                                      payload.data?.followUp ??
-                                                                      followUp,
+                                                                  followUp: payload.data?.followUp ?? followUp,
                                                               }
                                                             : row
                                                     )
@@ -1037,11 +1278,105 @@ export function ProviderServiceHistory({
                                         />
                                     </td>
                                 </tr>
+                                {clearanceOpenId === item.id ? (
+                                    <tr className="bg-gray-50/60">
+                                        <td colSpan={12} className="px-4 py-3">
+                                            <BookingClearancePanel
+                                                actorPath={`/api/admin/providers/${providerId}/bookings`}
+                                                bookingId={item.id}
+                                                fromEreft={item.fromEreft === true}
+                                                companyName={item.companyName}
+                                                clearanceMeta={item.clearanceMeta ?? null}
+                                                clearanceSuggestion={item.clearanceSuggestion ?? null}
+                                                readOnly={!canWriteBookings}
+                                                onSaved={(meta, adminCommission) => {
+                                                    setItems((prev) =>
+                                                        prev.map((row) =>
+                                                            row.id === item.id
+                                                                ? {
+                                                                      ...row,
+                                                                      clearanceMeta: meta,
+                                                                      fromEreft: meta.fromEreft,
+                                                                      adminCommission,
+                                                                      suggestedCommission:
+                                                                          meta.platformFee,
+                                                                      clearanceSuggestion: {
+                                                                          platformFee: meta.platformFee,
+                                                                          customerMonthly:
+                                                                              meta.customerMonthly,
+                                                                          agreementFee:
+                                                                              meta.agreementFeeFirstMonth,
+                                                                          agreementRate:
+                                                                              meta.fromEreft
+                                                                                  ? 0.3
+                                                                                  : 0.15,
+                                                                          firstDayDue:
+                                                                              meta.paymentPlan ===
+                                                                              'half'
+                                                                                  ? meta.customerMonthly *
+                                                                                        0.5 +
+                                                                                    meta.agreementFeeFirstMonth
+                                                                                  : meta.customerMonthly +
+                                                                                    meta.agreementFeeFirstMonth,
+                                                                          biweeklyDue:
+                                                                              meta.customerMonthly * 0.5,
+                                                                          monthStartDue:
+                                                                              meta.customerMonthly,
+                                                                          firstMonthTotal:
+                                                                              meta.customerMonthly +
+                                                                              meta.agreementFeeFirstMonth,
+                                                                      },
+                                                                  }
+                                                                : row
+                                                        )
+                                                    );
+                                                }}
+                                            />
+                                        </td>
+                                    </tr>
+                                ) : null}
+                                {docsOpenId === item.id ? (
+                                    <tr className="bg-gray-50/60">
+                                        <td colSpan={12} className="px-4 py-3">
+                                            <BookingHistoryDocsPanel
+                                                bookingId={item.id}
+                                                documents={item.bookingDocuments ?? []}
+                                                readOnly={!canWriteBookings}
+                                                onChanged={(documents) => {
+                                                    setItems((prev) =>
+                                                        prev.map((row) =>
+                                                            row.id === item.id
+                                                                ? {
+                                                                      ...row,
+                                                                      bookingDocuments: documents,
+                                                                      documentsPresent: documents.map(
+                                                                          (doc) => doc.type
+                                                                      ),
+                                                                      documentsMissing: undefined,
+                                                                  }
+                                                                : row
+                                                        )
+                                                    );
+                                                }}
+                                            />
+                                        </td>
+                                    </tr>
+                                ) : null}
+                                </Fragment>
                             ))}
                         </tbody>
                     </table>
+                    </div>
                 </div>
             ) : null}
+
+            <AdminBookingDetailHost
+                bookingId={detailBookingId}
+                onClose={() => setDetailBookingId(null)}
+                onChanged={() => {
+                    void loadHistory();
+                }}
+            />
         </section>
     );
 }
