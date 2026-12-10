@@ -236,8 +236,7 @@ export async function POST(request: Request) {
                     subCategoryName: label,
                 },
             ],
-            // is_paid = customer paid the mobile "post job request" fee — not booking payment.
-            // Admin-created rows start unpaid unless explicitly marked.
+            // Mobile posts with is_paid=false; true only after a booking from this post is paid.
             is_paid: body.is_paid === true,
             accepted: false,
             status: openForBidding ? 'accepted' : 'pending',

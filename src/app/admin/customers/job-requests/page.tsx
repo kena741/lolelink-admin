@@ -368,7 +368,7 @@ const JobRequestsPage = () => {
                                             <TableHead>Service</TableHead>
                                             <TableHead>Price</TableHead>
                                             <TableHead>Bids</TableHead>
-                                            <TableHead>Posting fee</TableHead>
+                                            <TableHead>Post booking</TableHead>
                                             <TableHead>Status</TableHead>
                                             <TableHead>Created</TableHead>
                                             {canWriteCustomers ? (
@@ -413,9 +413,9 @@ const JobRequestsPage = () => {
                                                     <TableCell>
                                                         <span
                                                             className={`inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold ${item.is_paid === true ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}
-                                                            title="Mobile fee to post a job request — not booking payment"
+                                                            title="True after the customer pays a booking started from this job request (postJobPayment). Posting itself does not require payment."
                                                         >
-                                                            {item.is_paid === true ? 'Fee paid' : 'No fee'}
+                                                            {item.is_paid === true ? 'Booked/paid' : 'Not booked'}
                                                         </span>
                                                     </TableCell>
                                                     <TableCell>
