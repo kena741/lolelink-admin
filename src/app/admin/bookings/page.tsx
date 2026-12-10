@@ -1037,6 +1037,7 @@ const BookingsPage = () => {
                                 canWrite={canWriteBookings}
                                 onOpenBooking={(id) => onOpenDetail(id)}
                                 onCreateFromLooking={(job: LookingJobRequest) => {
+                                    const catalog = job.serviceModelList?.[0];
                                     setCreatePrefill({
                                         customerId: job.customerId ?? undefined,
                                         jobRequestId: job.id,
@@ -1044,6 +1045,8 @@ const BookingsPage = () => {
                                             [job.title, job.description].filter(Boolean).join(' — ') ||
                                             undefined,
                                         price: job.price ?? undefined,
+                                        categoryId: catalog?.categoryId?.trim() || undefined,
+                                        subCategoryId: catalog?.subCategoryId?.trim() || undefined,
                                     });
                                     setCreateOpen(true);
                                 }}

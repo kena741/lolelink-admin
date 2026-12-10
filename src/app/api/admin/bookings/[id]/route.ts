@@ -124,6 +124,8 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
             status?: string;
             admin_note?: string | null;
             hire_stage?: HireStage | string | null;
+            testing_started_at?: string | null;
+            testing_ends_at?: string | null;
             needs_discussion?: boolean;
             job_request_id?: string | null;
             notifyProvider?: boolean;
@@ -145,16 +147,18 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
         const hasHireStage = Object.prototype.hasOwnProperty.call(body, 'hire_stage');
         const hasDiscussion = Object.prototype.hasOwnProperty.call(body, 'needs_discussion');
         const hasJobRequestId = Object.prototype.hasOwnProperty.call(body, 'job_request_id');
+        const hasAdminNote = Object.prototype.hasOwnProperty.call(body, 'admin_note');
+        const hasTestingStarted = Object.prototype.hasOwnProperty.call(body, 'testing_started_at');
+        const hasTestingEnds = Object.prototype.hasOwnProperty.call(body, 'testing_ends_at');
         if (
-            (hasHireStage || hasDiscussion || hasJobRequestId) &&
+            (hasHireStage || hasDiscussion || hasJobRequestId || hasTestingStarted || hasTestingEnds) &&
             !(body.status ?? '').trim() &&
-            !Object.prototype.hasOwnProperty.call(body, 'admin_note') &&
             !Object.prototype.hasOwnProperty.call(body, 'clearanceMeta')
         ) {
             const { data: existing, error: existingError } = await supabaseAdmin
                 .from('booked_service')
                 .select(
-                    'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id'
+                    'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id, admin_note'
                 )
                 .eq('id', id)
                 .maybeSingle();
@@ -194,6 +198,23 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                     patch.hire_stage = null;
                 }
             }
+            // Hire Action may set an explicit trial window (overrides auto 2-day stamp).
+            if (hasTestingStarted) {
+                const raw = typeof body.testing_started_at === 'string' ? body.testing_started_at.trim() : '';
+                patch.testing_started_at = raw || null;
+            }
+            if (hasTestingEnds) {
+                const raw = typeof body.testing_ends_at === 'string' ? body.testing_ends_at.trim() : '';
+                patch.testing_ends_at = raw || null;
+            }
+            if (hasAdminNote) {
+                const nextNote = typeof body.admin_note === 'string' ? body.admin_note.trim() : '';
+                if (nextNote) {
+                    const prev =
+                        typeof existing.admin_note === 'string' ? existing.admin_note.trim() : '';
+                    patch.admin_note = prev ? `${prev}\n${nextNote}` : nextNote;
+                }
+            }
             if (hasDiscussion) {
                 patch.needs_discussion = body.needs_discussion === true;
             }
@@ -208,7 +229,7 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                 .update(patch)
                 .eq('id', id)
                 .select(
-                    'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id'
+                    'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id, admin_note'
                 )
                 .single();
             if (updateError) {

@@ -21,12 +21,28 @@ An accepted or scheduled job linking a customer and provider (or worker) for a s
 _Avoid_: Job Request, opportunity, lead
 
 **Looking**:
-The hire-pipeline stage where a customer still has only a Job Request and no Booking yet — actively seeking a match.
-_Avoid_: Calling Looking a Booking column, inventing placeholder bookings
+The hire-pipeline stage for open match work: Job Requests without a Booking, plus pending Service Offers waiting on a provider response.
+_Avoid_: Calling Looking a Booking column, inventing placeholder bookings, putting accepted offers (already booked) in Looking
+
+**Service Offer**:
+A customer-proposed custom price on a catalog service (`allowsCustomOffer`). Lives in `service_offer` until the provider accepts, rejects, or cancels; accept creates a Booking at `offered_price`.
+_Avoid_: Job Request, treating an accepted offer Booking as still Looking
 
 **Hire stage**:
 Ops progress of a Booking after Looking: Upcoming (to connect), Testing (trial window), or Hired (engaged). Independent of mobile job status and payment status.
 _Avoid_: Overloading booked_service.status, treating payment as hire stage
+
+**Hire Action**:
+A short required step that moves a card between hire stages (or Looking→Booking). The column change is the result of completing the step, not a free label flip.
+_Avoid_: Silent hire_stage PATCH, drag-and-drop stage change with no checklist
+
+**Start testing**:
+The Hire Action from Upcoming → Testing. Requires trial start date and trial end date (default start + 2 days); note is optional.
+_Avoid_: Flipping to Testing with no window, treating payment as a Start testing gate
+
+**Mark hired**:
+The Hire Action into Hired (from Testing or Upcoming). Requires explicit confirm plus a hire note; unpaid payment soft-warns but does not block.
+_Avoid_: Silent hire_stage=hired click, treating payment_completed as the hire gate
 
 **Needs discussion**:
 A flag on a Looking Job Request or a Booking that needs ops conversation, without changing hire stage.

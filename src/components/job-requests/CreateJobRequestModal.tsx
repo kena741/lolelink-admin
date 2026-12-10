@@ -6,14 +6,16 @@ import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect
 import { getCustomerDisplayName } from '@/lib/customer-display';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchAllCustomers } from '@/features/customer/customerSlice';
-import { fetchServices } from '@/features/service/approveServicesSlice';
+import { fetchCategories } from '@/features/category/categorySlice';
+import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
 
 export interface CreateJobRequestPrefill {
     customerId?: string;
     title?: string;
     description?: string;
     price?: string;
-    serviceId?: string;
+    categoryId?: string;
+    subCategoryId?: string;
 }
 
 interface CreateJobRequestModalProps {
@@ -25,14 +27,6 @@ interface CreateJobRequestModalProps {
     lockCustomerId?: string | null;
 }
 
-type ServiceRow = {
-    id?: string;
-    serviceName?: string | null;
-    price?: string | number | null;
-    isArchived?: boolean | null;
-    status?: boolean | null;
-};
-
 export function CreateJobRequestModal({
     open,
     onClose,
@@ -42,11 +36,13 @@ export function CreateJobRequestModal({
 }: CreateJobRequestModalProps) {
     const dispatch = useAppDispatch();
     const customers = useAppSelector((state) => state.customer.customers);
-    const servicesRaw = useAppSelector((state) => state.approveServices.services) as ServiceRow[];
+    const categories = useAppSelector((state) => state.category.categories);
+    const subCategories = useAppSelector((state) => state.subcategory.subCategories);
 
     const lockedCustomerId = (lockCustomerId || prefill?.customerId || '').trim() || null;
     const [customerId, setCustomerId] = useState('');
-    const [serviceId, setServiceId] = useState('');
+    const [categoryId, setCategoryId] = useState('');
+    const [subCategoryId, setSubCategoryId] = useState('');
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [price, setPrice] = useState('');
@@ -57,13 +53,15 @@ export function CreateJobRequestModal({
     useEffect(() => {
         if (!open) return;
         dispatch(fetchAllCustomers());
-        dispatch(fetchServices());
+        dispatch(fetchCategories());
+        dispatch(fetchSubCategories());
     }, [dispatch, open]);
 
     useEffect(() => {
         if (!open) return;
         setCustomerId(lockedCustomerId || prefill?.customerId || '');
-        setServiceId(prefill?.serviceId || '');
+        setCategoryId(prefill?.categoryId || '');
+        setSubCategoryId(prefill?.subCategoryId || '');
         setTitle(prefill?.title || '');
         setDescription(prefill?.description || '');
         setPrice(prefill?.price || '');
@@ -72,22 +70,19 @@ export function CreateJobRequestModal({
         setBusy(false);
     }, [open, lockedCustomerId, prefill]);
 
-    const selectedService = useMemo(
-        () => servicesRaw.find((service) => service.id === serviceId) ?? null,
-        [servicesRaw, serviceId]
+    const selectedSubCategory = useMemo(
+        () => subCategories.find((sub) => sub.id === subCategoryId) ?? null,
+        [subCategories, subCategoryId]
     );
 
     useEffect(() => {
-        if (!open || !selectedService) return;
-        if (!title.trim() && selectedService.serviceName) {
-            setTitle(String(selectedService.serviceName));
+        if (!open || !selectedSubCategory) return;
+        if (!title.trim() && selectedSubCategory.subCategoryName) {
+            setTitle(selectedSubCategory.subCategoryName);
         }
-        if (!price.trim() && selectedService.price != null && String(selectedService.price).trim()) {
-            setPrice(String(selectedService.price).replace(/[^\d.]/g, ''));
-        }
-        // ponytail: only seed empty fields when service changes
+        // ponytail: seed title only when subcategory changes
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, serviceId]);
+    }, [open, subCategoryId]);
 
     const customerOptions = useMemo<SearchSelectOption[]>(() => {
         return (customers ?? [])
@@ -104,18 +99,27 @@ export function CreateJobRequestModal({
             .filter((option) => option.value);
     }, [customers]);
 
-    const serviceOptions = useMemo<SearchSelectOption[]>(() => {
-        return servicesRaw
-            .filter((service) => service.id && service.isArchived !== true && service.status !== false)
-            .map((service) => ({
-                value: String(service.id),
-                label: `${service.serviceName || 'Untitled'}${
-                    service.price != null && String(service.price).trim()
-                        ? ` · ${service.price}`
-                        : ''
-                }`,
-            }));
-    }, [servicesRaw]);
+    const categoryOptions = useMemo<SearchSelectOption[]>(
+        () =>
+            categories
+                .filter((category) => category.active !== false)
+                .map((category) => ({
+                    value: category.id,
+                    label: category.categoryName,
+                })),
+        [categories]
+    );
+
+    const subCategoryOptions = useMemo<SearchSelectOption[]>(
+        () =>
+            subCategories
+                .filter((sub) => !categoryId || sub.categoryId === categoryId)
+                .map((sub) => ({
+                    value: sub.id,
+                    label: sub.subCategoryName,
+                })),
+        [subCategories, categoryId]
+    );
 
     if (!open) return null;
 
@@ -125,8 +129,8 @@ export function CreateJobRequestModal({
             setError('Customer is required');
             return;
         }
-        if (!serviceId.trim()) {
-            setError('Service is required');
+        if (!subCategoryId.trim()) {
+            setError('Subcategory is required');
             return;
         }
         if (!title.trim()) {
@@ -142,7 +146,8 @@ export function CreateJobRequestModal({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     customerId: nextCustomerId,
-                    serviceId: serviceId.trim(),
+                    categoryId: categoryId.trim() || undefined,
+                    subCategoryId: subCategoryId.trim(),
                     title: title.trim(),
                     description: description.trim(),
                     price: price.trim(),
@@ -196,15 +201,31 @@ export function CreateJobRequestModal({
                         )}
                     </div>
                     <div>
-                        <p className="mb-1 text-sm font-medium text-gray-700">Service</p>
+                        <p className="mb-1 text-sm font-medium text-gray-700">Category</p>
                         <SearchSelect
-                            id="create-jr-service"
-                            label="Service"
+                            id="create-jr-category"
+                            label="Category"
                             hideLabel
-                            value={serviceId}
-                            onChange={setServiceId}
-                            options={serviceOptions}
-                            placeholder="Select service"
+                            value={categoryId}
+                            onChange={(next) => {
+                                setCategoryId(next);
+                                setSubCategoryId('');
+                            }}
+                            options={categoryOptions}
+                            placeholder="Select category"
+                        />
+                    </div>
+                    <div>
+                        <p className="mb-1 text-sm font-medium text-gray-700">Subcategory</p>
+                        <SearchSelect
+                            id="create-jr-subcategory"
+                            label="Subcategory"
+                            hideLabel
+                            value={subCategoryId}
+                            onChange={setSubCategoryId}
+                            options={subCategoryOptions}
+                            placeholder={categoryId ? 'Select subcategory' : 'Select category first'}
+                            disabled={!categoryId}
                         />
                     </div>
                     <label className="block text-sm font-medium text-gray-700">

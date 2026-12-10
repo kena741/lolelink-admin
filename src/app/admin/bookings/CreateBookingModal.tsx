@@ -196,6 +196,8 @@ export interface CreateBookingPrefill {
     jobRequestId?: string;
     description?: string;
     price?: string;
+    categoryId?: string;
+    subCategoryId?: string;
 }
 
 interface CreateBookingModalProps {
@@ -417,6 +419,9 @@ export function CreateBookingModal({ open, onClose, onCreated, prefill = null }:
         if (prefill?.description) setDescription(prefill.description);
         if (prefill?.price) setUnitPriceInput(String(prefill.price).replace(/[^\d.]/g, ''));
         setJobRequestId(prefill?.jobRequestId?.trim() || null);
+        // Looking → booking: map catalog label from the job request
+        if (prefill?.categoryId) setCategoryId(prefill.categoryId);
+        if (prefill?.subCategoryId) setSubCategoryId(prefill.subCategoryId);
     }, [open, prefill]);
 
     const allServices = useMemo(

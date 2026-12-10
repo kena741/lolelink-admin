@@ -368,7 +368,7 @@ const JobRequestsPage = () => {
                                             <TableHead>Service</TableHead>
                                             <TableHead>Price</TableHead>
                                             <TableHead>Bids</TableHead>
-                                            <TableHead>Payment</TableHead>
+                                            <TableHead>Posting fee</TableHead>
                                             <TableHead>Status</TableHead>
                                             <TableHead>Created</TableHead>
                                             {canWriteCustomers ? (
@@ -411,8 +411,11 @@ const JobRequestsPage = () => {
                                                     <TableCell>{formatBookingAmount(item.price)}</TableCell>
                                                     <TableCell>{bidsCount}</TableCell>
                                                     <TableCell>
-                                                        <span className={`inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold ${item.is_paid === true ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                                                            {item.is_paid === true ? 'Paid' : 'Unpaid'}
+                                                        <span
+                                                            className={`inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold ${item.is_paid === true ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}
+                                                            title="Mobile fee to post a job request — not booking payment"
+                                                        >
+                                                            {item.is_paid === true ? 'Fee paid' : 'No fee'}
                                                         </span>
                                                     </TableCell>
                                                     <TableCell>

@@ -134,7 +134,9 @@ interface CreateJobRequestBody {
     title?: string;
     description?: string;
     price?: string;
-    serviceId?: string;
+    /** Looking picks a catalog label, not a booked service. */
+    subCategoryId?: string;
+    categoryId?: string;
     /** When true, status=accepted so providers can bid (Looking). */
     openForBidding?: boolean;
     needs_discussion?: boolean;
@@ -167,10 +169,11 @@ export async function POST(request: Request) {
         const title = (body.title || '').trim();
         const description = (body.description || '').trim();
         const price = (body.price || '').trim();
-        const serviceId = (body.serviceId || '').trim();
+        const subCategoryId = (body.subCategoryId || '').trim();
+        const categoryIdBody = (body.categoryId || '').trim();
         if (!customerId) return NextResponse.json({ error: 'customerId is required' }, { status: 400 });
         if (!title) return NextResponse.json({ error: 'title is required' }, { status: 400 });
-        if (!serviceId) return NextResponse.json({ error: 'serviceId is required' }, { status: 400 });
+        if (!subCategoryId) return NextResponse.json({ error: 'subCategoryId is required' }, { status: 400 });
 
         const { data: customer, error: customerError } = await supabaseAdmin
             .from('customer')
@@ -181,29 +184,32 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: customerError.message || 'Failed to fetch customer' }, { status: 500 });
         if (!customer) return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
 
-        const { data: service, error: serviceError } = await supabaseAdmin
-            .from('service')
-            .select('id, serviceName, price, description, provider_id, categoryId, subCategoryId')
-            .eq('id', serviceId)
+        const { data: subCategory, error: subCategoryError } = await supabaseAdmin
+            .from('sub_category')
+            .select('id, subCategoryName, categoryId')
+            .eq('id', subCategoryId)
             .maybeSingle();
-        if (serviceError)
-            return NextResponse.json({ error: serviceError.message || 'Failed to fetch service' }, { status: 500 });
-        if (!service) return NextResponse.json({ error: 'Service not found' }, { status: 404 });
+        if (subCategoryError)
+            return NextResponse.json(
+                { error: subCategoryError.message || 'Failed to fetch subcategory' },
+                { status: 500 }
+            );
+        if (!subCategory) return NextResponse.json({ error: 'Subcategory not found' }, { status: 404 });
 
-        const serviceRow = service as {
+        const subRow = subCategory as {
             id: string;
-            serviceName?: string | null;
-            price?: string | number | null;
-            description?: string | null;
-            provider_id?: string | null;
+            subCategoryName?: string | null;
             categoryId?: string | null;
-            subCategoryId?: string | null;
         };
-        const servicePrice =
-            price ||
-            (serviceRow.price != null && String(serviceRow.price).trim()
-                ? String(serviceRow.price).trim()
-                : '');
+        const categoryId = categoryIdBody || (subRow.categoryId ?? '').trim() || null;
+        if (categoryIdBody && subRow.categoryId && categoryIdBody !== subRow.categoryId) {
+            return NextResponse.json(
+                { error: 'subCategoryId does not belong to categoryId' },
+                { status: 400 }
+            );
+        }
+
+        const label = (subRow.subCategoryName || '').trim() || 'Untitled';
         const openForBidding = body.openForBidding === true;
         const id = crypto.randomUUID();
         const row: Record<string, unknown> = {
@@ -211,25 +217,28 @@ export async function POST(request: Request) {
             customerId,
             title,
             description,
-            price: servicePrice,
-            serviceId: serviceRow.id,
+            price,
+            // Looking is not a booking — no marketplace service yet.
+            serviceId: null,
             providerId: null,
             handymanId: null,
             bidPrice: null,
             bidList: [],
             serviceModelList: [
                 {
-                    id: serviceRow.id,
-                    serviceName: serviceRow.serviceName ?? '',
-                    price: serviceRow.price != null ? String(serviceRow.price) : '',
-                    description: serviceRow.description ?? '',
-                    provider_id: serviceRow.provider_id ?? null,
-                    categoryId: serviceRow.categoryId ?? null,
-                    subCategoryId: serviceRow.subCategoryId ?? null,
+                    // ponytail: reuse serviceName slot so Looking cards show the subcategory label
+                    id: subRow.id,
+                    serviceName: label,
+                    price: price || '',
+                    description: description || '',
+                    categoryId,
+                    subCategoryId: subRow.id,
+                    subCategoryName: label,
                 },
             ],
-            // Admin-created skips mobile JR fee by default.
-            is_paid: body.is_paid !== false,
+            // is_paid = customer paid the mobile "post job request" fee — not booking payment.
+            // Admin-created rows start unpaid unless explicitly marked.
+            is_paid: body.is_paid === true,
             accepted: false,
             status: openForBidding ? 'accepted' : 'pending',
             needs_discussion: body.needs_discussion === true,
@@ -252,7 +261,8 @@ export async function POST(request: Request) {
             summary: `Created job request ${id}${openForBidding ? ' (open for bidding)' : ''}`,
             metadata: {
                 customer_id: customerId,
-                service_id: serviceRow.id,
+                sub_category_id: subRow.id,
+                category_id: categoryId,
                 title,
                 status: row.status,
             },
