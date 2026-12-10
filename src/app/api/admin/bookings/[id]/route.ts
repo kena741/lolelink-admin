@@ -8,6 +8,11 @@ import {
 import { refundCustomerForRejectedBooking } from '@/lib/booking-payment-side-effects';
 import { sendBookingStatusUpdatedNotifications } from '@/lib/booking-notifications';
 import { formatBookingJobStatusLabel, isBookedServiceStatus } from '@/lib/booking-status';
+import {
+    hireStageUpdatePatch,
+    isHireStage,
+    type HireStage,
+} from '@/lib/booking-hire-stage';
 import { clampCommissionPercent } from '@/lib/booking-admin-commission';
 import {
     buildHistoryFinanceFields,
@@ -118,6 +123,9 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
         const body = (await request.json()) as {
             status?: string;
             admin_note?: string | null;
+            hire_stage?: HireStage | string | null;
+            needs_discussion?: boolean;
+            job_request_id?: string | null;
             notifyProvider?: boolean;
             notifyCustomer?: boolean;
             /** When completing: waive platform fee (provider gets full service). */
@@ -133,6 +141,91 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
             } | null;
             booking_id?: string;
         };
+
+        const hasHireStage = Object.prototype.hasOwnProperty.call(body, 'hire_stage');
+        const hasDiscussion = Object.prototype.hasOwnProperty.call(body, 'needs_discussion');
+        const hasJobRequestId = Object.prototype.hasOwnProperty.call(body, 'job_request_id');
+        if (
+            (hasHireStage || hasDiscussion || hasJobRequestId) &&
+            !(body.status ?? '').trim() &&
+            !Object.prototype.hasOwnProperty.call(body, 'admin_note') &&
+            !Object.prototype.hasOwnProperty.call(body, 'clearanceMeta')
+        ) {
+            const { data: existing, error: existingError } = await supabaseAdmin
+                .from('booked_service')
+                .select(
+                    'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id'
+                )
+                .eq('id', id)
+                .maybeSingle();
+            if (existingError) {
+                const missing =
+                    existingError.message.includes('hire_stage') ||
+                    existingError.message.includes('needs_discussion') ||
+                    existingError.message.includes('job_request_id');
+                return NextResponse.json(
+                    {
+                        error: missing
+                            ? 'Hire pipeline needs migration 20261210093000_booking_hire_stage.sql'
+                            : existingError.message,
+                    },
+                    { status: missing ? 503 : 500 }
+                );
+            }
+            if (!existing) {
+                return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+            }
+
+            const patch: Record<string, unknown> = {};
+            if (hasHireStage) {
+                const next = body.hire_stage;
+                if (next !== null && next !== undefined && !isHireStage(next)) {
+                    return NextResponse.json({ error: 'Invalid hire_stage' }, { status: 400 });
+                }
+                if (isHireStage(next)) {
+                    Object.assign(
+                        patch,
+                        hireStageUpdatePatch(next, {
+                            testing_started_at: existing.testing_started_at,
+                            testing_ends_at: existing.testing_ends_at,
+                        })
+                    );
+                } else if (next === null) {
+                    patch.hire_stage = null;
+                }
+            }
+            if (hasDiscussion) {
+                patch.needs_discussion = body.needs_discussion === true;
+            }
+            if (hasJobRequestId) {
+                const jr =
+                    typeof body.job_request_id === 'string' ? body.job_request_id.trim() : '';
+                patch.job_request_id = jr || null;
+            }
+
+            const { data: updated, error: updateError } = await supabaseAdmin
+                .from('booked_service')
+                .update(patch)
+                .eq('id', id)
+                .select(
+                    'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id'
+                )
+                .single();
+            if (updateError) {
+                return NextResponse.json({ error: updateError.message }, { status: 500 });
+            }
+
+            await logAdminActivity({
+                request,
+                action: 'booking.hire_stage.update',
+                resource_type: 'booked_service',
+                resource_id: id,
+                summary: `Updated booking hire pipeline fields`,
+                metadata: patch,
+            });
+
+            return NextResponse.json({ data: updated });
+        }
 
         const hasClearance = Object.prototype.hasOwnProperty.call(body, 'clearanceMeta');
         if (hasClearance && !(body.status ?? '').trim()) {

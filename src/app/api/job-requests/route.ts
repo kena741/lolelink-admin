@@ -129,17 +129,140 @@ export async function GET(request: Request) {
     }
 }
 
+interface CreateJobRequestBody {
+    customerId?: string;
+    title?: string;
+    description?: string;
+    price?: string;
+    serviceId?: string;
+    /** When true, status=accepted so providers can bid (Looking). */
+    openForBidding?: boolean;
+    needs_discussion?: boolean;
+    is_paid?: boolean;
+}
+
 interface UpdateJobRequestBody {
     id?: string;
     action?: 'accept' | 'reject' | 'pending';
     title?: string;
     description?: string;
     price?: string;
+    needs_discussion?: boolean;
 }
 
 interface DeleteJobRequestBody {
     id?: string;
+    ids?: string[];
     customerId?: string;
+}
+
+export async function POST(request: Request) {
+    const auth = await requireAdminPermission(request, 'customers:write');
+    if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+    const supabaseAdmin = getSupabaseAdminFromRequest(request);
+    try {
+        const body = (await request.json()) as CreateJobRequestBody;
+        const customerId = (body.customerId || '').trim();
+        const title = (body.title || '').trim();
+        const description = (body.description || '').trim();
+        const price = (body.price || '').trim();
+        const serviceId = (body.serviceId || '').trim();
+        if (!customerId) return NextResponse.json({ error: 'customerId is required' }, { status: 400 });
+        if (!title) return NextResponse.json({ error: 'title is required' }, { status: 400 });
+        if (!serviceId) return NextResponse.json({ error: 'serviceId is required' }, { status: 400 });
+
+        const { data: customer, error: customerError } = await supabaseAdmin
+            .from('customer')
+            .select('id')
+            .eq('id', customerId)
+            .maybeSingle();
+        if (customerError)
+            return NextResponse.json({ error: customerError.message || 'Failed to fetch customer' }, { status: 500 });
+        if (!customer) return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
+
+        const { data: service, error: serviceError } = await supabaseAdmin
+            .from('service')
+            .select('id, serviceName, price, description, provider_id, categoryId, subCategoryId')
+            .eq('id', serviceId)
+            .maybeSingle();
+        if (serviceError)
+            return NextResponse.json({ error: serviceError.message || 'Failed to fetch service' }, { status: 500 });
+        if (!service) return NextResponse.json({ error: 'Service not found' }, { status: 404 });
+
+        const serviceRow = service as {
+            id: string;
+            serviceName?: string | null;
+            price?: string | number | null;
+            description?: string | null;
+            provider_id?: string | null;
+            categoryId?: string | null;
+            subCategoryId?: string | null;
+        };
+        const servicePrice =
+            price ||
+            (serviceRow.price != null && String(serviceRow.price).trim()
+                ? String(serviceRow.price).trim()
+                : '');
+        const openForBidding = body.openForBidding === true;
+        const id = crypto.randomUUID();
+        const row: Record<string, unknown> = {
+            id,
+            customerId,
+            title,
+            description,
+            price: servicePrice,
+            serviceId: serviceRow.id,
+            providerId: null,
+            handymanId: null,
+            bidPrice: null,
+            bidList: [],
+            serviceModelList: [
+                {
+                    id: serviceRow.id,
+                    serviceName: serviceRow.serviceName ?? '',
+                    price: serviceRow.price != null ? String(serviceRow.price) : '',
+                    description: serviceRow.description ?? '',
+                    provider_id: serviceRow.provider_id ?? null,
+                    categoryId: serviceRow.categoryId ?? null,
+                    subCategoryId: serviceRow.subCategoryId ?? null,
+                },
+            ],
+            // Admin-created skips mobile JR fee by default.
+            is_paid: body.is_paid !== false,
+            accepted: false,
+            status: openForBidding ? 'accepted' : 'pending',
+            needs_discussion: body.needs_discussion === true,
+            createdAt: new Date().toISOString(),
+        };
+
+        const { data: created, error } = await supabaseAdmin
+            .from('job_request')
+            .insert(row)
+            .select('*')
+            .single();
+        if (error)
+            return NextResponse.json({ error: error.message || 'Failed to create job request' }, { status: 500 });
+
+        await logAdminActivity({
+            request,
+            action: 'create',
+            resource_type: 'job_request',
+            resource_id: id,
+            summary: `Created job request ${id}${openForBidding ? ' (open for bidding)' : ''}`,
+            metadata: {
+                customer_id: customerId,
+                service_id: serviceRow.id,
+                title,
+                status: row.status,
+            },
+        });
+
+        return NextResponse.json({ ok: true, data: created }, { status: 201 });
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'Unexpected error';
+        return NextResponse.json({ error: message }, { status: 500 });
+    }
 }
 
 export async function PATCH(request: Request) {
@@ -155,18 +278,44 @@ export async function PATCH(request: Request) {
 
         const hasAction = Boolean(body.action);
         const hasFields =
-            body.title !== undefined || body.description !== undefined || body.price !== undefined;
+            body.title !== undefined ||
+            body.description !== undefined ||
+            body.price !== undefined ||
+            body.needs_discussion !== undefined;
         if (!hasAction && !hasFields)
             return NextResponse.json({ error: 'action or editable fields are required' }, { status: 400 });
 
         const { data: existing, error: existingError } = await supabaseAdmin
             .from('job_request')
-            .select('id, status, accepted, title, description, price')
+            .select('id, status, accepted, title, description, price, needs_discussion')
             .eq('id', id)
             .maybeSingle();
-        if (existingError)
-            return NextResponse.json({ error: existingError.message || 'Failed to fetch job request' }, { status: 500 });
-        if (!existing)
+        if (existingError) {
+            const missingDiscussion = existingError.message.includes('needs_discussion');
+            if (!missingDiscussion) {
+                return NextResponse.json(
+                    { error: existingError.message || 'Failed to fetch job request' },
+                    { status: 500 }
+                );
+            }
+            // Older DB without column — fetch without it when only non-discussion fields change.
+            if (body.needs_discussion !== undefined && !hasAction && body.title === undefined && body.description === undefined && body.price === undefined) {
+                return NextResponse.json(
+                    { error: 'Needs discussion requires migration 20261210093000_booking_hire_stage.sql' },
+                    { status: 503 }
+                );
+            }
+        }
+        const existingRow =
+            existing ??
+            (
+                await supabaseAdmin
+                    .from('job_request')
+                    .select('id, status, accepted, title, description, price')
+                    .eq('id', id)
+                    .maybeSingle()
+            ).data;
+        if (!existingRow)
             return NextResponse.json({ error: 'Job request not found' }, { status: 404 });
 
         const updatePayload: Record<string, unknown> = {};
@@ -184,6 +333,9 @@ export async function PATCH(request: Request) {
         if (body.title !== undefined) updatePayload.title = body.title.trim();
         if (body.description !== undefined) updatePayload.description = body.description.trim();
         if (body.price !== undefined) updatePayload.price = body.price.trim();
+        if (body.needs_discussion !== undefined) {
+            updatePayload.needs_discussion = body.needs_discussion === true;
+        }
 
         const { error } = await supabaseAdmin
             .from('job_request')
@@ -192,10 +344,10 @@ export async function PATCH(request: Request) {
         if (error)
             return NextResponse.json({ error: error.message || 'Failed to update job request' }, { status: 500 });
 
-        const trackedFields = ['status', 'accepted', 'title', 'description', 'price'];
+        const trackedFields = ['status', 'accepted', 'title', 'description', 'price', 'needs_discussion'];
         const metadata = buildChangeMetadata(
-            existing as Record<string, unknown>,
-            { ...existing, ...updatePayload } as Record<string, unknown>,
+            existingRow as Record<string, unknown>,
+            { ...existingRow, ...updatePayload } as Record<string, unknown>,
             trackedFields
         );
         const changes = Array.isArray(metadata.changes) ? metadata.changes : [];
@@ -232,36 +384,54 @@ export async function DELETE(request: Request) {
     try {
         const body = (await request.json()) as DeleteJobRequestBody;
         const id = (body.id || '').trim();
+        const ids = Array.isArray(body.ids)
+            ? [...new Set(body.ids.map((value) => (typeof value === 'string' ? value.trim() : '')).filter(Boolean))]
+            : [];
         const customerId = (body.customerId || '').trim();
 
-        if (id) {
+        if (ids.length > 0 || id) {
+            const targetIds = ids.length > 0 ? ids : [id];
             const { data: existing, error: existingError } = await supabaseAdmin
                 .from('job_request')
                 .select('id, title')
-                .eq('id', id)
-                .maybeSingle();
+                .in('id', targetIds);
             if (existingError)
                 return NextResponse.json({ error: existingError.message || 'Failed to fetch job request' }, { status: 500 });
-            if (!existing)
+            const found = (existing ?? []) as Array<{ id: string; title?: string | null }>;
+            if (found.length === 0)
                 return NextResponse.json({ error: 'Job request not found' }, { status: 404 });
 
-            const { error } = await supabaseAdmin.from('job_request').delete().eq('id', id);
+            const foundIds = found.map((row) => row.id);
+            const { error } = await supabaseAdmin.from('job_request').delete().in('id', foundIds);
             if (error)
                 return NextResponse.json({ error: error.message || 'Failed to delete job request' }, { status: 500 });
+
+            // Clear Looking→booking links so Kanban does not keep a stale job_request_id.
+            await supabaseAdmin
+                .from('booked_service')
+                .update({ job_request_id: null })
+                .in('job_request_id', foundIds);
 
             await logAdminActivity({
                 request,
                 action: 'delete',
                 resource_type: 'job_request',
-                resource_id: id,
-                summary: `Deleted job request ${id}`,
-                metadata: { title: (existing as { title?: string | null }).title ?? null },
+                resource_id: foundIds.length === 1 ? foundIds[0] : foundIds.join(','),
+                summary:
+                    foundIds.length === 1
+                        ? `Deleted job request ${foundIds[0]}`
+                        : `Permanently deleted ${foundIds.length} job requests`,
+                metadata: {
+                    deleted: foundIds.length,
+                    ids: foundIds,
+                    titles: found.map((row) => row.title ?? null),
+                },
             });
-            return NextResponse.json({ ok: true, deleted: 1 });
+            return NextResponse.json({ ok: true, deleted: foundIds.length });
         }
 
         if (!customerId)
-            return NextResponse.json({ error: 'id or customerId is required' }, { status: 400 });
+            return NextResponse.json({ error: 'id, ids, or customerId is required' }, { status: 400 });
 
         const { data: customer, error: customerError } = await supabaseAdmin
             .from('customer')

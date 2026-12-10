@@ -35,6 +35,7 @@ import {
 } from '@/lib/booking-status';
 import type { ServiceHistoryStats } from '@/lib/provider-service-history';
 import { AdminBookingDetailHost } from '@/components/bookings/AdminBookingDetailHost';
+import { CreateJobRequestModal } from '@/components/job-requests/CreateJobRequestModal';
 import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { Button } from '@/components/ui/button';
@@ -123,7 +124,7 @@ function todayInputValue(): string {
 
 export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryProps) {
     const dispatch = useAppDispatch();
-    const { canWriteBookings } = useAdminPermissions();
+    const { canWriteBookings, canWriteCustomers } = useAdminPermissions();
     const formId = useId();
     const { providers, services, servicesLoading, loading: providersLoading } = useAppSelector(
         (state) => state.provider
@@ -155,6 +156,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     const [docsOpenId, setDocsOpenId] = useState<string | null>(null);
     const [clearanceOpenId, setClearanceOpenId] = useState<string | null>(null);
     const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
+    const [createJobRequestOpen, setCreateJobRequestOpen] = useState(false);
 
     const loadHistory = useCallback(async () => {
         setLoading(true);
@@ -535,6 +537,17 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                         All bookings
                         <ExternalLink className="h-3.5 w-3.5" />
                     </Link>
+                    {canWriteCustomers ? (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setCreateJobRequestOpen(true)}
+                            className="h-9 gap-2"
+                        >
+                            <Plus className="h-4 w-4" />
+                            Add job request
+                        </Button>
+                    ) : null}
                     {canWriteBookings ? (
                         <Button
                             type="button"
@@ -1279,6 +1292,17 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                     void loadHistory();
                 }}
             />
+
+            {canWriteCustomers ? (
+                <CreateJobRequestModal
+                    open={createJobRequestOpen}
+                    lockCustomerId={customerId}
+                    onClose={() => setCreateJobRequestOpen(false)}
+                    onCreated={() => {
+                        setSuccessMessage('Job request created. It appears under Job requests and Looking on Bookings.');
+                    }}
+                />
+            ) : null}
         </section>
     );
 }

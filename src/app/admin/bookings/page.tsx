@@ -14,9 +14,11 @@ import {
 import { AdminFilterSelect } from "@/components/admin/AdminFilterSelect";
 import { AdminListPagination } from "@/components/admin/AdminListPagination";
 import type { BookedService } from "@/features/bookedService/bookedServiceSlice";
-import { CreateBookingModal } from "./CreateBookingModal";
+import { CreateBookingModal, type CreateBookingPrefill } from "./CreateBookingModal";
+import { CreateJobRequestModal } from "@/components/job-requests/CreateJobRequestModal";
 import { BookingDetailModal } from "./BookingDetailModal";
 import { BookingsTable } from "./BookingsTable";
+import { BookingsKanban, type LookingJobRequest } from "./BookingsKanban";
 import { useIsLocalhost } from "@/hooks/use-is-localhost";
 import { useAdminPermissions } from "@/hooks/use-admin-permissions";
 import {
@@ -312,10 +314,15 @@ const BookingDebugModal: React.FC<{
 const BookingsPage = () => {
     const dispatch = useAppDispatch();
     const isLocalhost = useIsLocalhost();
-    const { canWriteBookings } = useAdminPermissions();
+    const { canWriteBookings, canWriteCustomers } = useAdminPermissions();
     const { items, loading, error, single } = useAppSelector((s) => s.bookedService);
     const [open, setOpen] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
+    const [createJobRequestOpen, setCreateJobRequestOpen] = useState(false);
+    const [kanbanRefreshKey, setKanbanRefreshKey] = useState(0);
+    const [createPrefill, setCreatePrefill] = useState<CreateBookingPrefill | null>(null);
+    const [viewMode, setViewMode] = useState<'list' | 'kanban'>('list');
+    const [discussionOnly, setDiscussionOnly] = useState(false);
     const [query, setQuery] = useState("");
     const [jobStatusFilter, setJobStatusFilter] = useState("all");
     const [paymentMethodFilter, setPaymentMethodFilter] = useState("all");
@@ -802,10 +809,51 @@ const BookingsPage = () => {
                             description="Verify payment, update job status, investigate issues"
                             actions={
                                 <>
+                                    <div
+                                        role="tablist"
+                                        aria-label="Bookings view"
+                                        className="inline-flex rounded-md border border-border bg-card p-0.5"
+                                    >
+                                        {(
+                                            [
+                                                { id: 'list' as const, label: 'List' },
+                                                { id: 'kanban' as const, label: 'Kanban' },
+                                            ] as const
+                                        ).map((tab) => (
+                                            <button
+                                                key={tab.id}
+                                                type="button"
+                                                role="tab"
+                                                aria-selected={viewMode === tab.id}
+                                                onClick={() => setViewMode(tab.id)}
+                                                className={cn(
+                                                    'h-8 rounded px-3 text-sm font-medium transition-colors',
+                                                    viewMode === tab.id
+                                                        ? 'bg-primary text-primary-foreground'
+                                                        : 'text-text-secondary hover:bg-muted'
+                                                )}
+                                            >
+                                                {tab.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {canWriteCustomers ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => setCreateJobRequestOpen(true)}
+                                            className={adminHeaderButtonClassName()}
+                                        >
+                                            <Plus className="h-4 w-4" />
+                                            Add job request
+                                        </button>
+                                    ) : null}
                                     {canWriteBookings && (
                                         <button
                                             type="button"
-                                            onClick={() => setCreateOpen(true)}
+                                            onClick={() => {
+                                                setCreatePrefill(null);
+                                                setCreateOpen(true);
+                                            }}
                                             className={adminHeaderButtonClassName()}
                                         >
                                             <Plus className="h-4 w-4" />
@@ -940,6 +988,22 @@ const BookingsPage = () => {
                                         >
                                             Show archived
                                         </button>
+                                        {viewMode === 'kanban' ? (
+                                            <button
+                                                type="button"
+                                                aria-pressed={discussionOnly}
+                                                onClick={() => setDiscussionOnly((value) => !value)}
+                                                className={cn(
+                                                    'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium transition-colors duration-150',
+                                                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                    discussionOnly
+                                                        ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                                        : 'border-border bg-background text-text-primary hover:bg-muted'
+                                                )}
+                                            >
+                                                Needs discussion
+                                            </button>
+                                        ) : null}
                                         {filtersActive ? (
                                             <button
                                                 type="button"
@@ -964,27 +1028,52 @@ const BookingsPage = () => {
                             </div>
                         </section>
 
-                        <BookingsTable
-                            bookings={paginated}
-                            loading={loading}
-                            deletingId={deletingId}
-                            canWriteBookings={canWriteBookings}
-                            isLocalhost={isLocalhost}
-                            onOpenDetail={(id) => onOpenDetail(id)}
-                            onOpenIssues={(id) => onOpenDetail(id, { focusIssues: true })}
-                            onDelete={(id) => void handleDeleteBooking(id)}
-                            onDebug={setDebugBookingId}
-                            onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
-                        />
+                        {viewMode === 'kanban' ? (
+                            <BookingsKanban
+                                key={kanbanRefreshKey}
+                                bookings={filtered}
+                                query={query}
+                                discussionOnly={discussionOnly}
+                                canWrite={canWriteBookings}
+                                onOpenBooking={(id) => onOpenDetail(id)}
+                                onCreateFromLooking={(job: LookingJobRequest) => {
+                                    setCreatePrefill({
+                                        customerId: job.customerId ?? undefined,
+                                        jobRequestId: job.id,
+                                        description:
+                                            [job.title, job.description].filter(Boolean).join(' — ') ||
+                                            undefined,
+                                        price: job.price ?? undefined,
+                                    });
+                                    setCreateOpen(true);
+                                }}
+                                onRefresh={reloadBookings}
+                            />
+                        ) : (
+                            <>
+                                <BookingsTable
+                                    bookings={paginated}
+                                    loading={loading}
+                                    deletingId={deletingId}
+                                    canWriteBookings={canWriteBookings}
+                                    isLocalhost={isLocalhost}
+                                    onOpenDetail={(id) => onOpenDetail(id)}
+                                    onOpenIssues={(id) => onOpenDetail(id, { focusIssues: true })}
+                                    onDelete={(id) => void handleDeleteBooking(id)}
+                                    onDebug={setDebugBookingId}
+                                    onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+                                />
 
-                        <AdminListPagination
-                            page={safePage}
-                            pageSize={pageSize}
-                            totalItems={filtered.length}
-                            totalPages={totalPages}
-                            onPageChange={setCurrentPage}
-                            onPageSizeChange={setPageSize}
-                        />
+                                <AdminListPagination
+                                    page={safePage}
+                                    pageSize={pageSize}
+                                    totalItems={filtered.length}
+                                    totalPages={totalPages}
+                                    onPageChange={setCurrentPage}
+                                    onPageSizeChange={setPageSize}
+                                />
+                            </>
+                        )}
 
                 <BookingDetailModal
                     open={open}
@@ -1019,10 +1108,24 @@ const BookingsPage = () => {
                 {canWriteBookings && (
                 <CreateBookingModal
                     open={createOpen}
-                    onClose={() => setCreateOpen(false)}
+                    prefill={createPrefill}
+                    onClose={() => {
+                        setCreateOpen(false);
+                        setCreatePrefill(null);
+                    }}
                     onCreated={() => reloadBookings()}
                 />
                 )}
+                {canWriteCustomers ? (
+                    <CreateJobRequestModal
+                        open={createJobRequestOpen}
+                        onClose={() => setCreateJobRequestOpen(false)}
+                        onCreated={() => {
+                            setKanbanRefreshKey((value) => value + 1);
+                            void reloadBookings();
+                        }}
+                    />
+                ) : null}
             </AdminShell>
         </>
     );

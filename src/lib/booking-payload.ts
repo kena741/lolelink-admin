@@ -68,6 +68,8 @@ export interface BuildBookingPayloadInput {
     bookingId?: string;
     /** Admin override; defaults to catalog service price. */
     unitPrice?: number | string | null;
+    /** Hire pipeline: link Looking Job Request when converting. */
+    jobRequestId?: string | null;
 }
 
 function readField(row: Record<string, unknown>, keys: string[]): string {
@@ -387,6 +389,8 @@ export async function buildBookingPayload(
         serviceDetails: service,
         createdAt: now,
         taxList: [],
+        hire_stage: 'upcoming',
+        needs_discussion: false,
         ...bookingAutoArchiveFields({
             customer_id: input.customerId,
             provider_id: input.providerId,
@@ -395,6 +399,11 @@ export async function buildBookingPayload(
             lastName,
         }),
     };
+
+    const jobRequestId = (input.jobRequestId ?? '').trim();
+    if (jobRequestId) {
+        row.job_request_id = jobRequestId;
+    }
 
     if (bookingAddress) {
         row.bookingAddress = bookingAddress;

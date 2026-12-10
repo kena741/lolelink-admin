@@ -37,6 +37,7 @@ interface CreateBookingBody {
     coupon_code?: string;
     unit_price?: number | string;
     price?: number | string;
+    job_request_id?: string | null;
 }
 
 function readCustomerName(row: Record<string, unknown>): string {
@@ -209,6 +210,7 @@ export async function POST(request: Request) {
             coupon,
             paymentMode: insertMode,
             unitPrice: body.unit_price ?? body.price,
+            jobRequestId: body.job_request_id,
         });
 
         delete row.payment_id;
@@ -238,11 +240,31 @@ export async function POST(request: Request) {
         const serviceName =
             resolveServiceName((row.serviceDetails ?? {}) as Record<string, unknown>) || 'Service';
 
-        const { data: created, error: upsertError } = await supabaseAdmin
+        let createdResult = await supabaseAdmin
             .from('booked_service')
             .upsert(row, { onConflict: 'id' })
             .select('*')
             .single();
+        // Older DBs without hire pipeline columns — strip and retry once.
+        if (
+            createdResult.error?.message &&
+            /hire_stage|needs_discussion|job_request_id|testing_started_at|testing_ends_at/i.test(
+                createdResult.error.message
+            )
+        ) {
+            const fallback = { ...row };
+            delete fallback.hire_stage;
+            delete fallback.needs_discussion;
+            delete fallback.job_request_id;
+            delete fallback.testing_started_at;
+            delete fallback.testing_ends_at;
+            createdResult = await supabaseAdmin
+                .from('booked_service')
+                .upsert(fallback, { onConflict: 'id' })
+                .select('*')
+                .single();
+        }
+        const { data: created, error: upsertError } = createdResult;
 
         if (upsertError) {
             return NextResponse.json(

@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
+import { CreateJobRequestModal } from '@/components/job-requests/CreateJobRequestModal';
 import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
@@ -69,6 +70,9 @@ const JobRequestsPage = () => {
     const [editingItem, setEditingItem] = useState<JobRequestRow | null>(null);
     const [editForm, setEditForm] = useState<EditFormState>({ title: '', description: '', price: '' });
     const [deleteItem, setDeleteItem] = useState<JobRequestRow | null>(null);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+    const [createOpen, setCreateOpen] = useState(false);
     const [actionBusy, setActionBusy] = useState(false);
 
     async function fetchJobRequests() {
@@ -170,25 +174,39 @@ const JobRequestsPage = () => {
         }
     }
 
-    async function confirmDelete() {
-        if (!deleteItem) return;
+    async function permanentlyDelete(ids: string[]) {
+        const targetIds = [...new Set(ids.map((value) => value.trim()).filter(Boolean))];
+        if (targetIds.length === 0) return;
         setActionBusy(true);
         setError(null);
         try {
             const response = await adminFetch('/api/job-requests', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: deleteItem.id }),
+                body: JSON.stringify(
+                    targetIds.length === 1 ? { id: targetIds[0] } : { ids: targetIds }
+                ),
             });
             const payload = (await response.json()) as { error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to delete job request');
-            setItems((prev) => prev.filter((item) => item.id !== deleteItem.id));
+            setItems((prev) => prev.filter((item) => !targetIds.includes(item.id)));
+            setSelectedIds((prev) => prev.filter((id) => !targetIds.includes(id)));
             setDeleteItem(null);
+            setBulkDeleteOpen(false);
         } catch (error: unknown) {
             setError(error instanceof Error ? error.message : 'Failed to delete job request');
         } finally {
             setActionBusy(false);
         }
+    }
+
+    async function confirmDelete() {
+        if (!deleteItem) return;
+        await permanentlyDelete([deleteItem.id]);
+    }
+
+    async function confirmBulkDelete() {
+        await permanentlyDelete(selectedIds);
     }
 
     const filteredItems = useMemo(() => {
@@ -218,6 +236,24 @@ const JobRequestsPage = () => {
     const safePage = Math.min(currentPage, totalPages);
     const startIdx = (safePage - 1) * pageSize;
     const paginated = filteredItems.slice(startIdx, startIdx + pageSize);
+    const pageIds = useMemo(() => paginated.map((item) => item.id), [paginated]);
+    const allPageSelected =
+        pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+
+    function toggleSelectAllPage() {
+        if (allPageSelected) {
+            setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+            return;
+        }
+        setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+    }
+
+    function toggleSelectOne(id: string) {
+        setSelectedIds((prev) =>
+            prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]
+        );
+    }
+
     useEffect(() => {
         if (currentPage > totalPages) setCurrentPage(totalPages);
     }, [currentPage, totalPages]);
@@ -234,14 +270,40 @@ const JobRequestsPage = () => {
                                 { label: 'Job Requests' },
                             ]}
                             actions={
-                                <button
-                                    type="button"
-                                    onClick={fetchJobRequests}
-                                    className={adminHeaderButtonClassName()}
-                                >
-                                    <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-                                    Refresh
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {canWriteCustomers ? (
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() => setCreateOpen(true)}
+                                            className={adminHeaderButtonClassName()}
+                                        >
+                                            <Plus className="h-4 w-4" />
+                                            Add job request
+                                        </button>
+                                    ) : null}
+                                    {canWriteCustomers && selectedIds.length > 0 ? (
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() => setBulkDeleteOpen(true)}
+                                            className={adminHeaderButtonClassName(
+                                                'border-red-200 text-red-700 hover:bg-red-50'
+                                            )}
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                            Delete permanently ({selectedIds.length})
+                                        </button>
+                                    ) : null}
+                                    <button
+                                        type="button"
+                                        onClick={fetchJobRequests}
+                                        className={adminHeaderButtonClassName()}
+                                    >
+                                        <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+                                        Refresh
+                                    </button>
+                                </div>
                             }
                         />
 
@@ -290,6 +352,17 @@ const JobRequestsPage = () => {
                                 <Table>
                                     <TableHeader>
                                         <TableRow>
+                                            {canWriteCustomers ? (
+                                                <TableHead className="w-10">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={allPageSelected}
+                                                        onChange={toggleSelectAllPage}
+                                                        aria-label="Select all on page"
+                                                        className="h-4 w-4 rounded border-gray-300"
+                                                    />
+                                                </TableHead>
+                                            ) : null}
                                             <TableHead>Title</TableHead>
                                             <TableHead>Customer</TableHead>
                                             <TableHead>Service</TableHead>
@@ -308,8 +381,20 @@ const JobRequestsPage = () => {
                                             const bidsCount = Array.isArray(item.bidList) ? item.bidList.length : 0;
                                             const displayStatus = (item.status || (item.accepted ? 'accepted' : 'pending')).toLowerCase();
                                             const busy = updatingId === item.id || actionBusy;
+                                            const selected = selectedIds.includes(item.id);
                                             return (
                                                 <TableRow key={item.id} className="align-top">
+                                                    {canWriteCustomers ? (
+                                                        <TableCell>
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={selected}
+                                                                onChange={() => toggleSelectOne(item.id)}
+                                                                aria-label={`Select ${item.title || 'job request'}`}
+                                                                className="h-4 w-4 rounded border-gray-300"
+                                                            />
+                                                        </TableCell>
+                                                    ) : null}
                                                     <TableCell className="max-w-70">
                                                         <p className="font-semibold text-gray-900">{item.title || 'Untitled'}</p>
                                                         <p className="mt-1 text-xs text-gray-600">{item.description || 'No description'}</p>
@@ -472,7 +557,7 @@ const JobRequestsPage = () => {
                                     className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
                                     onClick={(event) => event.stopPropagation()}
                                 >
-                                    <h3 className="mb-2 text-lg font-bold text-gray-900">Delete job request</h3>
+                                    <h3 className="mb-2 text-lg font-bold text-gray-900">Delete permanently</h3>
                                     <p className="mb-6 text-sm text-gray-600">
                                         Permanently delete “{deleteItem.title || 'Untitled'}”? This cannot be undone.
                                     </p>
@@ -491,7 +576,53 @@ const JobRequestsPage = () => {
                                             onClick={() => void confirmDelete()}
                                             className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                                         >
-                                            Delete
+                                            Delete permanently
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : null}
+
+                        {canWriteCustomers ? (
+                            <CreateJobRequestModal
+                                open={createOpen}
+                                onClose={() => setCreateOpen(false)}
+                                onCreated={() => {
+                                    void fetchJobRequests();
+                                }}
+                            />
+                        ) : null}
+
+                        {bulkDeleteOpen && canWriteCustomers ? (
+                            <div
+                                className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+                                onClick={() => !actionBusy && setBulkDeleteOpen(false)}
+                            >
+                                <div
+                                    className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+                                    onClick={(event) => event.stopPropagation()}
+                                >
+                                    <h3 className="mb-2 text-lg font-bold text-gray-900">Delete permanently</h3>
+                                    <p className="mb-6 text-sm text-gray-600">
+                                        Permanently delete {selectedIds.length} selected job request
+                                        {selectedIds.length === 1 ? '' : 's'}? This cannot be undone.
+                                    </p>
+                                    <div className="flex justify-end gap-3">
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() => setBulkDeleteOpen(false)}
+                                            className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy || selectedIds.length === 0}
+                                            onClick={() => void confirmBulkDelete()}
+                                            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                                        >
+                                            Delete permanently
                                         </button>
                                     </div>
                                 </div>

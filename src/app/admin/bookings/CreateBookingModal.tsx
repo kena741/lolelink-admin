@@ -191,10 +191,18 @@ function DebugJsonBlock({ title, value }: { title: string; value: unknown }) {
     );
 }
 
+export interface CreateBookingPrefill {
+    customerId?: string;
+    jobRequestId?: string;
+    description?: string;
+    price?: string;
+}
+
 interface CreateBookingModalProps {
     open: boolean;
     onClose: () => void;
     onCreated: () => void;
+    prefill?: CreateBookingPrefill | null;
 }
 
 function customerPhone(customer: Customer): string {
@@ -269,7 +277,7 @@ function isCouponSelectable(coupon: Coupon): boolean {
     return Boolean(coupon.code);
 }
 
-export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingModalProps) {
+export function CreateBookingModal({ open, onClose, onCreated, prefill = null }: CreateBookingModalProps) {
     const dispatch = useAppDispatch();
     const isLocalhost = useIsLocalhost();
     const { customers, loading: customersLoading } = useAppSelector((state) => state.customer);
@@ -306,6 +314,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
     const [chapaDebugTrace, setChapaDebugTrace] = useState<ChapaDebugTrace | null>(null);
     const [showChapaDebug, setShowChapaDebug] = useState(true);
     const [autoVerifyStatus, setAutoVerifyStatus] = useState<string | null>(null);
+    const [jobRequestId, setJobRequestId] = useState<string | null>(null);
     const verifyInFlightRef = useRef(false);
 
     const isChapaPendingError = useCallback((message: string) => {
@@ -404,7 +413,11 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
         const now = new Date();
         now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
         setBookingDate(now.toISOString().slice(0, 16));
-    }, [open]);
+        if (prefill?.customerId) setCustomerId(prefill.customerId);
+        if (prefill?.description) setDescription(prefill.description);
+        if (prefill?.price) setUnitPriceInput(String(prefill.price).replace(/[^\d.]/g, ''));
+        setJobRequestId(prefill?.jobRequestId?.trim() || null);
+    }, [open, prefill]);
 
     const allServices = useMemo(
         () => (allServicesRaw as BookingServiceRow[]).filter((service) => Boolean(service.id)),
@@ -681,6 +694,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
         setSuccessMessage('');
         setChapaDebugTrace(null);
         setShowChapaDebug(true);
+        setJobRequestId(null);
     }
 
     const buildCreateRequestPayload = useCallback((path: PaymentPath): Record<string, unknown> => {
@@ -704,6 +718,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
             },
             coupon_id: selectedCoupon?.id,
             coupon_code: selectedCoupon?.code,
+            ...(jobRequestId ? { job_request_id: jobRequestId } : {}),
             _debug_expected_db: {
                 resolved_payment_mode: apiPaymentMode,
                 status: resolveInitialBookingStatus(apiPaymentMode),
@@ -726,6 +741,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
         landmark,
         selectedCoupon,
         unitPriceInput,
+        jobRequestId,
     ]);
 
     const chapaDebugFormContext = useMemo(
@@ -945,6 +961,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
                     },
                     coupon_id: selectedCoupon?.id,
                     coupon_code: selectedCoupon?.code,
+                    ...(jobRequestId ? { job_request_id: jobRequestId } : {}),
                 })
             ).unwrap();
 

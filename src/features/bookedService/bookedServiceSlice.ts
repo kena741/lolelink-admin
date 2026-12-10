@@ -67,6 +67,11 @@ export interface BookedService {
     currentPeriodEnd?: string | null;
     nextCycleDue?: boolean | null;
     nextCycleNotifiedAt?: string | null;
+    hire_stage?: 'upcoming' | 'testing' | 'hired' | null;
+    testing_started_at?: string | null;
+    testing_ends_at?: string | null;
+    needs_discussion?: boolean | null;
+    job_request_id?: string | null;
 }
 
 interface BookedServiceState {
@@ -417,6 +422,8 @@ export interface CreateBookingInput {
     coupon_code?: string;
     /** Admin custom unit price (ETB); overrides catalog service price. */
     unit_price?: number;
+    /** Looking → Upcoming: link source Job Request. */
+    job_request_id?: string;
 }
 
 interface CreateBookingResponse {

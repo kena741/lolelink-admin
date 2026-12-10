@@ -16,6 +16,22 @@ _Avoid_: Billing (unless referring to customer invoices specifically)
 A customer's posted request for work that providers can bid on, managed as part of customer operations.
 _Avoid_: Contact message, support ticket, booking (a Booking is an accepted/scheduled job)
 
+**Booking**:
+An accepted or scheduled job linking a customer and provider (or worker) for a service.
+_Avoid_: Job Request, opportunity, lead
+
+**Looking**:
+The hire-pipeline stage where a customer still has only a Job Request and no Booking yet — actively seeking a match.
+_Avoid_: Calling Looking a Booking column, inventing placeholder bookings
+
+**Hire stage**:
+Ops progress of a Booking after Looking: Upcoming (to connect), Testing (trial window), or Hired (engaged). Independent of mobile job status and payment status.
+_Avoid_: Overloading booked_service.status, treating payment as hire stage
+
+**Needs discussion**:
+A flag on a Looking Job Request or a Booking that needs ops conversation, without changing hire stage.
+_Avoid_: A fifth Kanban column, parking items out of their stage
+
 **Document verification**:
 Reviewing a provider's uploaded identity/business documents (approve/reject). Owned by Operations Admin via provider verify access.
 _Avoid_: Documents catalog, document types
