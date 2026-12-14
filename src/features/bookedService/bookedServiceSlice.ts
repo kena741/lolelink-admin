@@ -67,7 +67,9 @@ export interface BookedService {
     currentPeriodEnd?: string | null;
     nextCycleDue?: boolean | null;
     nextCycleNotifiedAt?: string | null;
-    hire_stage?: 'upcoming' | 'testing' | 'hired' | null;
+    hire_stage?: 'upcoming' | 'testing' | 'hired' | 'cancelled' | null;
+    /** Stage before cancel; used to restore. */
+    hire_cancelled_from?: 'upcoming' | 'testing' | 'hired' | null;
     testing_started_at?: string | null;
     testing_ends_at?: string | null;
     needs_discussion?: boolean | null;

@@ -1,13 +1,25 @@
 /** Ops hire pipeline on booked_service (Looking stays on job_request). */
 
-export const HIRE_STAGES = ['upcoming', 'testing', 'hired'] as const;
+export const HIRE_STAGES = ['upcoming', 'testing', 'hired', 'cancelled'] as const;
 export type HireStage = (typeof HIRE_STAGES)[number];
+
+/** Active pipeline stages (excludes cancelled). */
+export const ACTIVE_HIRE_STAGES = ['upcoming', 'testing', 'hired'] as const;
+export type ActiveHireStage = (typeof ACTIVE_HIRE_STAGES)[number];
 
 export const HIRE_STAGE_LABELS: Record<HireStage, string> = {
     upcoming: 'Upcoming',
     testing: 'Testing',
     hired: 'Hired',
+    cancelled: 'Cancelled',
 };
+
+export function isActiveHireStage(value: unknown): value is ActiveHireStage {
+    return (
+        typeof value === 'string' &&
+        (ACTIVE_HIRE_STAGES as readonly string[]).includes(value)
+    );
+}
 
 export const TESTING_WINDOW_DAYS = 2;
 
@@ -68,15 +80,30 @@ export function testingCountdownLabel(
 export function hireStageUpdatePatch(
     next: HireStage,
     existing?: {
+        hire_stage?: string | null;
+        hire_cancelled_from?: string | null;
         testing_started_at?: string | null;
         testing_ends_at?: string | null;
     }
 ): Record<string, unknown> {
+    if (next === 'cancelled') {
+        const from = isActiveHireStage(existing?.hire_stage)
+            ? existing.hire_stage
+            : 'upcoming';
+        return { hire_stage: 'cancelled', hire_cancelled_from: from };
+    }
     if (next === 'testing') {
         const hasWindow =
             Boolean(existing?.testing_started_at) && Boolean(existing?.testing_ends_at);
-        if (hasWindow) return { hire_stage: 'testing' };
-        return { hire_stage: 'testing', ...testingWindowFrom() };
+        const base = hasWindow
+            ? { hire_stage: 'testing' as const }
+            : { hire_stage: 'testing' as const, ...testingWindowFrom() };
+        return { ...base, hire_cancelled_from: null };
     }
-    return { hire_stage: next };
+    return { hire_stage: next, hire_cancelled_from: null };
+}
+
+/** Stage to restore when leaving cancelled. */
+export function restoreHireStageFrom(cancelledFrom: unknown): ActiveHireStage {
+    return isActiveHireStage(cancelledFrom) ? cancelledFrom : 'upcoming';
 }
