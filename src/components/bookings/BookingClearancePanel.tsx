@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { ClearancePlanFields } from '@/components/bookings/ClearancePlanFields';
 import { adminFetch } from '@/lib/admin-api';
@@ -11,6 +11,27 @@ import {
     type RecurringClearanceSuggestion,
 } from '@/lib/booking-admin-commission';
 import { Button } from '@/components/ui/button';
+
+function initialSalary(
+    clearanceMeta: ClearanceMeta | null,
+    clearanceSuggestion: RecurringClearanceSuggestion | null
+): string {
+    if (clearanceMeta?.providerSalary != null && clearanceMeta.providerSalary > 0) {
+        return String(clearanceMeta.providerSalary);
+    }
+    // Suggestion is fee/monthly only — derive salary when possible.
+    if (
+        clearanceSuggestion &&
+        clearanceSuggestion.customerMonthly > clearanceSuggestion.platformFee
+    ) {
+        return String(
+            Math.round(
+                (clearanceSuggestion.customerMonthly - clearanceSuggestion.platformFee) * 100
+            ) / 100
+        );
+    }
+    return '';
+}
 
 interface BookingClearancePanelProps {
     actorPath: string;
@@ -33,13 +54,17 @@ export function BookingClearancePanel({
     readOnly = false,
     onSaved,
 }: BookingClearancePanelProps) {
-    const [salary, setSalary] = useState(
-        String(clearanceMeta?.providerSalary ?? clearanceSuggestion?.customerMonthly ?? '')
-    );
+    const [salary, setSalary] = useState(() => initialSalary(clearanceMeta, clearanceSuggestion));
     const [plan, setPlan] = useState<PaymentPlan>(clearanceMeta?.paymentPlan ?? 'half');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const resolvedEreft = clearanceMeta?.fromEreft ?? fromEreft;
+
+    useEffect(() => {
+        setSalary(initialSalary(clearanceMeta, clearanceSuggestion));
+        setPlan(clearanceMeta?.paymentPlan ?? 'half');
+        setError(null);
+    }, [bookingId, clearanceMeta, clearanceSuggestion]);
 
     const live = useMemo(() => {
         const providerSalary = Number(salary);
@@ -99,23 +124,28 @@ export function BookingClearancePanel({
                 onPaymentPlanChange={setPlan}
             />
             {!readOnly ? (
-                <Button
-                    type="button"
-                    className="h-10"
-                    disabled={saving || !live}
-                    onClick={() => void save()}
-                >
-                    {saving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                        <>
-                            <Save className="mr-2 h-4 w-4" />
-                            Save clearance
-                        </>
-                    )}
-                </Button>
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                        type="button"
+                        className="h-10"
+                        disabled={saving || !live}
+                        onClick={() => void save()}
+                    >
+                        {saving ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                            <>
+                                <Save className="mr-2 h-4 w-4" />
+                                Save clearance
+                            </>
+                        )}
+                    </Button>
+                    {clearanceMeta ? (
+                        <p className="text-[12px] text-gray-500">Saved</p>
+                    ) : null}
+                </div>
             ) : null}
-            {error ? <p className="text-[13px] text-accent-error">{error}</p> : null}
+            {error ? <p className="text-[13px] text-red-600">{error}</p> : null}
         </div>
     );
 }

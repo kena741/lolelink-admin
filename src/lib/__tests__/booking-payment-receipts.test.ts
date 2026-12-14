@@ -45,6 +45,21 @@ describe('suggestBankToAdminAllocation', () => {
         expect(a.halfCommission).toBe(500);
         expect(allocationTotal(a)).toBe(9750);
     });
+
+    it('full plan: 100% salary + fee + 15% of job total (16k → 18400)', () => {
+        // full 15000 + full 1000 + 15% of 16000 = 16000 + 2400 = 18400
+        const a = suggestBankToAdminAllocation({
+            jobTotal: 16000,
+            platformFee: 1000,
+            agreementPercent: 15,
+            isFirstMonth: true,
+            paymentPlan: 'full',
+        });
+        expect(a.halfSalary).toBe(15000);
+        expect(a.halfCommission).toBe(1000);
+        expect(a.agreementFee).toBe(2400);
+        expect(allocationTotal(a)).toBe(18400);
+    });
 });
 
 describe('recurringStillOwed', () => {
@@ -69,6 +84,18 @@ describe('recurringStillOwed', () => {
         });
         expect(recurringStillOwed({ jobTotal: 15000, collected: 0, allocation: a })).toBe(
             15000
+        );
+    });
+
+    it('full plan after 18400 collected → still owed 0', () => {
+        const a = suggestBankToAdminAllocation({
+            jobTotal: 16000,
+            platformFee: 1000,
+            agreementPercent: 15,
+            paymentPlan: 'full',
+        });
+        expect(recurringStillOwed({ jobTotal: 16000, collected: 18400, allocation: a })).toBe(
+            0
         );
     });
 });

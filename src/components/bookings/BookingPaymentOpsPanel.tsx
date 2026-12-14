@@ -10,11 +10,16 @@ import {
     suggestBankToAdminAllocation,
     sumReceiptsByRail,
     type BankAllocation,
+    type BankPaymentPlan,
 } from '@/lib/booking-payment-receipts';
 import { formatBookingAmount, formatBookingDateTime, parseBookingAmount } from '@/lib/booking-display';
 import { platformCollectedAmount } from '@/lib/booking-payment-progress';
 import type { ClearanceMeta } from '@/lib/booking-admin-commission';
 import { cn } from '@/lib/utils';
+
+function planFromClearance(meta?: ClearanceMeta | null): BankPaymentPlan {
+    return meta?.paymentPlan === 'full' ? 'full' : 'half';
+}
 
 export function BookingPaymentOpsPanel({
     booking,
@@ -59,8 +64,15 @@ export function BookingPaymentOpsPanel({
     const [receiptRef, setReceiptRef] = useState('');
     const [receiptNote, setReceiptNote] = useState('');
     const [useSuggestedSplit, setUseSuggestedSplit] = useState(true);
+    const [bankSplitPlan, setBankSplitPlan] = useState<BankPaymentPlan>(() =>
+        planFromClearance(clearanceMeta)
+    );
     const [savingReceipt, setSavingReceipt] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        setBankSplitPlan(planFromClearance(clearanceMeta));
+    }, [booking.id, clearanceMeta?.paymentPlan]);
 
     const suggested = useMemo(() => {
         const fee =
@@ -74,6 +86,7 @@ export function BookingPaymentOpsPanel({
             platformFee: fee,
             agreementPercent: fromEreft ? 30 : 15,
             isFirstMonth: true,
+            paymentPlan: bankSplitPlan,
         });
     }, [
         jobTotalInput,
@@ -82,7 +95,16 @@ export function BookingPaymentOpsPanel({
         clearanceMeta?.platformFee,
         clearanceMeta?.fromEreft,
         booking.adminCommission,
+        bankSplitPlan,
     ]);
+    const suggestedTotal = allocationTotal(suggested);
+    const salaryShareLabel = bankSplitPlan === 'full' ? 'full salary' : 'half salary';
+    const feeShareLabel =
+        bankSplitPlan === 'full' ? 'full commission' : 'half commission';
+
+    useEffect(() => {
+        setReceiptAmount(suggestedTotal > 0 ? String(suggestedTotal) : '');
+    }, [booking.id, suggestedTotal]);
     // Still owed = remaining salary + recurring fee; initial % does not shrink it.
     const stillOwed = recurringStillOwed({
         jobTotal,
@@ -299,7 +321,55 @@ export function BookingPaymentOpsPanel({
 
             <div className="mt-5 border-t border-gray-100 pt-4">
                 <p className="text-[12px] font-semibold text-gray-900">Record bank to admin</p>
-                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                <p className="mt-1 text-[12px] text-gray-600">
+                    First collection split follows the plan below. Full = 100% monthly (salary +
+                    fee) + initial % of job total.
+                </p>
+                <div
+                    role="group"
+                    aria-label="Bank first-collection plan"
+                    className="mt-2 grid grid-cols-2 gap-2 sm:max-w-md"
+                >
+                    {(
+                        [
+                            {
+                                value: 'half' as const,
+                                title: 'Half',
+                                detail: '50% salary + 50% fee + initial',
+                            },
+                            {
+                                value: 'full' as const,
+                                title: 'Full',
+                                detail: '100% monthly + initial',
+                            },
+                        ] as const
+                    ).map((option) => {
+                        const selected = bankSplitPlan === option.value;
+                        return (
+                            <button
+                                key={option.value}
+                                type="button"
+                                disabled={readOnly || savingReceipt}
+                                aria-pressed={selected}
+                                onClick={() => setBankSplitPlan(option.value)}
+                                className={cn(
+                                    'rounded-md border px-3 py-2 text-left disabled:opacity-50',
+                                    selected
+                                        ? 'border-gray-900 bg-gray-50 ring-1 ring-gray-900'
+                                        : 'border-gray-200 bg-white'
+                                )}
+                            >
+                                <span className="block text-[13px] font-semibold text-gray-900">
+                                    {option.title}
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-gray-500">
+                                    {option.detail}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <label className="block text-[12px] font-medium text-gray-700">
                         Amount received
                         <input
@@ -343,11 +413,11 @@ export function BookingPaymentOpsPanel({
                         onChange={(e) => setUseSuggestedSplit(e.target.checked)}
                     />
                     <span>
-                        Attach suggested split (half salary{' '}
+                        Attach suggested split ({salaryShareLabel}{' '}
                         {formatBookingAmount(suggested.halfSalary)}, agreement{' '}
-                        {formatBookingAmount(suggested.agreementFee)}, half commission{' '}
+                        {formatBookingAmount(suggested.agreementFee)}, {feeShareLabel}{' '}
                         {formatBookingAmount(suggested.halfCommission)} · total{' '}
-                        {formatBookingAmount(allocationTotal(suggested))})
+                        {formatBookingAmount(suggestedTotal)})
                     </span>
                 </label>
                 <button

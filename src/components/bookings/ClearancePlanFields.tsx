@@ -5,9 +5,11 @@ import {
     suggestRecurringClearance,
     type PaymentPlan,
 } from '@/lib/booking-admin-commission';
+import { formatBookingAmount } from '@/lib/booking-display';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 
 interface ClearancePlanFieldsProps {
     idPrefix: string;
@@ -41,6 +43,7 @@ export function ClearancePlanFields({
         });
     }, [salary, paymentPlan, fromEreft]);
 
+    const agreementPct = live ? Math.round(live.agreementRate * 100) : fromEreft ? 30 : 15;
     const sourceLabel = fromEreft
         ? `Ereft${companyName ? ` · ${companyName}` : ''}`
         : companyName
@@ -49,7 +52,7 @@ export function ClearancePlanFields({
 
     return (
         <div className="space-y-3 sm:col-span-2">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                     <Label htmlFor={`${idPrefix}-salary`}>Provider salary (ETB)</Label>
                     <Input
@@ -61,7 +64,7 @@ export function ClearancePlanFields({
                         value={salary}
                         disabled={disabled}
                         onChange={(event) => onSalaryChange(event.target.value)}
-                        placeholder="What the provider wants"
+                        placeholder="e.g. 15000 — not job total"
                         className="mt-1.5"
                         required
                     />
@@ -74,9 +77,13 @@ export function ClearancePlanFields({
                                 key={option}
                                 type="button"
                                 variant="outline"
-                                className={`h-10 flex-1 ${
-                                    paymentPlan === option ? 'border-strong bg-subtle' : ''
-                                }`}
+                                aria-pressed={paymentPlan === option}
+                                className={cn(
+                                    'h-10 flex-1',
+                                    paymentPlan === option
+                                        ? 'border-gray-900 bg-gray-50 ring-1 ring-gray-900'
+                                        : ''
+                                )}
                                 disabled={disabled}
                                 onClick={() => onPaymentPlanChange(option)}
                             >
@@ -88,30 +95,43 @@ export function ClearancePlanFields({
             </div>
 
             {live ? (
-                <p className="text-[13px] leading-relaxed text-secondary">
-                    Customer monthly <span className="font-semibold text-primary">{live.customerMonthly}</span>
+                <p className="text-[13px] leading-relaxed text-gray-700">
+                    Monthly{' '}
+                    <span className="font-semibold tabular-nums text-gray-900">
+                        {formatBookingAmount(live.customerMonthly)}
+                    </span>
+                    <span className="text-gray-500">
+                        {' '}
+                        (salary + {formatBookingAmount(live.platformFee)} fee)
+                    </span>
                     {' · '}
-                    fee <span className="font-semibold text-primary">{live.platformFee}</span>
+                    agreement{' '}
+                    <span className="font-semibold tabular-nums text-gray-900">
+                        {formatBookingAmount(live.agreementFee)}
+                    </span>
+                    <span className="text-gray-500"> ({agreementPct}% of salary)</span>
                     {' · '}
-                    agreement <span className="font-semibold text-primary">{live.agreementFee}</span>
-                    {' · '}
-                    first day <span className="font-semibold text-primary">{live.firstDayDue}</span>
+                    first day{' '}
+                    <span className="font-semibold tabular-nums text-gray-900">
+                        {formatBookingAmount(live.firstDayDue)}
+                    </span>
                     {paymentPlan === 'half' ? (
                         <>
                             {' · '}
-                            then biweekly <span className="font-semibold text-primary">{live.biweeklyDue}</span>
+                            then biweekly{' '}
+                            <span className="font-semibold tabular-nums text-gray-900">
+                                {formatBookingAmount(live.biweeklyDue)}
+                            </span>
                         </>
                     ) : null}
                     {sourceLabel ? (
-                        <>
-                            {' · '}
-                            <span className="font-medium text-primary">{sourceLabel}</span>
-                        </>
+                        <span className="text-gray-500"> · {sourceLabel}</span>
                     ) : null}
-                    <span className="text-secondary"> ETB</span>
                 </p>
             ) : (
-                <p className="text-[13px] text-secondary">Enter salary to see customer monthly and first-day due.</p>
+                <p className="text-[13px] text-gray-500">
+                    Enter salary (not job total) to see monthly and first-day due.
+                </p>
             )}
         </div>
     );

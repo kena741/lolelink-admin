@@ -815,7 +815,8 @@ export function BookingDetailModal({
         : booking != null
           ? resolveBookingAdminCommissionAmount(booking, commissionConfig)
           : 0;
-    // First bank bundle: 50% salary + 50% recurring fee + 15%/30% of job total (initial commission).
+    const bankPaymentPlan = clearanceMeta?.paymentPlan === 'full' ? 'full' : 'half';
+    // First bank bundle: salary/fee share (50% or 100%) + 15%/30% of job total (initial).
     const firstInstallment =
         bookingIsRecurring && jobTotalAmount != null && jobTotalAmount > 0
             ? suggestBankToAdminAllocation({
@@ -824,6 +825,7 @@ export function BookingDetailModal({
                   platformFee: recurringPlatformFee ?? commissionAmount,
                   agreementPercent: clearanceMeta?.fromEreft === true ? 30 : 15,
                   isFirstMonth: true,
+                  paymentPlan: bankPaymentPlan,
               })
             : null;
     const firstInstallmentTotal = firstInstallment
@@ -1369,7 +1371,9 @@ export function BookingDetailModal({
                         <Section title="Money">
                             <p className="mb-3 text-[12px] leading-snug text-gray-600">
                                 {bookingIsRecurring
-                                    ? 'Job total = salary + recurring fee. First installment = 50% salary + 50% fee + 15% (30% Ereft) of job total. Still owed = remaining salary + recurring fee (initial commission does not reduce it).'
+                                    ? bankPaymentPlan === 'full'
+                                        ? 'Job total = salary + recurring fee. Full-plan first collection = 100% monthly + 15% (30% Ereft) of job total. Still owed = remaining salary + fee after that (usually 0).'
+                                        : 'Job total = salary + recurring fee. Half-plan first installment = 50% salary + 50% fee + 15% (30% Ereft) of job total. Still owed = remaining salary + fee (initial does not reduce it).'
                                     : 'Job total = agreed price. Collected on platform = money actually taken after payment is marked. Platform fee is commission, not the downpayment.'}
                             </p>
                             <dl className="grid gap-x-6 sm:grid-cols-2">
@@ -1443,16 +1447,21 @@ export function BookingDetailModal({
                             {firstInstallment && firstInstallmentTotal != null ? (
                                 <div className="mt-3 rounded-md border border-gray-100 bg-gray-50/80 px-3 py-2 text-[12px] leading-snug text-gray-700">
                                     <p className="font-medium text-gray-800">
-                                        First installment target{' '}
+                                        First collection target{' '}
                                         {formatBookingAmount(firstInstallmentTotal)}
+                                        <span className="ml-1 font-normal text-gray-500">
+                                            · clearance{' '}
+                                            {bankPaymentPlan === 'full' ? 'full' : 'half'} plan
+                                        </span>
                                     </p>
                                     <ul className="mt-1 list-disc space-y-0.5 pl-4">
                                         <li>
-                                            50% salary{' '}
+                                            {bankPaymentPlan === 'full' ? '100%' : '50%'} salary{' '}
                                             {formatBookingAmount(firstInstallment.halfSalary)}
                                         </li>
                                         <li>
-                                            50% recurring commission{' '}
+                                            {bankPaymentPlan === 'full' ? '100%' : '50%'} recurring
+                                            commission{' '}
                                             {formatBookingAmount(firstInstallment.halfCommission)}
                                         </li>
                                         <li>
@@ -1552,8 +1561,8 @@ export function BookingDetailModal({
                                 }
                             >
                                 <p className="mb-3 text-[12px] leading-snug text-gray-600">
-                                    Sets provider salary and how much of each cycle Zemen keeps vs pays
-                                    out. Only for recurring bookings.
+                                    Provider salary + fee = customer monthly. 50% or 100% each
+                                    cycle. Not the same as bank/Chapa collection.
                                 </p>
                                 {clearanceLoading ? (
                                     <p className="text-[13px] text-gray-500">Loading…</p>

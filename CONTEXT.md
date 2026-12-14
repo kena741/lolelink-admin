@@ -80,6 +80,10 @@ _Avoid_: Cycle reminder, auto-charge Telebirr, cron workers
 A provider whose companies row name matches app_settings.commission_tiers.ereftCompanyMatch (default "ereft"). Gets 30% first-month agreement fee instead of 15%.
 _Avoid_: Hard-coded company id, renaming companies for detection
 
+**Clearance**:
+The recurring salary plan on a hire booking (`clearanceMeta`): provider salary, payment plan (half/full), derived customer monthly, platform fee, and first-month agreement fee. Drives payment-due reminders and cycle math. Independent of Money rails (Chapa / bank receipts) and of mobile job status.
+_Avoid_: Treating clearance as “mark paid”, conflating agreement % of salary with bank-to-admin % of job total
+
 **Customer monthly**:
 The single number the customer is told each month: providerSalary + platformFee. Never presented as “salary + fee”.
 _Avoid_: Showing platform fee as a separate customer line item
@@ -112,9 +116,9 @@ _Avoid_: Hybrid settlement cash-to-provider, Chapa totalAmount, mark paid withou
 Off-platform cash the customer pays the provider directly. The remainder after platform/bank collection toward job total.
 _Avoid_: Bank to admin, on-platform collection
 
-**Downpayment**:
-An early partial collection toward job total—often a small on-platform percent at book. On hire, Chapa downpayment + bank-to-admin together often make up the first installment (50% salary + 50% recurring fee + 15%/30% of job total).
-_Avoid_: Calling every bank transfer a downpayment, treating platform slice as separate from the first-installment target
+**Downpayment / first collection**:
+First money taken toward a hire. Half plan: often 50% salary + 50% fee + 15%/30% of job total (may split across Chapa + bank). Full plan: 100% of customer monthly (salary + fee) + the same initial % of job total (e.g. 16k + 2.4k = 18.4k bank). Follows clearance payment plan.
+_Avoid_: Always assuming half split, calling every bank transfer a tiny Chapa-style percent
 
 **Job total**:
 The agreed full price for the booking. For recurring hire, job total = provider salary + recurring platform fee (usually ETB 1,000 / 2,000), i.e. the customer monthly. Ops may change it when provider or pricing renegotiates; independent of how much is already collected.

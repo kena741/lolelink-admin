@@ -1,16 +1,20 @@
 /**
  * Bank-to-admin receipts + allocation helpers.
- * Allocation mirrors ops practice (Bantu): half salary + agreement% of job total + half commission.
+ * First installment: salary share + agreement% of job total + fee share.
+ * Half plan = 50% salary + 50% fee; full plan = 100% salary + 100% fee (+ agreement).
  */
 
 export type PaymentRail = 'platform' | 'bank_to_admin' | 'cash_to_provider';
 
+/** Salary/fee slices of a bank bundle. Field names are historical; values are 50% or 100%. */
 export type BankAllocation = {
     halfSalary: number;
     agreementFee: number;
     halfCommission: number;
     other: number;
 };
+
+export type BankPaymentPlan = 'half' | 'full';
 
 export type PaymentReceipt = {
     id: string;
@@ -73,6 +77,8 @@ export function suggestBankToAdminAllocation(input: {
     platformFee?: number | null;
     agreementPercent?: number | null;
     isFirstMonth?: boolean;
+    /** Clearance payment plan: half = 50% + 50%; full = 100% monthly + agreement. */
+    paymentPlan?: BankPaymentPlan | null;
 }): BankAllocation {
     const jobTotal = Math.max(0, Number(input.jobTotal) || 0);
     const feeRaw = Number(input.platformFee);
@@ -89,9 +95,12 @@ export function suggestBankToAdminAllocation(input: {
     const agreementPercent =
         Number.isFinite(pctRaw) && pctRaw >= 0 ? pctRaw : 15;
     const isFirstMonth = input.isFirstMonth !== false;
+    const fullPlan = input.paymentPlan === 'full';
+    const share = fullPlan ? 1 : 0.5;
 
-    const halfSalary = roundMoney(salary / 2);
-    const halfCommission = roundMoney(platformFee / 2);
+    // ponytail: keep halfSalary/halfCommission keys; store plan share (50% or 100%)
+    const halfSalary = roundMoney(salary * share);
+    const halfCommission = roundMoney(platformFee * share);
     // ponytail: ops quote % of job total on bank bundles; clearance schedule still uses salary
     const agreementFee = isFirstMonth
         ? roundMoney((jobTotal * agreementPercent) / 100)
