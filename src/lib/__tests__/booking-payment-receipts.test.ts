@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     allocationTotal,
+    recurringStillOwed,
     suggestBankToAdminAllocation,
 } from '@/lib/booking-payment-receipts';
 
@@ -29,5 +30,45 @@ describe('suggestBankToAdminAllocation', () => {
         });
         expect(a.agreementFee).toBe(0);
         expect(allocationTotal(a)).toBe(9000);
+    });
+
+    it('derives salary as job total minus fee when salary unset (Emmanuel 15k)', () => {
+        // half of 14000 + 15% of 15000 + half of 1000 = 7000 + 2250 + 500 = 9750
+        const a = suggestBankToAdminAllocation({
+            jobTotal: 15000,
+            platformFee: 1000,
+            agreementPercent: 15,
+            isFirstMonth: true,
+        });
+        expect(a.halfSalary).toBe(7000);
+        expect(a.agreementFee).toBe(2250);
+        expect(a.halfCommission).toBe(500);
+        expect(allocationTotal(a)).toBe(9750);
+    });
+});
+
+describe('recurringStillOwed', () => {
+    it('Emmanuel: after 9750 first installment, still owed is other half (7500)', () => {
+        const a = suggestBankToAdminAllocation({
+            jobTotal: 15000,
+            platformFee: 1000,
+            agreementPercent: 15,
+            isFirstMonth: true,
+        });
+        // 1200 platform + 8550 bank — agreement fee does not shrink salary+fee remainder
+        expect(recurringStillOwed({ jobTotal: 15000, collected: 9750, allocation: a })).toBe(
+            7500
+        );
+    });
+
+    it('nothing collected → full job total', () => {
+        const a = suggestBankToAdminAllocation({
+            jobTotal: 15000,
+            platformFee: 1000,
+            agreementPercent: 15,
+        });
+        expect(recurringStillOwed({ jobTotal: 15000, collected: 0, allocation: a })).toBe(
+            15000
+        );
     });
 });

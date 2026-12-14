@@ -43,10 +43,18 @@ import {
     clampCommissionPercent,
     computePercentCommissionFee,
     parseAdminCommissionConfig,
+    platformFeeFromSalary,
     resolveBookingAdminCommissionAmount,
     suggestBookingCommission,
     type AdminCommissionConfig,
 } from '@/lib/booking-admin-commission';
+import {
+    allocationTotal,
+    parsePaymentReceipts,
+    recurringStillOwed,
+    suggestBankToAdminAllocation,
+    sumReceiptsByRail,
+} from '@/lib/booking-payment-receipts';
 import { computeProviderPayoutWithPercent } from '@/lib/booking-completion-payout';
 
 import { formatDisplayPhone } from '@/lib/phone-display';
@@ -491,7 +499,10 @@ export function BookingDetailModal({
         canSettlePayment && !needsRecollect && !isBookingUnpaid;
 
     const canEditStatus = Boolean(onUpdateStatus) && Boolean(booking?.id);
-    const bookingIsRecurring = booking ? isRecurringBooking(booking) : false;
+    // Hire-pipeline bookings are recurring engagement even before period fields exist.
+    const bookingIsRecurring = booking
+        ? isRecurringBooking(booking) || Boolean(booking.hire_stage)
+        : false;
     const jobIsCompleted = String(booking?.status ?? '')
         .trim()
         .toLowerCase() === 'completed';
@@ -748,8 +759,6 @@ export function BookingDetailModal({
             ? (booking.extraChargeModel as Record<string, unknown>)
             : null;
     const totalAmount = booking ? parseBookingAmount(booking.totalAmount ?? booking.price) : null;
-    const commissionAmount =
-        booking != null ? resolveBookingAdminCommissionAmount(booking, commissionConfig) : 0;
     const isArchived = booking?.is_archived === true;
 
     const paymentStatusArgs = booking
@@ -780,9 +789,66 @@ export function BookingDetailModal({
               price: booking.price,
           })
         : 0;
+    const bankCollected = booking
+        ? sumReceiptsByRail(parsePaymentReceipts(booking.paymentReceipts), 'bank_to_admin')
+        : 0;
+    // Recurring: job total = provider salary + constant platform fee (usually 1k/2k).
+    const recurringPlatformFee = (() => {
+        if (!booking || !bookingIsRecurring || jobTotalAmount == null) return null;
+        const fromClearance = clearanceMeta?.platformFee;
+        if (fromClearance != null && fromClearance > 0) return fromClearance;
+        const stored = parseBookingAmount(booking.adminCommission);
+        if (stored != null && stored > 0) return stored;
+        return platformFeeFromSalary(jobTotalAmount);
+    })();
+    const providerSalaryAmount = (() => {
+        if (!bookingIsRecurring || jobTotalAmount == null) return null;
+        const fromClearance = clearanceMeta?.providerSalary;
+        if (fromClearance != null && fromClearance > 0) return fromClearance;
+        if (recurringPlatformFee != null) {
+            return Math.max(0, Math.round((jobTotalAmount - recurringPlatformFee) * 100) / 100);
+        }
+        return null;
+    })();
+    const commissionAmount = bookingIsRecurring
+        ? recurringPlatformFee ?? 0
+        : booking != null
+          ? resolveBookingAdminCommissionAmount(booking, commissionConfig)
+          : 0;
+    // First bank bundle: 50% salary + 50% recurring fee + 15%/30% of job total (initial commission).
+    const firstInstallment =
+        bookingIsRecurring && jobTotalAmount != null && jobTotalAmount > 0
+            ? suggestBankToAdminAllocation({
+                  jobTotal: jobTotalAmount,
+                  providerSalary: providerSalaryAmount,
+                  platformFee: recurringPlatformFee ?? commissionAmount,
+                  agreementPercent: clearanceMeta?.fromEreft === true ? 30 : 15,
+                  isFirstMonth: true,
+              })
+            : null;
+    const firstInstallmentTotal = firstInstallment
+        ? allocationTotal(firstInstallment)
+        : null;
+    const agreementPercentLabel = clearanceMeta?.fromEreft === true ? 30 : 15;
+    const collectedTowardJob =
+        Math.round((platformCollected + bankCollected) * 100) / 100;
+    // Recurring: still owed = remaining salary + fee (initial % does not shrink that).
+    const stillOwedAmount =
+        jobTotalAmount == null
+            ? null
+            : firstInstallment
+              ? recurringStillOwed({
+                    jobTotal: jobTotalAmount,
+                    collected: collectedTowardJob,
+                    allocation: firstInstallment,
+                })
+              : Math.max(0, Math.round((jobTotalAmount - collectedTowardJob) * 100) / 100);
+    // Hybrid leftover only — not "everything not on platform" for recurring bank collections.
     const cashToProviderAmount =
+        !bookingIsRecurring &&
         booking &&
         !isBookingUnpaid &&
+        unpaidPath === 'hybrid' &&
         jobTotalAmount != null &&
         platformCollected > 0 &&
         jobTotalAmount > platformCollected + 0.009
@@ -1302,9 +1368,9 @@ export function BookingDetailModal({
 
                         <Section title="Money">
                             <p className="mb-3 text-[12px] leading-snug text-gray-600">
-                                Job total = agreed price. Collected on platform = money actually taken
-                                after payment is marked (partial downpayment or full). Platform fee
-                                (e.g. ETB 1,200) is commission, not the customer&apos;s downpayment.
+                                {bookingIsRecurring
+                                    ? 'Job total = salary + recurring fee. First installment = 50% salary + 50% fee + 15% (30% Ereft) of job total. Still owed = remaining salary + recurring fee (initial commission does not reduce it).'
+                                    : 'Job total = agreed price. Collected on platform = money actually taken after payment is marked. Platform fee is commission, not the downpayment.'}
                             </p>
                             <dl className="grid gap-x-6 sm:grid-cols-2">
                                 <MetaRow
@@ -1312,6 +1378,24 @@ export function BookingDetailModal({
                                     value={formatBookingAmount(
                                         booking.price ?? booking.subTotal ?? booking.totalAmount
                                     )}
+                                />
+                                {bookingIsRecurring && providerSalaryAmount != null ? (
+                                    <MetaRow
+                                        label="Provider salary"
+                                        value={formatBookingAmount(providerSalaryAmount)}
+                                    />
+                                ) : null}
+                                <MetaRow
+                                    label={
+                                        bookingIsRecurring
+                                            ? 'Recurring commission'
+                                            : 'Platform fee (commission)'
+                                    }
+                                    value={
+                                        commissionAmount > 0
+                                            ? formatBookingAmount(commissionAmount)
+                                            : '—'
+                                    }
                                 />
                                 <MetaRow
                                     label="Collected on platform"
@@ -1323,20 +1407,24 @@ export function BookingDetailModal({
                                         </span>
                                     }
                                 />
+                                {bookingIsRecurring ? (
+                                    <MetaRow
+                                        label="Collected bank to admin"
+                                        value={formatBookingAmount(bankCollected)}
+                                    />
+                                ) : null}
+                                {stillOwedAmount != null ? (
+                                    <MetaRow
+                                        label="Still owed"
+                                        value={formatBookingAmount(stillOwedAmount)}
+                                    />
+                                ) : null}
                                 {cashToProviderAmount != null ? (
                                     <MetaRow
-                                        label="Cash to provider (rest)"
+                                        label="Cash to provider (hybrid)"
                                         value={formatBookingAmount(cashToProviderAmount)}
                                     />
                                 ) : null}
-                                <MetaRow
-                                    label="Platform fee (commission)"
-                                    value={
-                                        commissionAmount > 0
-                                            ? formatBookingAmount(commissionAmount)
-                                            : '—'
-                                    }
-                                />
                                 <MetaRow
                                     label="Method"
                                     value={
@@ -1352,6 +1440,39 @@ export function BookingDetailModal({
                                     value={bookingIsRecurring ? 'Recurring' : 'One-time'}
                                 />
                             </dl>
+                            {firstInstallment && firstInstallmentTotal != null ? (
+                                <div className="mt-3 rounded-md border border-gray-100 bg-gray-50/80 px-3 py-2 text-[12px] leading-snug text-gray-700">
+                                    <p className="font-medium text-gray-800">
+                                        First installment target{' '}
+                                        {formatBookingAmount(firstInstallmentTotal)}
+                                    </p>
+                                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                                        <li>
+                                            50% salary{' '}
+                                            {formatBookingAmount(firstInstallment.halfSalary)}
+                                        </li>
+                                        <li>
+                                            50% recurring commission{' '}
+                                            {formatBookingAmount(firstInstallment.halfCommission)}
+                                        </li>
+                                        <li>
+                                            {agreementPercentLabel}% of job total (initial){' '}
+                                            {formatBookingAmount(firstInstallment.agreementFee)}
+                                        </li>
+                                    </ul>
+                                    <p className="mt-1.5 text-gray-600">
+                                        Toward it now: platform{' '}
+                                        {formatBookingAmount(platformCollected)} + bank{' '}
+                                        {formatBookingAmount(bankCollected)} ={' '}
+                                        {formatBookingAmount(
+                                            Math.round(
+                                                (platformCollected + bankCollected) * 100
+                                            ) / 100
+                                        )}
+                                        .
+                                    </p>
+                                </div>
+                            ) : null}
                             <details className="mt-3 border-t border-gray-100 pt-3">
                                 <summary className="cursor-pointer text-[12px] font-medium text-gray-600">
                                     Discounts, periods, payment IDs

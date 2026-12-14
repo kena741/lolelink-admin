@@ -113,17 +113,17 @@ Off-platform cash the customer pays the provider directly. The remainder after p
 _Avoid_: Bank to admin, on-platform collection
 
 **Downpayment**:
-An early partial collection toward job total—often a small on-platform percent at book, or the platform slice of a split. Distinct from a full bank-to-admin first installment.
-_Avoid_: Calling every bank transfer a downpayment
+An early partial collection toward job total—often a small on-platform percent at book. On hire, Chapa downpayment + bank-to-admin together often make up the first installment (50% salary + 50% recurring fee + 15%/30% of job total).
+_Avoid_: Calling every bank transfer a downpayment, treating platform slice as separate from the first-installment target
 
 **Job total**:
-The agreed full price for the booking (service/salary frame). Ops may change it when provider or pricing renegotiates; independent of how much is already collected.
-_Avoid_: Platform-collected amount, customer monthly alone when they differ
+The agreed full price for the booking. For recurring hire, job total = provider salary + recurring platform fee (usually ETB 1,000 / 2,000), i.e. the customer monthly. Ops may change it when provider or pricing renegotiates; independent of how much is already collected.
+_Avoid_: Platform-collected amount, treating job total as salary alone
 
 **Bank receipt**:
 One recorded bank-to-admin payment on a booking (amount, when, optional reference) with an optional allocation split. The payment timeline is the ordered list of platform collections and bank receipts.
 _Avoid_: Wallet ledger rows as the only history, overwriting job total to mean “paid”
 
-**Agreement fee**:
-One-time first-month cut (30% Ereft / 15% other). Clearance schedules it from provider salary; bank-to-admin allocations in ops practice often quote the same percent of job total. Later months are 0. Not folded into ongoing adminCommission.
-_Avoid_: Recurring percent every month, treating agreement fee as booking commission
+**Agreement fee / initial commission**:
+One-time first-month cut (30% Ereft / 15% other) calculated as % of job total, collected in the first installment alongside half salary + half recurring fee. It does not reduce “still owed” on salary + recurring fee (after a full first installment, still owed = the other half). Later months are 0. Not the same as ongoing recurring commission (1k/2k).
+_Avoid_: Recurring percent every month, treating agreement fee as the recurring 1k/2k fee, subtracting agreement fee from still-owed salary+fee

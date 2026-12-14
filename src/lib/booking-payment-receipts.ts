@@ -75,11 +75,16 @@ export function suggestBankToAdminAllocation(input: {
     isFirstMonth?: boolean;
 }): BankAllocation {
     const jobTotal = Math.max(0, Number(input.jobTotal) || 0);
-    const salaryRaw = Number(input.providerSalary);
-    const salary =
-        Number.isFinite(salaryRaw) && salaryRaw > 0 ? salaryRaw : jobTotal;
     const feeRaw = Number(input.platformFee);
-    const platformFee = Number.isFinite(feeRaw) && feeRaw >= 0 ? feeRaw : 0;
+    // Default recurring fee band when unset (1k under 20k job).
+    const platformFee =
+        Number.isFinite(feeRaw) && feeRaw >= 0 ? feeRaw : jobTotal > 0 ? 1000 : 0;
+    const salaryRaw = Number(input.providerSalary);
+    // Salary ≠ job total: customer monthly ≈ salary + platform fee.
+    const salary =
+        Number.isFinite(salaryRaw) && salaryRaw > 0
+            ? salaryRaw
+            : Math.max(0, jobTotal - platformFee);
     const pctRaw = Number(input.agreementPercent);
     const agreementPercent =
         Number.isFinite(pctRaw) && pctRaw >= 0 ? pctRaw : 15;
@@ -97,6 +102,34 @@ export function suggestBankToAdminAllocation(input: {
 
 export function allocationTotal(a: BankAllocation): number {
     return roundMoney(a.halfSalary + a.agreementFee + a.halfCommission + a.other);
+}
+
+/**
+ * Remaining salary + recurring fee. Initial agreement fee is % of job total in the
+ * first installment, but does not reduce what is still owed on salary+fee.
+ * Platform + bank are attributed proportionally within the first-installment bundle.
+ */
+export function recurringStillOwed(input: {
+    jobTotal: number;
+    collected: number;
+    allocation: BankAllocation;
+}): number {
+    const jobTotal = Math.max(0, Number(input.jobTotal) || 0);
+    const collected = Math.max(0, Number(input.collected) || 0);
+    const salaryAndFeeInBundle = roundMoney(
+        input.allocation.halfSalary + input.allocation.halfCommission
+    );
+    const bundle = allocationTotal(input.allocation);
+    if (jobTotal <= 0) return 0;
+    if (bundle <= 0) {
+        return Math.max(0, roundMoney(jobTotal - collected));
+    }
+    const towardBundle = Math.min(collected, bundle);
+    const pastBundle = Math.max(0, collected - bundle);
+    const salaryFeePaid = roundMoney(
+        towardBundle * (salaryAndFeeInBundle / bundle) + pastBundle
+    );
+    return Math.max(0, roundMoney(jobTotal - salaryFeePaid));
 }
 
 export function sumReceiptsByRail(

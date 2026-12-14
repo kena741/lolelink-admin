@@ -6,6 +6,7 @@ import { adminFetch } from '@/lib/admin-api';
 import {
     allocationTotal,
     parsePaymentReceipts,
+    recurringStillOwed,
     suggestBankToAdminAllocation,
     sumReceiptsByRail,
     type BankAllocation,
@@ -41,7 +42,6 @@ export function BookingPaymentOpsPanel({
     });
     const bankCollected = sumReceiptsByRail(receipts, 'bank_to_admin');
     const collectedTowardJob = Math.round((platformCollected + bankCollected) * 100) / 100;
-    const stillOwed = Math.max(0, Math.round((jobTotal - collectedTowardJob) * 100) / 100);
 
     const [jobTotalInput, setJobTotalInput] = useState(String(jobTotal || ''));
     useEffect(() => {
@@ -83,6 +83,12 @@ export function BookingPaymentOpsPanel({
         clearanceMeta?.fromEreft,
         booking.adminCommission,
     ]);
+    // Still owed = remaining salary + recurring fee; initial % does not shrink it.
+    const stillOwed = recurringStillOwed({
+        jobTotal,
+        collected: collectedTowardJob,
+        allocation: suggested,
+    });
 
     async function saveJobTotal() {
         if (readOnly) return;
