@@ -95,3 +95,35 @@ _Avoid_: Service prePayment as the clearance schedule
 **Booking commission**:
 ETB platform fee on the booking as adminCommission. Suggested from recurring rules (salary <20k→1000, ≥20k→2000); first-month agreement fee stays in clearanceMeta. Admin may edit and save on history.
 _Avoid_: Old 500/1000/1500 bands, percent-only commission UX on history
+
+**Payment rail**:
+How money reaches Zemen or the provider for a booking: on platform (Chapa/wallet), bank to admin, or cash to provider. A single booking can use more than one rail over time.
+_Avoid_: Treating every collection as Chapa, folding bank-to-admin into hybrid “cash to provider”
+
+**On platform**:
+Money collected through Zemen’s payment stack (Chapa, wallet, or admin mark-paid as platform). Stored as the booking’s platform-collected amount.
+_Avoid_: Bank transfer to Admas, cash handed to the provider
+
+**Bank to admin**:
+Customer pays by bank transfer to ops (e.g. Admas). Ops records a bank receipt and may allocate it into half salary, agreement fee, and half booking commission. Not platform wallet collection and not cash to provider.
+_Avoid_: Hybrid settlement cash-to-provider, Chapa totalAmount, mark paid without a receipt
+
+**Cash to provider**:
+Off-platform cash the customer pays the provider directly. The remainder after platform/bank collection toward job total.
+_Avoid_: Bank to admin, on-platform collection
+
+**Downpayment**:
+An early partial collection toward job total—often a small on-platform percent at book, or the platform slice of a split. Distinct from a full bank-to-admin first installment.
+_Avoid_: Calling every bank transfer a downpayment
+
+**Job total**:
+The agreed full price for the booking (service/salary frame). Ops may change it when provider or pricing renegotiates; independent of how much is already collected.
+_Avoid_: Platform-collected amount, customer monthly alone when they differ
+
+**Bank receipt**:
+One recorded bank-to-admin payment on a booking (amount, when, optional reference) with an optional allocation split. The payment timeline is the ordered list of platform collections and bank receipts.
+_Avoid_: Wallet ledger rows as the only history, overwriting job total to mean “paid”
+
+**Agreement fee**:
+One-time first-month cut (30% Ereft / 15% other). Clearance schedules it from provider salary; bank-to-admin allocations in ops practice often quote the same percent of job total. Later months are 0. Not folded into ongoing adminCommission.
+_Avoid_: Recurring percent every month, treating agreement fee as booking commission

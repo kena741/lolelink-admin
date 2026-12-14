@@ -59,8 +59,8 @@ gcloud builds submit --config=cloudbuild-staging.yaml --substitutions=SHORT_SHA=
 gcloud builds submit --config=cloudbuild-production.yaml --substitutions=SHORT_SHA=$SHORT_SHA .
 ```
 
-Expected URLs after first deploy:
+Live URLs:
 
-- Staging: `https://zemen-service-admin-staging-558278833956.europe-west4.run.app`
-- Prod: `https://zemen-service-admin-prod-558278833956.europe-west4.run.app`
+- Staging: `https://zemen-service-admin-staging-nhgyab3mba-ez.a.run.app` (also `…-558278833956.europe-west4.run.app`)
+- Prod: `https://zemen-service-admin-prod-558278833956.europe-west4.run.app` (after first successful prod deploy)
 

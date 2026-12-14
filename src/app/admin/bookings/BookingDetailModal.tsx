@@ -72,6 +72,14 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetBody, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import {
+    Dialog,
+    DialogBody,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { BookingIssuesPanel } from './BookingIssuesPanel';
 import {
     BookingSettlementPanel,
@@ -79,6 +87,7 @@ import {
 } from './BookingSettlementPanel';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { BookingClearancePanel } from '@/components/bookings/BookingClearancePanel';
+import { BookingPaymentOpsPanel } from '@/components/bookings/BookingPaymentOpsPanel';
 import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { normalizeLocalEthiopianPhone } from '@/lib/customer-phone-login';
@@ -88,6 +97,14 @@ import type {
     ClearanceMeta,
     RecurringClearanceSuggestion,
 } from '@/lib/booking-admin-commission';
+import { HIRE_STAGE_LABELS, resolveHireStage } from '@/lib/booking-hire-stage';
+import { platformCollectedAmount } from '@/lib/booking-payment-progress';
+
+type UnpaidPath = 'full' | 'hybrid';
+/** Platform fee input: fixed ETB (1k/2k) or percent — both allowed on any booking. */
+type FeeMode = 'fixed' | 'percent';
+type CompletionCommissionPreset = '10' | '7' | 'custom';
+type FixedFeePreset = '1000' | '2000' | 'custom';
 
 function providerPhone(provider: Provider): string {
     return (provider.phoneNumber ?? provider.phone ?? '').trim();
@@ -102,9 +119,6 @@ function customerDisplayName(customer: Customer): string {
 function customerPhone(customer: Customer): string {
     return formatDisplayPhone(customer.phoneNumber ?? customer.mobile_number ?? customer.phone ?? '');
 }
-
-type CompletionCommissionPreset = '10' | '7' | 'custom';
-type RecurringFeePreset = '1000' | '2000' | 'custom';
 
 interface WalletLedgerRow {
     id: string;
@@ -326,6 +340,7 @@ export function BookingDetailModal({
     onSaveFollowUp,
     onChangeProvider,
     onChangeCustomer,
+    onRefresh,
 }: {
     open: boolean;
     booking: BookedService | null;
@@ -354,6 +369,7 @@ export function BookingDetailModal({
     onSaveFollowUp?: (id: string, note: string) => Promise<void>;
     onChangeProvider?: (bookingId: string, providerId: string) => Promise<void>;
     onChangeCustomer?: (bookingId: string, customerId: string) => Promise<void>;
+    onRefresh?: () => Promise<void>;
 }) {
     const dispatch = useAppDispatch();
     const { providers, loading: providersLoading } = useAppSelector((state) => state.provider);
@@ -361,11 +377,12 @@ export function BookingDetailModal({
     const [walletRows, setWalletRows] = useState<WalletLedgerRow[]>([]);
     const [walletLoading, setWalletLoading] = useState(false);
     const [commissionConfig, setCommissionConfig] = useState<AdminCommissionConfig | null>(null);
+    const [feeMode, setFeeMode] = useState<FeeMode>('percent');
     const [completionCommissionPreset, setCompletionCommissionPreset] =
         useState<CompletionCommissionPreset>('10');
     const [customCompletionCommissionPercent, setCustomCompletionCommissionPercent] = useState('10');
-    const [recurringFeePreset, setRecurringFeePreset] = useState<RecurringFeePreset>('1000');
-    const [customRecurringFee, setCustomRecurringFee] = useState('1000');
+    const [fixedFeePreset, setFixedFeePreset] = useState<FixedFeePreset>('1000');
+    const [customFixedFee, setCustomFixedFee] = useState('1000');
     const [clearanceMeta, setClearanceMeta] = useState<ClearanceMeta | null>(null);
     const [clearanceSuggestion, setClearanceSuggestion] =
         useState<RecurringClearanceSuggestion | null>(null);
@@ -375,7 +392,15 @@ export function BookingDetailModal({
     const [idCopied, setIdCopied] = useState(false);
     const [peerSaving, setPeerSaving] = useState<'customer' | 'provider' | null>(null);
     const [peerError, setPeerError] = useState<string | null>(null);
+    const [unpaidPath, setUnpaidPath] = useState<UnpaidPath | null>(null);
+    const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
     const issuesSectionRef = useRef<HTMLElement>(null);
+
+    useEffect(() => {
+        setUnpaidPath(null);
+        setCompleteConfirmOpen(false);
+        setPeerError(null);
+    }, [booking?.id]);
 
     useEffect(() => {
         if (!open || !canDelete) return;
@@ -452,9 +477,24 @@ export function BookingDetailModal({
 
     const canAdminMarkPaid = Boolean(onRecollectPayment) && isBookingUnpaid;
     const canSettlePayment = Boolean(onSettlePayment) && Boolean(booking?.id) && canDelete;
+    // Hybrid settlement only after an explicit unpaid fork choice.
+    const showSettlePlaybook =
+        canSettlePayment && !needsRecollect && unpaidPath === 'hybrid';
+    const showMarkPaidPlaybook =
+        canAdminMarkPaid && !needsRecollect && unpaidPath === 'full';
+    const showUnpaidFork =
+        !needsRecollect &&
+        isBookingUnpaid &&
+        unpaidPath == null &&
+        (canAdminMarkPaid || canSettlePayment);
+    const showPaidSettleAdjust =
+        canSettlePayment && !needsRecollect && !isBookingUnpaid;
 
     const canEditStatus = Boolean(onUpdateStatus) && Boolean(booking?.id);
     const bookingIsRecurring = booking ? isRecurringBooking(booking) : false;
+    const jobIsCompleted = String(booking?.status ?? '')
+        .trim()
+        .toLowerCase() === 'completed';
 
     const resolvedCompletionCommissionPercent = (() => {
         if (completionCommissionPreset === '10') return 10;
@@ -462,10 +502,10 @@ export function BookingDetailModal({
         return clampCommissionPercent(parseFloat(customCompletionCommissionPercent));
     })();
 
-    const resolvedRecurringCommissionAmount = (() => {
-        if (recurringFeePreset === '1000') return 1000;
-        if (recurringFeePreset === '2000') return 2000;
-        const custom = Number(customRecurringFee);
+    const resolvedFixedCommissionAmount = (() => {
+        if (fixedFeePreset === '1000') return 1000;
+        if (fixedFeePreset === '2000') return 2000;
+        const custom = Number(customFixedFee);
         return Number.isFinite(custom) && custom >= 0 ? Math.round(custom * 100) / 100 : 0;
     })();
 
@@ -479,8 +519,8 @@ export function BookingDetailModal({
             parseBookingAmount(booking.subTotal) ??
             platform;
         const hybrid = feeBase > platform + 0.009;
-        if (bookingIsRecurring) {
-            const fee = resolvedRecurringCommissionAmount;
+        if (feeMode === 'fixed') {
+            const fee = resolvedFixedCommissionAmount;
             return {
                 gross: platform,
                 fee,
@@ -510,16 +550,16 @@ export function BookingDetailModal({
         };
     })();
 
-    const changeJobStatus = (status: BookedServiceStatus) => {
+    const applyJobStatus = (status: BookedServiceStatus) => {
         if (!booking || !onUpdateStatus) return;
         void onUpdateStatus(
             booking.id,
             status,
             status === 'completed'
-                ? bookingIsRecurring
+                ? feeMode === 'fixed'
                     ? {
-                          applyCommission: resolvedRecurringCommissionAmount > 0,
-                          commissionAmount: resolvedRecurringCommissionAmount,
+                          applyCommission: resolvedFixedCommissionAmount > 0,
+                          commissionAmount: resolvedFixedCommissionAmount,
                       }
                     : {
                           applyCommission: resolvedCompletionCommissionPercent > 0,
@@ -527,6 +567,20 @@ export function BookingDetailModal({
                       }
                 : undefined
         );
+    };
+
+    const changeJobStatus = (status: BookedServiceStatus) => {
+        if (!booking || !onUpdateStatus) return;
+        if (status === 'completed' && booking.status !== 'completed') {
+            setCompleteConfirmOpen(true);
+            return;
+        }
+        applyJobStatus(status);
+    };
+
+    const confirmCompleteJob = () => {
+        setCompleteConfirmOpen(false);
+        applyJobStatus('completed');
     };
 
     useEffect(() => {
@@ -542,17 +596,19 @@ export function BookingDetailModal({
             storedCommission: parseBookingAmount(booking.adminCommission),
             providerSalary: clearanceMeta?.providerSalary ?? null,
         });
-        if (suggested.mode !== 'fixed') {
-            setCompletionCommissionPreset('10');
-            setCustomCompletionCommissionPercent('10');
+        if (suggested.mode === 'fixed') {
+            setFeeMode('fixed');
+            if (suggested.fee === 1000) setFixedFeePreset('1000');
+            else if (suggested.fee === 2000) setFixedFeePreset('2000');
+            else {
+                setFixedFeePreset('custom');
+                setCustomFixedFee(String(suggested.fee));
+            }
             return;
         }
-        if (suggested.fee === 1000) setRecurringFeePreset('1000');
-        else if (suggested.fee === 2000) setRecurringFeePreset('2000');
-        else {
-            setRecurringFeePreset('custom');
-            setCustomRecurringFee(String(suggested.fee));
-        }
+        setFeeMode('percent');
+        setCompletionCommissionPreset('10');
+        setCustomCompletionCommissionPercent('10');
     }, [
         booking?.id,
         booking?.adminCommission,
@@ -696,205 +752,96 @@ export function BookingDetailModal({
         booking != null ? resolveBookingAdminCommissionAmount(booking, commissionConfig) : 0;
     const isArchived = booking?.is_archived === true;
 
-    const snapshotItems = booking
-        ? [
-              {
-                  label: 'Total',
-                  value: (
-                      <span
-                          className={cn(
-                              'font-semibold tabular-nums',
-                              totalAmount !== null && totalAmount < 0 ? 'text-rose-600' : 'text-gray-900'
-                          )}
-                      >
-                          {formatBookingAmount(booking.totalAmount ?? booking.price)}
-                      </span>
-                  ),
-              },
-              {
-                  label: 'Method',
-                  value: (
-                      <AdminStatusBadge tone={getBookingPaymentMethodTone(booking.paymentType)}>
-                          {formatPaymentMethodLabel(booking.paymentType)}
-                      </AdminStatusBadge>
-                  ),
-              },
-              {
-                  label: 'Payment',
-                  value: (
-                      <AdminStatusBadge
-                          tone={getBookingPaymentStatusTone(
-                              booking.payment_status,
-                              booking.paymentCompleted,
-                              {
-                                  paymentCompleted: booking.paymentCompleted,
-                                  payment_status: booking.payment_status,
-                                  totalAmount: booking.totalAmount,
-                                  subTotal: booking.subTotal,
-                                  price: booking.price,
-                                  quantity: booking.quantity,
-                                  discount: booking.discount,
-                                  status: booking.status,
-                                  nextCycleDue: booking.nextCycleDue,
-                                  currentPeriodStart: booking.currentPeriodStart,
-                                  currentPeriodEnd: booking.currentPeriodEnd,
-                              }
-                          )}
-                        >
-                          {formatBookingPaymentStatusLabel(
-                              booking.payment_status,
-                              booking.paymentCompleted,
-                              {
-                                  paymentCompleted: booking.paymentCompleted,
-                                  payment_status: booking.payment_status,
-                                  totalAmount: booking.totalAmount,
-                                  subTotal: booking.subTotal,
-                                  price: booking.price,
-                                  quantity: booking.quantity,
-                                  discount: booking.discount,
-                                  status: booking.status,
-                                  nextCycleDue: booking.nextCycleDue,
-                                  currentPeriodStart: booking.currentPeriodStart,
-                                  currentPeriodEnd: booking.currentPeriodEnd,
-                              }
-                          )}
-                      </AdminStatusBadge>
-                  ),
-              },
-              {
-                  label: 'Job',
-                  value: canEditStatus && onUpdateStatus ? (
-                      <div className="flex flex-col items-start gap-2">
-                          <JobStatusDropdown
-                              status={booking.status}
-                              updating={updatingStatus}
-                              onChange={changeJobStatus}
-                          />
-                          {booking.status !== 'completed' ? (
-                              <details className="max-w-xs text-[11px] leading-snug text-gray-600">
-                                  <summary className="cursor-pointer list-none font-medium text-gray-500 transition-colors hover:text-gray-800 [&::-webkit-details-marker]:hidden">
-                                      {bookingIsRecurring
-                                          ? `Platform fee · ${formatBookingAmount(resolvedRecurringCommissionAmount)}`
-                                          : `Platform fee · ${resolvedCompletionCommissionPercent}%`}
-                                  </summary>
-                                  <div className="mt-2 space-y-2">
-                                      {bookingIsRecurring ? (
-                                          <>
-                                              <div className="flex flex-wrap gap-1.5">
-                                                  {(['1000', '2000', 'custom'] as const).map(
-                                                      (preset) => (
-                                                          <button
-                                                              key={preset}
-                                                              type="button"
-                                                              onClick={() =>
-                                                                  setRecurringFeePreset(preset)
-                                                              }
-                                                              className={cn(
-                                                                  'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                                  recurringFeePreset === preset
-                                                                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                                                                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                                                              )}
-                                                          >
-                                                              {preset === 'custom'
-                                                                  ? 'Custom'
-                                                                  : `ETB ${Number(preset).toLocaleString('en-US')}`}
-                                                          </button>
-                                                      )
-                                                  )}
-                                              </div>
-                                              {recurringFeePreset === 'custom' ? (
-                                                  <label className="flex items-center gap-2">
-                                                      <span>ETB</span>
-                                                      <input
-                                                          type="number"
-                                                          min={0}
-                                                          step={0.01}
-                                                          value={customRecurringFee}
-                                                          onChange={(event) =>
-                                                              setCustomRecurringFee(
-                                                                  event.target.value
-                                                              )
-                                                          }
-                                                          className="h-8 w-24 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
-                                                      />
-                                                  </label>
-                                              ) : null}
-                                          </>
-                                      ) : (
-                                          <>
-                                              <div className="flex flex-wrap gap-1.5">
-                                                  {(['10', '7', 'custom'] as const).map(
-                                                      (preset) => (
-                                                          <button
-                                                              key={preset}
-                                                              type="button"
-                                                              onClick={() =>
-                                                                  setCompletionCommissionPreset(
-                                                                      preset
-                                                                  )
-                                                              }
-                                                              className={cn(
-                                                                  'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                                  completionCommissionPreset ===
-                                                                      preset
-                                                                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                                                                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                                                              )}
-                                                          >
-                                                              {preset === 'custom'
-                                                                  ? 'Custom'
-                                                                  : `${preset}%`}
-                                                          </button>
-                                                      )
-                                                  )}
-                                              </div>
-                                              {completionCommissionPreset === 'custom' ? (
-                                                  <label className="flex items-center gap-2">
-                                                      <span>Percent</span>
-                                                      <input
-                                                          type="number"
-                                                          min={0}
-                                                          max={100}
-                                                          step={0.01}
-                                                          value={customCompletionCommissionPercent}
-                                                          onChange={(event) =>
-                                                              setCustomCompletionCommissionPercent(
-                                                                  event.target.value
-                                                              )
-                                                          }
-                                                          className="h-8 w-20 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
-                                                      />
-                                                  </label>
-                                              ) : null}
-                                          </>
-                                      )}
-                                      {completePayoutPreview ? (
-                                          <p className="font-medium text-gray-800">
-                                              Provider wallet +
-                                              {formatBookingAmount(completePayoutPreview.payout)}
-                                              {completePayoutPreview.fee > 0
-                                                  ? ` (fee ${formatBookingAmount(completePayoutPreview.fee)}${
-                                                        completePayoutPreview.mode === 'percent'
-                                                            ? ` · ${completePayoutPreview.percent}%`
-                                                            : ''
-                                                    })`
-                                                  : ' (full service)'}
-                                              {completePayoutPreview.hybrid
-                                                  ? ' · hybrid: fee from job total, credit from platform collected'
-                                                  : ''}
-                                          </p>
-                                      ) : null}
-                                  </div>
-                              </details>
-                          ) : null}
-                      </div>
-                  ) : (
-                      <JobStatusBadge status={booking.status} />
-                  ),
-              },
-          ]
-        : [];
+    const paymentStatusArgs = booking
+        ? {
+              paymentCompleted: booking.paymentCompleted,
+              payment_status: booking.payment_status,
+              totalAmount: booking.totalAmount,
+              subTotal: booking.subTotal,
+              price: booking.price,
+              quantity: booking.quantity,
+              discount: booking.discount,
+              status: booking.status,
+              nextCycleDue: booking.nextCycleDue,
+              currentPeriodStart: booking.currentPeriodStart,
+              currentPeriodEnd: booking.currentPeriodEnd,
+          }
+        : null;
+
+    const jobTotalAmount = booking
+        ? parseBookingAmount(booking.price ?? booking.subTotal ?? booking.totalAmount)
+        : null;
+    const platformCollected = booking
+        ? platformCollectedAmount({
+              paymentCompleted: booking.paymentCompleted,
+              payment_status: booking.payment_status,
+              totalAmount: booking.totalAmount,
+              subTotal: booking.subTotal,
+              price: booking.price,
+          })
+        : 0;
+    const cashToProviderAmount =
+        booking &&
+        !isBookingUnpaid &&
+        jobTotalAmount != null &&
+        platformCollected > 0 &&
+        jobTotalAmount > platformCollected + 0.009
+            ? jobTotalAmount - platformCollected
+            : null;
+
+    const nextAction = (() => {
+        if (!booking) return null;
+        if (needsRecollect) {
+            return {
+                title: 'Re-collect payment before completing',
+                detail: 'Customer was refunded. Take payment again, then finish the job.',
+                tone: 'amber' as const,
+            };
+        }
+        if (isBookingUnpaid) {
+            return {
+                title: 'Nothing collected yet',
+                detail:
+                    'Job total is only the agreed price. Record an on-platform downpayment (e.g. 1,200) or bank-to-Admas below — or mark full platform / hybrid if that is what happened.',
+                tone: 'indigo' as const,
+            };
+        }
+        if (bookingIsRecurring) {
+            return {
+                title: jobIsCompleted ? 'Recurring booking' : 'Recurring engagement',
+                detail: jobIsCompleted
+                    ? 'Hire stage is the ops lifecycle. Completed already credited the provider wallet once — it does not advance the billing period.'
+                    : 'Use hire stage (Upcoming / Testing / Hired) for ops. Job status is visit state; Completing only credits the wallet once and does not roll the cycle.',
+                tone: jobIsCompleted ? ('emerald' as const) : ('slate' as const),
+            };
+        }
+        if (!jobIsCompleted) {
+            return {
+                title: 'Update job status when work is done',
+                detail:
+                    'Completing credits the provider wallet after the platform fee (ETB 1k/2k or %). Confirm fee before you finish.',
+                tone: 'slate' as const,
+            };
+        }
+        return {
+            title: 'Job completed',
+            detail: isArchived
+                ? 'This booking is archived.'
+                : 'Review money and ledger below if you need to adjust.',
+            tone: 'emerald' as const,
+        };
+    })();
+
+    const hireStage = booking ? resolveHireStage(booking) : null;
+
+    const nextActionToneClass =
+        nextAction?.tone === 'amber'
+            ? 'border-amber-200 bg-amber-50'
+            : nextAction?.tone === 'indigo'
+              ? 'border-indigo-200 bg-indigo-50/80'
+              : nextAction?.tone === 'emerald'
+                ? 'border-emerald-200 bg-emerald-50/70'
+                : 'border-gray-200 bg-white';
 
     return (
         <Sheet open={open} onClose={onClose} widthClassName="w-full max-w-3xl lg:max-w-4xl">
@@ -975,75 +922,275 @@ export function BookingDetailModal({
                             highlighted={highlightIssues && anomalies.length > 0}
                         />
 
-                        {needsRecollect && onRecollectPayment ? (
-                            <div
-                                role="status"
-                                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3"
+                        {nextAction ? (
+                            <section
+                                aria-labelledby="booking-next-action-title"
+                                className={cn('rounded-xl border px-4 py-4', nextActionToneClass)}
                             >
-                                <p className="text-[13px] font-medium text-amber-950">
-                                    Customer was refunded. Re-collect payment before completing the job.
-                                </p>
-                                <div className="mt-3 flex flex-wrap gap-2">
-                                    <button
-                                        type="button"
-                                        disabled={recollectingPayment}
-                                        onClick={() => void onRecollectPayment(booking.id, 'wallet')}
-                                        className={primaryButtonClassName('h-9 px-3 text-xs')}
-                                    >
-                                        {recollectingPayment ? 'Working…' : 'Re-collect from wallet'}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={recollectingPayment}
-                                        onClick={() => void onRecollectPayment(booking.id, 'mark_paid')}
-                                        className={secondaryButtonClassName('h-9 px-3 text-xs')}
-                                    >
-                                        Mark re-collected
-                                    </button>
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0 flex-1">
+                                        <h3
+                                            id="booking-next-action-title"
+                                            className="text-[14px] font-semibold text-gray-950"
+                                        >
+                                            {nextAction.title}
+                                        </h3>
+                                        <p className="mt-1 text-[13px] leading-snug text-gray-700">
+                                            {nextAction.detail}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <AdminStatusBadge
+                                            tone={getBookingPaymentStatusTone(
+                                                booking.payment_status,
+                                                booking.paymentCompleted,
+                                                paymentStatusArgs!
+                                            )}
+                                        >
+                                            {formatBookingPaymentStatusLabel(
+                                                booking.payment_status,
+                                                booking.paymentCompleted,
+                                                paymentStatusArgs!
+                                            )}
+                                        </AdminStatusBadge>
+                                        {hireStage ? (
+                                            <span className="inline-flex rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                                                Hire · {HIRE_STAGE_LABELS[hireStage]}
+                                            </span>
+                                        ) : null}
+                                        <JobStatusBadge status={booking.status} />
+                                    </div>
                                 </div>
+
+                                <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px]">
+                                    {jobTotalAmount != null ? (
+                                        <p>
+                                            <span className="text-gray-500">Job total </span>
+                                            <span className="font-semibold tabular-nums text-gray-900">
+                                                {formatBookingAmount(jobTotalAmount)}
+                                            </span>
+                                        </p>
+                                    ) : null}
+                                    <p>
+                                        <span className="text-gray-500">Collected on platform </span>
+                                        <span className="font-semibold tabular-nums text-gray-900">
+                                            {formatBookingAmount(platformCollected)}
+                                        </span>
+                                        {isBookingUnpaid ? (
+                                            <span className="ml-1 text-[12px] font-normal text-gray-500">
+                                                (unpaid — quote is not a collection)
+                                            </span>
+                                        ) : null}
+                                    </p>
+                                    {cashToProviderAmount != null ? (
+                                        <p>
+                                            <span className="text-gray-500">Cash to provider </span>
+                                            <span className="font-semibold tabular-nums text-gray-900">
+                                                {formatBookingAmount(cashToProviderAmount)}
+                                            </span>
+                                        </p>
+                                    ) : null}
+                                </div>
+
+                                {needsRecollect && onRecollectPayment ? (
+                                    <div className="mt-4 flex flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={recollectingPayment}
+                                            onClick={() => void onRecollectPayment(booking.id, 'wallet')}
+                                            className={primaryButtonClassName('h-9 px-3 text-xs')}
+                                        >
+                                            {recollectingPayment ? 'Working…' : 'Re-collect from wallet'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={recollectingPayment}
+                                            onClick={() =>
+                                                void onRecollectPayment(booking.id, 'mark_paid')
+                                            }
+                                            className={secondaryButtonClassName('h-9 px-3 text-xs')}
+                                        >
+                                            Mark re-collected
+                                        </button>
+                                    </div>
+                                ) : null}
+
+                                {showUnpaidFork ? (
+                                    <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                                        {canAdminMarkPaid ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setUnpaidPath('full')}
+                                                className={cn(
+                                                    secondaryButtonClassName('h-auto min-h-10 px-3 py-2 text-left'),
+                                                    'items-start'
+                                                )}
+                                            >
+                                                <span className="block text-[13px] font-semibold text-gray-900">
+                                                    Full payment on platform
+                                                </span>
+                                                <span className="mt-0.5 block text-[12px] font-normal text-gray-600">
+                                                    {isAdminBookerBooking(booking)
+                                                        ? 'Record offline/admin payment, then complete the job.'
+                                                        : 'Customer paid the full amount through Zemen.'}
+                                                </span>
+                                            </button>
+                                        ) : null}
+                                        {canSettlePayment ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setUnpaidPath('hybrid')}
+                                                className={cn(
+                                                    secondaryButtonClassName('h-auto min-h-10 px-3 py-2 text-left'),
+                                                    'items-start'
+                                                )}
+                                            >
+                                                <span className="block text-[13px] font-semibold text-gray-900">
+                                                    Downpayment + cash to provider
+                                                </span>
+                                                <span className="mt-0.5 block text-[12px] font-normal text-gray-600">
+                                                    Set/update job total and downpayment; rest is cash off-platform.
+                                                </span>
+                                            </button>
+                                        ) : null}
+                                    </div>
+                                ) : null}
+
+                                {showMarkPaidPlaybook && onRecollectPayment ? (
+                                    <div className="mt-4 space-y-2">
+                                        <button
+                                            type="button"
+                                            className="text-[12px] font-medium text-gray-600 underline-offset-2 hover:underline"
+                                            onClick={() => setUnpaidPath(null)}
+                                        >
+                                            ← Choose a different payment path
+                                        </button>
+                                        <div className="flex flex-wrap gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={recollectingPayment}
+                                                onClick={() =>
+                                                    void onRecollectPayment(booking.id, 'mark_paid')
+                                                }
+                                                className={primaryButtonClassName('h-9 px-3 text-xs')}
+                                            >
+                                                {recollectingPayment
+                                                    ? 'Working…'
+                                                    : 'Mark as paid (full on-platform)'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : null}
+
+                                {canVerifyChapa && onVerifyPayment ? (
+                                    <div className="mt-4">
+                                        <button
+                                            type="button"
+                                            onClick={() => void onVerifyPayment(booking.id)}
+                                            disabled={verifyingPayment}
+                                            className={secondaryButtonClassName('h-9 px-3 text-xs')}
+                                        >
+                                            {verifyingPayment ? (
+                                                <>
+                                                    <Loader2
+                                                        className="h-4 w-4 animate-spin"
+                                                        aria-hidden
+                                                    />
+                                                    Verifying…
+                                                </>
+                                            ) : (
+                                                'Verify Chapa payment'
+                                            )}
+                                        </button>
+                                    </div>
+                                ) : null}
+
+                                {!needsRecollect &&
+                                !isBookingUnpaid &&
+                                !jobIsCompleted &&
+                                canEditStatus &&
+                                !bookingIsRecurring ? (
+                                    <div className="mt-4">
+                                        <button
+                                            type="button"
+                                            disabled={updatingStatus}
+                                            onClick={() => changeJobStatus('completed')}
+                                            className={primaryButtonClassName('h-9 px-3 text-xs')}
+                                        >
+                                            {updatingStatus ? 'Working…' : 'Complete job…'}
+                                        </button>
+                                    </div>
+                                ) : null}
+
+                                {!needsRecollect &&
+                                !isBookingUnpaid &&
+                                !jobIsCompleted &&
+                                canEditStatus &&
+                                bookingIsRecurring ? (
+                                    <div className="mt-4">
+                                        <button
+                                            type="button"
+                                            disabled={updatingStatus}
+                                            onClick={() => changeJobStatus('completed')}
+                                            className={secondaryButtonClassName('h-9 px-3 text-xs')}
+                                        >
+                                            {updatingStatus
+                                                ? 'Working…'
+                                                : 'Credit provider wallet (complete)…'}
+                                        </button>
+                                        <p className="mt-1.5 text-[11px] text-gray-600">
+                                            Does not advance clearance period. Prefer hire stage on
+                                            the Kanban for engagement.
+                                        </p>
+                                    </div>
+                                ) : null}
+                            </section>
+                        ) : null}
+
+                        {showSettlePlaybook && onSettlePayment ? (
+                            <div className="space-y-2">
+                                <button
+                                    type="button"
+                                    className="text-[12px] font-medium text-gray-600 underline-offset-2 hover:underline"
+                                    onClick={() => setUnpaidPath(null)}
+                                >
+                                    ← Choose a different payment path
+                                </button>
+                                <BookingSettlementPanel
+                                    booking={booking}
+                                    disabled={!canDelete}
+                                    busy={settlingPayment}
+                                    onSettle={(payload) => onSettlePayment(booking.id, payload)}
+                                />
                             </div>
                         ) : null}
 
-                        {canAdminMarkPaid && onRecollectPayment && !needsRecollect ? (
-                            <div
-                                role="status"
-                                className="rounded-xl border border-indigo-200 bg-indigo-50/80 px-4 py-3"
-                            >
-                                <p className="text-[13px] font-medium text-indigo-950">
-                                    {isAdminBookerBooking(booking)
-                                        ? 'Admin booked — record offline payment. Provider is paid when you set status to Completed.'
-                                        : 'Mark as paid is for full on-platform settlement only. For 50% down + cash to provider, use Settlement below.'}
+                        {showPaidSettleAdjust && onSettlePayment ? (
+                            <details className="rounded-xl border border-gray-200 bg-white px-4 py-3">
+                                <summary className="cursor-pointer text-[13px] font-semibold text-gray-900">
+                                    Adjust hybrid settlement
+                                </summary>
+                                <p className="mt-1 text-[12px] text-gray-600">
+                                    Use only to correct a split payment already on the books
+                                    (platform vs cash to provider). Not for bank-to-admin.
                                 </p>
-                                <div className="mt-3 flex flex-wrap gap-2">
-                                    <button
-                                        type="button"
-                                        disabled={recollectingPayment}
-                                        onClick={() => void onRecollectPayment(booking.id, 'mark_paid')}
-                                        className={primaryButtonClassName('h-9 px-3 text-xs')}
-                                    >
-                                        {recollectingPayment ? 'Working…' : 'Mark as paid (admin)'}
-                                    </button>
+                                <div className="mt-3">
+                                    <BookingSettlementPanel
+                                        booking={booking}
+                                        disabled={!canDelete}
+                                        busy={settlingPayment}
+                                        onSettle={(payload) => onSettlePayment(booking.id, payload)}
+                                    />
                                 </div>
-                            </div>
+                            </details>
                         ) : null}
 
-                        {canSettlePayment && onSettlePayment ? (
-                            <BookingSettlementPanel
-                                booking={booking}
-                                disabled={!canDelete}
-                                busy={settlingPayment}
-                                onSettle={(payload) => onSettlePayment(booking.id, payload)}
-                            />
-                        ) : null}
-
-                        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-200 sm:grid-cols-4">
-                            {snapshotItems.map((item) => (
-                                <div key={item.label} className="bg-white px-3 py-3 sm:px-4">
-                                    <p className="text-[11px] font-medium text-gray-500">{item.label}</p>
-                                    <div className="mt-1.5 min-h-8 flex items-center">{item.value}</div>
-                                </div>
-                            ))}
-                        </div>
+                        <BookingPaymentOpsPanel
+                            booking={booking}
+                            clearanceMeta={clearanceMeta}
+                            readOnly={!canDelete}
+                            onSaved={onRefresh}
+                        />
 
                         {peerError ? (
                             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
@@ -1153,7 +1300,12 @@ export function BookingDetailModal({
                             />
                         </div>
 
-                        <Section title="Financial breakdown">
+                        <Section title="Money">
+                            <p className="mb-3 text-[12px] leading-snug text-gray-600">
+                                Job total = agreed price. Collected on platform = money actually taken
+                                after payment is marked (partial downpayment or full). Platform fee
+                                (e.g. ETB 1,200) is commission, not the customer&apos;s downpayment.
+                            </p>
                             <dl className="grid gap-x-6 sm:grid-cols-2">
                                 <MetaRow
                                     label="Job total"
@@ -1161,120 +1313,70 @@ export function BookingDetailModal({
                                         booking.price ?? booking.subTotal ?? booking.totalAmount
                                     )}
                                 />
-                                <MetaRow label="Discount" value={formatServiceDiscountLabel(booking.discount)} />
-                                <MetaRow label="Subtotal" value={formatBookingAmount(booking.subTotal)} />
                                 <MetaRow
-                                    label="Extra charge"
-                                    value={formatBookingAmount(booking.extraChargeAmount)}
-                                />
-                                <MetaRow
-                                    label="Coupon"
+                                    label="Collected on platform"
                                     value={
-                                        coupon
-                                            ? `${coupon.code ?? '—'} (${coupon.amount ?? '0'})${
-                                                  coupon.active ? '' : ' · inactive'
-                                              }`
+                                        <span className="text-sm font-semibold tabular-nums text-gray-900">
+                                            {isBookingUnpaid
+                                                ? `${formatBookingAmount(0)} · not collected yet`
+                                                : formatBookingAmount(platformCollected)}
+                                        </span>
+                                    }
+                                />
+                                {cashToProviderAmount != null ? (
+                                    <MetaRow
+                                        label="Cash to provider (rest)"
+                                        value={formatBookingAmount(cashToProviderAmount)}
+                                    />
+                                ) : null}
+                                <MetaRow
+                                    label="Platform fee (commission)"
+                                    value={
+                                        commissionAmount > 0
+                                            ? formatBookingAmount(commissionAmount)
                                             : '—'
                                     }
                                 />
                                 <MetaRow
-                                    label="Admin commission"
-                                    value={commissionAmount > 0 ? formatBookingAmount(commissionAmount) : '—'}
-                                />
-                                <MetaRow
-                                    label="Platform collected"
+                                    label="Method"
                                     value={
-                                        <span
-                                            className={cn(
-                                                'text-sm font-semibold tabular-nums',
-                                                totalAmount !== null && totalAmount < 0
-                                                    ? 'text-rose-600'
-                                                    : 'text-gray-900'
-                                            )}
+                                        <AdminStatusBadge
+                                            tone={getBookingPaymentMethodTone(booking.paymentType)}
                                         >
-                                            {formatBookingAmount(booking.totalAmount ?? booking.price)}
-                                        </span>
+                                            {formatPaymentMethodLabel(booking.paymentType)}
+                                        </AdminStatusBadge>
                                     }
                                 />
-                                {booking.price != null &&
-                                totalAmount != null &&
-                                Number(booking.price) > totalAmount + 0.009 ? (
-                                    <MetaRow
-                                        label="Cash to provider"
-                                        value={formatBookingAmount(Number(booking.price) - totalAmount)}
-                                    />
-                                ) : null}
+                                <MetaRow
+                                    label="Pricing"
+                                    value={bookingIsRecurring ? 'Recurring' : 'One-time'}
+                                />
                             </dl>
-                            {extraChargeModel ? (
-                                <p className="mt-2 border-t border-gray-100 pt-3 text-[13px] text-gray-600">
-                                    Extra charge note:{' '}
-                                    {typeof extraChargeModel.chargeDetail === 'string'
-                                        ? extraChargeModel.chargeDetail
-                                        : '—'}
-                                </p>
-                            ) : null}
-                        </Section>
-
-                        {booking?.id ? (
-                            <div className="border-t border-gray-100 pt-4">
-                                <p className="mb-3 text-[13px] font-semibold text-gray-900">Clearance</p>
-                                {clearanceLoading ? (
-                                    <p className="text-[13px] text-gray-500">Loading…</p>
-                                ) : (
-                                    <BookingClearancePanel
-                                        actorPath={`/api/admin/bookings/${encodeURIComponent(booking.id)}`}
-                                        bookingId={booking.id}
-                                        fromEreft={fromEreft}
-                                        companyName={companyName}
-                                        clearanceMeta={clearanceMeta}
-                                        clearanceSuggestion={clearanceSuggestion}
-                                        readOnly={!canDelete}
-                                        onSaved={(meta) => {
-                                            setClearanceMeta(meta);
-                                            setFromEreft(meta.fromEreft);
-                                        }}
-                                    />
-                                )}
-                            </div>
-                        ) : null}
-
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <Section title="Payment">
-                                <dl className="divide-y divide-gray-100">
+                            <details className="mt-3 border-t border-gray-100 pt-3">
+                                <summary className="cursor-pointer text-[12px] font-medium text-gray-600">
+                                    Discounts, periods, payment IDs
+                                </summary>
+                                <dl className="mt-2 grid gap-x-6 sm:grid-cols-2">
                                     <MetaRow
-                                        label="Method"
-                                        value={formatPaymentMethodLabel(booking.paymentType)}
+                                        label="Discount"
+                                        value={formatServiceDiscountLabel(booking.discount)}
                                     />
                                     <MetaRow
-                                        label="Status"
-                                        value={formatBookingPaymentStatusLabel(
-                                            booking.payment_status,
-                                            booking.paymentCompleted,
-                                            {
-                                                paymentCompleted: booking.paymentCompleted,
-                                                payment_status: booking.payment_status,
-                                                totalAmount: booking.totalAmount,
-                                                subTotal: booking.subTotal,
-                                                price: booking.price,
-                                                quantity: booking.quantity,
-                                                discount: booking.discount,
-                                                status: booking.status,
-                                                nextCycleDue: booking.nextCycleDue,
-                                                currentPeriodStart: booking.currentPeriodStart,
-                                                currentPeriodEnd: booking.currentPeriodEnd,
-                                            }
-                                        )}
+                                        label="Subtotal"
+                                        value={formatBookingAmount(booking.subTotal)}
                                     />
                                     <MetaRow
-                                        label="Marked paid"
-                                        value={booking.paymentCompleted ? 'Yes' : 'No'}
+                                        label="Extra charge"
+                                        value={formatBookingAmount(booking.extraChargeAmount)}
                                     />
                                     <MetaRow
-                                        label="Pricing"
+                                        label="Coupon"
                                         value={
-                                            isRecurringBooking(booking)
-                                                ? 'Recurring'
-                                                : 'One-time'
+                                            coupon
+                                                ? `${coupon.code ?? '—'} (${coupon.amount ?? '0'})${
+                                                      coupon.active ? '' : ' · inactive'
+                                                  }`
+                                                : '—'
                                         }
                                     />
                                     <MetaRow
@@ -1293,7 +1395,9 @@ export function BookingDetailModal({
                                         label="Payment ID"
                                         value={
                                             booking.payment_id ? (
-                                                <span className="font-mono text-[12px]">{booking.payment_id}</span>
+                                                <span className="font-mono text-[12px]">
+                                                    {booking.payment_id}
+                                                </span>
                                             ) : (
                                                 '—'
                                             )
@@ -1306,36 +1410,99 @@ export function BookingDetailModal({
                                         />
                                     ) : null}
                                 </dl>
-                            </Section>
+                                {extraChargeModel ? (
+                                    <p className="mt-2 text-[13px] text-gray-600">
+                                        Extra charge note:{' '}
+                                        {typeof extraChargeModel.chargeDetail === 'string'
+                                            ? extraChargeModel.chargeDetail
+                                            : '—'}
+                                    </p>
+                                ) : null}
+                            </details>
+                        </Section>
 
-                            <Section title="Job lifecycle">
-                                <dl className="divide-y divide-gray-100">
-                                    <MetaRow
-                                        label="Status"
-                                        value={
-                                            canEditStatus && onUpdateStatus ? (
-                                                <JobStatusDropdown
-                                                    status={booking.status}
-                                                    updating={updatingStatus}
-                                                    onChange={changeJobStatus}
-                                                />
-                                            ) : (
-                                                <JobStatusBadge status={booking.status} />
-                                            )
-                                        }
+                        {booking.id && bookingIsRecurring ? (
+                            <Section
+                                title="Clearance"
+                                action={
+                                    <span className="text-[11px] font-medium text-gray-500">
+                                        Recurring salary plan
+                                    </span>
+                                }
+                            >
+                                <p className="mb-3 text-[12px] leading-snug text-gray-600">
+                                    Sets provider salary and how much of each cycle Zemen keeps vs pays
+                                    out. Only for recurring bookings.
+                                </p>
+                                {clearanceLoading ? (
+                                    <p className="text-[13px] text-gray-500">Loading…</p>
+                                ) : (
+                                    <BookingClearancePanel
+                                        actorPath={`/api/admin/bookings/${encodeURIComponent(booking.id)}`}
+                                        bookingId={booking.id}
+                                        fromEreft={fromEreft}
+                                        companyName={companyName}
+                                        clearanceMeta={clearanceMeta}
+                                        clearanceSuggestion={clearanceSuggestion}
+                                        readOnly={!canDelete}
+                                        onSaved={(meta) => {
+                                            setClearanceMeta(meta);
+                                            setFromEreft(meta.fromEreft);
+                                        }}
                                     />
-                                    <MetaRow
-                                        label="Booking date"
-                                        value={formatBookingDateTime(booking.bookingDate)}
-                                    />
-                                    <MetaRow label="Created" value={formatBookingDateTime(booking.createdAt)} />
-                                    <MetaRow label="Started" value={formatBookingDateTime(booking.startTime)} />
-                                    <MetaRow label="Ended" value={formatBookingDateTime(booking.endTime)} />
-                                    <MetaRow label="OTP" value={booking.otp || '—'} />
-                                    <MetaRow label="Quantity" value={booking.quantity ?? '1'} />
-                                </dl>
+                                )}
                             </Section>
-                        </div>
+                        ) : null}
+
+                        <Section title="Job">
+                            {bookingIsRecurring ? (
+                                <p className="mb-3 text-[12px] leading-snug text-gray-600">
+                                    Hire stage tracks ops engagement. Job status is the mobile visit
+                                    lifecycle — Completing credits wallet once and does not roll
+                                    clearance periods.
+                                </p>
+                            ) : null}
+                            <dl className="divide-y divide-gray-100">
+                                {hireStage ? (
+                                    <MetaRow
+                                        label="Hire stage"
+                                        value={HIRE_STAGE_LABELS[hireStage]}
+                                    />
+                                ) : null}
+                                <MetaRow
+                                    label="Job status"
+                                    value={
+                                        canEditStatus && onUpdateStatus ? (
+                                            <JobStatusDropdown
+                                                status={booking.status}
+                                                updating={updatingStatus}
+                                                onChange={changeJobStatus}
+                                            />
+                                        ) : (
+                                            <JobStatusBadge status={booking.status} />
+                                        )
+                                    }
+                                />
+                                <MetaRow
+                                    label="Booking date"
+                                    value={formatBookingDateTime(booking.bookingDate)}
+                                />
+                                <MetaRow
+                                    label="Created"
+                                    value={formatBookingDateTime(booking.createdAt)}
+                                />
+                                <MetaRow
+                                    label="Started"
+                                    value={formatBookingDateTime(booking.startTime)}
+                                />
+                                <MetaRow
+                                    label="Ended"
+                                    value={formatBookingDateTime(booking.endTime)}
+                                />
+                                <MetaRow label="OTP" value={booking.otp || '—'} />
+                                <MetaRow label="Quantity" value={booking.quantity ?? '1'} />
+                            </dl>
+                        </Section>
 
                         <Section
                             title="Wallet ledger"
@@ -1360,7 +1527,7 @@ export function BookingDetailModal({
                                         <thead>
                                             <tr className="border-b border-gray-100 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
                                                 <th className="pb-2 pr-3 font-semibold">When</th>
-                                                <th className="pb-2 pr-3 font-semibold">Dir</th>
+                                                <th className="pb-2 pr-3 font-semibold">Direction</th>
                                                 <th className="pb-2 pr-3 font-semibold">Amount</th>
                                                 <th className="pb-2 pr-3 font-semibold">Type</th>
                                                 <th className="pb-2 font-semibold">Note</th>
@@ -1436,89 +1603,184 @@ export function BookingDetailModal({
                             </Section>
                         </div>
 
-                        {serviceImage ? (
-                            <Section title="Service image">
-                                <StorageImage
-                                    src={serviceImage}
-                                    alt=""
-                                    width={800}
-                                    height={300}
-                                    className="h-44 w-full rounded-lg object-cover ring-1 ring-gray-100"
-                                />
-                            </Section>
-                        ) : null}
                     </>
                 ) : null}
             </SheetBody>
 
             <SheetFooter className="flex-wrap gap-2 border-gray-200 bg-white px-4 py-3 sm:px-6">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                    {booking && needsRecollect && onRecollectPayment ? (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => void onRecollectPayment(booking.id, 'wallet')}
-                                disabled={recollectingPayment}
-                                className={primaryButtonClassName()}
-                            >
-                                {recollectingPayment ? 'Working…' : 'Re-collect from wallet'}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => void onRecollectPayment(booking.id, 'mark_paid')}
-                                disabled={recollectingPayment}
-                                className={secondaryButtonClassName()}
-                            >
-                                Mark re-collected
-                            </button>
-                        </>
-                    ) : null}
-                    {booking && canAdminMarkPaid && onRecollectPayment && !needsRecollect ? (
-                        <button
-                            type="button"
-                            onClick={() => void onRecollectPayment(booking.id, 'mark_paid')}
-                            disabled={recollectingPayment}
-                            className={primaryButtonClassName()}
-                        >
-                            {recollectingPayment ? 'Working…' : 'Mark as paid (admin)'}
-                        </button>
-                    ) : null}
-                    {booking && canVerifyChapa && onVerifyPayment ? (
-                        <button
-                            type="button"
-                            onClick={() => void onVerifyPayment(booking.id)}
-                            disabled={verifyingPayment}
-                            className={primaryButtonClassName()}
-                        >
-                            {verifyingPayment ? (
-                                <>
-                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                                    Verifying…
-                                </>
-                            ) : (
-                                'Verify Chapa payment'
-                            )}
-                        </button>
-                    ) : null}
-                    {booking && canDelete ? (
-                        <button
-                            type="button"
-                            onClick={() => void onDelete(booking.id)}
-                            disabled={deleting}
-                            className={cn(
-                                secondaryButtonClassName(),
-                                'border-rose-200 text-rose-600 hover:bg-rose-50'
-                            )}
-                        >
-                            <Trash2 className="h-4 w-4" aria-hidden />
-                            {deleting ? 'Deleting…' : 'Delete'}
-                        </button>
-                    ) : null}
-                </div>
+                {booking && canDelete ? (
+                    <button
+                        type="button"
+                        onClick={() => void onDelete(booking.id)}
+                        disabled={deleting}
+                        className={cn(
+                            secondaryButtonClassName(),
+                            'border-rose-200 text-rose-600 hover:bg-rose-50'
+                        )}
+                    >
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                        {deleting ? 'Deleting…' : 'Delete'}
+                    </button>
+                ) : null}
                 <button type="button" onClick={onClose} className={secondaryButtonClassName('ml-auto')}>
                     Close
                 </button>
             </SheetFooter>
+
+            <Dialog open={completeConfirmOpen} onClose={() => setCompleteConfirmOpen(false)}>
+                <DialogHeader className="mb-3">
+                    <DialogTitle>
+                        {bookingIsRecurring ? 'Credit provider wallet?' : 'Complete this job?'}
+                    </DialogTitle>
+                </DialogHeader>
+                <DialogDescription className="mb-4">
+                    {bookingIsRecurring
+                        ? 'Credits the provider after the platform fee. Does not advance the billing period or hire stage.'
+                        : 'Completing credits the provider wallet after the platform fee. Fee can be ETB 1,000 / 2,000 or a percent.'}
+                </DialogDescription>
+                <DialogBody className="space-y-3">
+                    <div className="flex flex-wrap gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => setFeeMode('fixed')}
+                            className={cn(
+                                'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300',
+                                feeMode === 'fixed'
+                                    ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                    : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                            )}
+                        >
+                            Fixed ETB
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setFeeMode('percent')}
+                            className={cn(
+                                'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300',
+                                feeMode === 'percent'
+                                    ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                    : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                            )}
+                        >
+                            Percent
+                        </button>
+                    </div>
+                    {feeMode === 'fixed' ? (
+                        <div className="space-y-2">
+                            <p className="text-[12px] font-medium text-gray-700">Platform fee (ETB)</p>
+                            <div className="flex flex-wrap gap-1.5">
+                                {(['1000', '2000', 'custom'] as const).map((preset) => (
+                                    <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => setFixedFeePreset(preset)}
+                                        className={cn(
+                                            'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300',
+                                            fixedFeePreset === preset
+                                                ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                        )}
+                                    >
+                                        {preset === 'custom'
+                                            ? 'Custom'
+                                            : `ETB ${Number(preset).toLocaleString('en-US')}`}
+                                    </button>
+                                ))}
+                            </div>
+                            {fixedFeePreset === 'custom' ? (
+                                <label className="flex items-center gap-2 text-[12px] text-gray-700">
+                                    <span>ETB</span>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        step={0.01}
+                                        value={customFixedFee}
+                                        onChange={(event) => setCustomFixedFee(event.target.value)}
+                                        className="h-8 w-24 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
+                                    />
+                                </label>
+                            ) : null}
+                        </div>
+                    ) : (
+                        <div className="space-y-2">
+                            <p className="text-[12px] font-medium text-gray-700">Platform fee %</p>
+                            <div className="flex flex-wrap gap-1.5">
+                                {(['10', '7', 'custom'] as const).map((preset) => (
+                                    <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => setCompletionCommissionPreset(preset)}
+                                        className={cn(
+                                            'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300',
+                                            completionCommissionPreset === preset
+                                                ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                        )}
+                                    >
+                                        {preset === 'custom' ? 'Custom' : `${preset}%`}
+                                    </button>
+                                ))}
+                            </div>
+                            {completionCommissionPreset === 'custom' ? (
+                                <label className="flex items-center gap-2 text-[12px] text-gray-700">
+                                    <span>Percent</span>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        step={0.01}
+                                        value={customCompletionCommissionPercent}
+                                        onChange={(event) =>
+                                            setCustomCompletionCommissionPercent(event.target.value)
+                                        }
+                                        className="h-8 w-20 rounded-md border border-gray-200 px-2 text-xs text-gray-900"
+                                    />
+                                </label>
+                            ) : null}
+                        </div>
+                    )}
+                    {completePayoutPreview ? (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-[13px] text-emerald-950">
+                            <p>
+                                Provider wallet{' '}
+                                <span className="font-semibold tabular-nums">
+                                    +{formatBookingAmount(completePayoutPreview.payout)}
+                                </span>
+                            </p>
+                            <p className="mt-1 text-emerald-900">
+                                Fee {formatBookingAmount(completePayoutPreview.fee)}
+                                {completePayoutPreview.mode === 'percent'
+                                    ? ` · ${completePayoutPreview.percent}%`
+                                    : ' fixed'}
+                                {completePayoutPreview.hybrid
+                                    ? ' · hybrid: fee from job total, credit from downpayment / on platform'
+                                    : ''}
+                            </p>
+                        </div>
+                    ) : (
+                        <p className="text-[13px] text-amber-800">
+                            No platform amount to pay out from. Completing will not credit the wallet.
+                        </p>
+                    )}
+                </DialogBody>
+                <DialogFooter className="mt-4 flex flex-wrap justify-end gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setCompleteConfirmOpen(false)}
+                        className={secondaryButtonClassName()}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        disabled={updatingStatus}
+                        onClick={confirmCompleteJob}
+                        className={primaryButtonClassName()}
+                    >
+                        {updatingStatus ? 'Completing…' : 'Confirm complete'}
+                    </button>
+                </DialogFooter>
+            </Dialog>
         </Sheet>
     );
 }

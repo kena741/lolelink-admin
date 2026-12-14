@@ -72,6 +72,8 @@ export interface BookedService {
     testing_ends_at?: string | null;
     needs_discussion?: boolean | null;
     job_request_id?: string | null;
+    /** Ops payment timeline (bank_to_admin receipts, etc.). */
+    paymentReceipts?: unknown;
 }
 
 interface BookedServiceState {

@@ -24,7 +24,18 @@ import {
     parseClearanceMeta,
 } from '@/lib/booking-history-enrich';
 import { ensureRecurringPeriodFields } from '@/lib/recurring-payments';
+import {
+    createBankToAdminReceipt,
+    parsePaymentReceipts,
+    type BankAllocation,
+    type PaymentReceipt,
+} from '@/lib/booking-payment-receipts';
+import { BOOKING_PAYMENT_STATUS } from '@/lib/booking-status';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
+
+function isMissingPaymentReceiptsColumn(message: string | undefined): boolean {
+    return Boolean(message?.includes('paymentReceipts'));
+}
 
 export const runtime = 'nodejs';
 
@@ -142,7 +153,186 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                 fromEreft?: boolean;
             } | null;
             booking_id?: string;
+            /** First-class job total update (writes price + subTotal). */
+            jobTotal?: number;
+            price?: number;
+            /** Append a bank-to-admin (or other) receipt to paymentReceipts. */
+            paymentReceipt?: {
+                rail?: 'bank_to_admin' | 'platform' | 'cash_to_provider';
+                amount: number;
+                receivedAt?: string;
+                reference?: string | null;
+                note?: string | null;
+                allocation?: BankAllocation | null;
+            };
+            /** Record on-platform downpayment (sets totalAmount + payment completed; may be partial). */
+            platformDownpayment?: number;
         };
+
+        const hasJobTotal =
+            Object.prototype.hasOwnProperty.call(body, 'jobTotal') ||
+            Object.prototype.hasOwnProperty.call(body, 'price');
+        const hasPaymentReceipt = Object.prototype.hasOwnProperty.call(body, 'paymentReceipt');
+        const hasPlatformDownpayment = Object.prototype.hasOwnProperty.call(
+            body,
+            'platformDownpayment'
+        );
+        if (
+            (hasJobTotal || hasPaymentReceipt || hasPlatformDownpayment) &&
+            !(body.status ?? '').trim() &&
+            !Object.prototype.hasOwnProperty.call(body, 'clearanceMeta') &&
+            !Object.prototype.hasOwnProperty.call(body, 'hire_stage') &&
+            !Object.prototype.hasOwnProperty.call(body, 'admin_note')
+        ) {
+            const { data: existing, error: existingError } = await supabaseAdmin
+                .from('booked_service')
+                .select(
+                    'id, price, subTotal, paymentReceipts, totalAmount, paymentCompleted, payment_status'
+                )
+                .eq('id', id)
+                .maybeSingle();
+            if (existingError) {
+                return NextResponse.json(
+                    {
+                        error: isMissingPaymentReceiptsColumn(existingError.message)
+                            ? 'Payment receipts need migration 20261214090000_booking_payment_receipts.sql'
+                            : existingError.message,
+                    },
+                    {
+                        status: isMissingPaymentReceiptsColumn(existingError.message)
+                            ? 503
+                            : 500,
+                    }
+                );
+            }
+            if (!existing) {
+                return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+            }
+
+            const patch: Record<string, unknown> = {};
+            if (hasJobTotal) {
+                const raw = body.jobTotal ?? body.price;
+                const jobTotal = Number(raw);
+                if (!Number.isFinite(jobTotal) || jobTotal < 0) {
+                    return NextResponse.json(
+                        { error: 'jobTotal must be a non-negative number' },
+                        { status: 400 }
+                    );
+                }
+                const rounded = Math.round(jobTotal * 100) / 100;
+                patch.price = rounded;
+                patch.subTotal = rounded;
+            }
+
+            let nextReceipts: PaymentReceipt[] | undefined;
+            if (hasPaymentReceipt) {
+                const incoming = body.paymentReceipt;
+                if (!incoming || typeof incoming !== 'object') {
+                    return NextResponse.json(
+                        { error: 'paymentReceipt is required' },
+                        { status: 400 }
+                    );
+                }
+                const amount = Number(incoming.amount);
+                if (!Number.isFinite(amount) || amount <= 0) {
+                    return NextResponse.json(
+                        { error: 'paymentReceipt.amount must be a positive number' },
+                        { status: 400 }
+                    );
+                }
+                const rail = incoming.rail ?? 'bank_to_admin';
+                const receipt =
+                    rail === 'bank_to_admin'
+                        ? createBankToAdminReceipt({
+                              amount,
+                              receivedAt: incoming.receivedAt,
+                              reference: incoming.reference,
+                              note: incoming.note,
+                              allocation: incoming.allocation ?? null,
+                          })
+                        : {
+                              id: crypto.randomUUID(),
+                              rail,
+                              amount: Math.round(amount * 100) / 100,
+                              receivedAt:
+                                  incoming.receivedAt?.trim() || new Date().toISOString(),
+                              reference: incoming.reference?.trim() || null,
+                              note: incoming.note?.trim() || null,
+                              allocation: incoming.allocation ?? null,
+                          };
+                nextReceipts = [
+                    ...parsePaymentReceipts(existing.paymentReceipts),
+                    receipt,
+                ];
+                patch.paymentReceipts = nextReceipts;
+            }
+
+            if (hasPlatformDownpayment) {
+                const amount = Number(body.platformDownpayment);
+                if (!Number.isFinite(amount) || amount <= 0) {
+                    return NextResponse.json(
+                        { error: 'platformDownpayment must be a positive number' },
+                        { status: 400 }
+                    );
+                }
+                const rounded = Math.round(amount * 100) / 100;
+                patch.totalAmount = rounded;
+                patch.paymentCompleted = true;
+                patch.payment_status = BOOKING_PAYMENT_STATUS.COMPLETED;
+            }
+
+            const { data: updated, error: updateError } = await supabaseAdmin
+                .from('booked_service')
+                .update(patch)
+                .eq('id', id)
+                .select(
+                    'id, price, subTotal, paymentReceipts, totalAmount, paymentCompleted, payment_status'
+                )
+                .single();
+            if (updateError) {
+                return NextResponse.json(
+                    {
+                        error: isMissingPaymentReceiptsColumn(updateError.message)
+                            ? 'Payment receipts need migration 20261214090000_booking_payment_receipts.sql'
+                            : updateError.message,
+                    },
+                    {
+                        status: isMissingPaymentReceiptsColumn(updateError.message)
+                            ? 503
+                            : 500,
+                    }
+                );
+            }
+
+            await logAdminActivity({
+                request,
+                action: hasPlatformDownpayment
+                    ? 'booking.platform_downpayment.set'
+                    : hasPaymentReceipt
+                      ? 'booking.payment_receipt.add'
+                      : 'booking.job_total.update',
+                resource_type: 'booked_service',
+                resource_id: id,
+                summary: hasPlatformDownpayment
+                    ? `Recorded platform downpayment ETB ${patch.totalAmount}`
+                    : hasPaymentReceipt
+                      ? `Recorded ${body.paymentReceipt?.rail ?? 'bank_to_admin'} receipt`
+                      : `Updated job total to ${patch.price}`,
+                metadata: patch,
+            });
+
+            return NextResponse.json({
+                data: {
+                    id: updated.id,
+                    price: updated.price,
+                    subTotal: updated.subTotal,
+                    totalAmount: updated.totalAmount,
+                    paymentCompleted: updated.paymentCompleted,
+                    payment_status: updated.payment_status,
+                    paymentReceipts: parsePaymentReceipts(updated.paymentReceipts),
+                },
+            });
+        }
 
         const hasHireStage = Object.prototype.hasOwnProperty.call(body, 'hire_stage');
         const hasDiscussion = Object.prototype.hasOwnProperty.call(body, 'needs_discussion');

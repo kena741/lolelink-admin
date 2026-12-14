@@ -1098,6 +1098,14 @@ const BookingsPage = () => {
                     onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
                     onChangeProvider={canWriteBookings ? handleChangeProvider : undefined}
                     onChangeCustomer={canWriteBookings ? handleChangeCustomer : undefined}
+                    onRefresh={
+                        single?.id
+                            ? async () => {
+                                  await dispatch(fetchBookingById(single.id));
+                                  reloadBookings();
+                              }
+                            : undefined
+                    }
                 />
                 {isLocalhost && (
                     <BookingDebugModal

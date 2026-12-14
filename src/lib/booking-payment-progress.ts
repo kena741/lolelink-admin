@@ -53,6 +53,20 @@ export function customerObligationAmount(input: BookingPaymentAmounts): number {
     return base;
 }
 
+/**
+ * Money actually collected on platform.
+ * Unpaid bookings often store totalAmount = quote/price — that is NOT a collection.
+ */
+export function platformCollectedAmount(input: BookingPaymentAmounts): number {
+    const status = String(input.payment_status ?? '')
+        .trim()
+        .toLowerCase();
+    const flagged =
+        input.paymentCompleted === true || status === 'payment_completed';
+    if (!flagged) return 0;
+    return asBookingMoney(input.totalAmount);
+}
+
 export function remainingServiceBalance(input: BookingPaymentAmounts): number {
     if (input.paymentCompleted !== true) return 0;
     const full = customerObligationAmount(input);

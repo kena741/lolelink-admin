@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     paidPercentage,
+    platformCollectedAmount,
     remainingServiceBalance,
     resolveBookingPaymentSettlement,
 } from '@/lib/booking-payment-progress';
@@ -15,8 +16,19 @@ describe('booking payment progress', () => {
             status: 'accepted',
         };
         expect(paidPercentage(row)).toBe(0);
+        expect(platformCollectedAmount(row)).toBe(0);
         expect(resolveBookingPaymentSettlement(row)).toBe('unpaid');
         expect(formatBookingPaymentStatusLabel('pending_payment', false, row)).toBe('Unpaid');
+    });
+
+    it('counts platform collected only after payment is flagged', () => {
+        expect(
+            platformCollectedAmount({
+                paymentCompleted: true,
+                totalAmount: 1200,
+                subTotal: 12000,
+            })
+        ).toBe(1200);
     });
 
     it('labels partial when flag is on but totalAmount < obligation', () => {

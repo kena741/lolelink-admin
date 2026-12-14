@@ -80,6 +80,9 @@ export function BookingSettlementPanel({
     const [platformCollected, setPlatformCollected] = useState(
         moneyInputValue(collected > 0 ? collected : obligation > 0 ? obligation / 2 : 0)
     );
+    const [commissionMode, setCommissionMode] = useState<'fixed' | 'percent'>(
+        suggested.mode === 'fixed' ? 'fixed' : 'percent'
+    );
     const [commissionPercent, setCommissionPercent] = useState(String(suggested.percent));
     const [commissionAmount, setCommissionAmount] = useState(moneyInputValue(suggested.fee));
     const [completeJob, setCompleteJob] = useState(!isCompleted);
@@ -104,6 +107,7 @@ export function BookingSettlementPanel({
                 nextCollected > 0 ? nextCollected : nextObligation > 0 ? nextObligation / 2 : 0
             )
         );
+        setCommissionMode(nextSuggested.mode === 'fixed' ? 'fixed' : 'percent');
         setCommissionPercent(String(nextSuggested.percent));
         setCommissionAmount(moneyInputValue(nextSuggested.fee));
         setCompleteJob(String(booking.status ?? '').toLowerCase() !== 'completed');
@@ -123,7 +127,7 @@ export function BookingSettlementPanel({
     ]);
 
     const preview = useMemo(() => {
-        if (recurring) {
+        if (commissionMode === 'fixed') {
             return computeHybridSettlement({
                 jobTotal: Number(jobTotal),
                 platformCollected: Number(platformCollected),
@@ -135,7 +139,7 @@ export function BookingSettlementPanel({
             platformCollected: Number(platformCollected),
             commissionPercent: Number(commissionPercent),
         });
-    }, [jobTotal, platformCollected, commissionPercent, commissionAmount, recurring]);
+    }, [jobTotal, platformCollected, commissionPercent, commissionAmount, commissionMode]);
 
     const canSubmit = Boolean(preview) && !disabled && !busy;
 
@@ -153,12 +157,9 @@ export function BookingSettlementPanel({
                         Settlement
                     </h3>
                     <p className="mt-1 max-w-prose text-[12px] leading-relaxed text-slate-600">
-                        Use when part of the job was paid on-platform and the rest went cash to the
-                        provider. Wallet credit = platform collected − commission (fee is taken from
-                        the platform slice).
-                        {recurring
-                            ? ' Recurring fee: ETB 1,000 under 20k / ETB 2,000 at or above.'
-                            : ' One-time fee defaults to 10%.'}
+                        Records a downpayment on platform and the rest as cash to the provider.
+                        Updates job total and downpayment together. Wallet credit = downpayment −
+                        fee (ETB 1k/2k or %). Fee comes from the platform slice.
                     </p>
                 </div>
                 {remaining > 0 ? (
@@ -170,7 +171,7 @@ export function BookingSettlementPanel({
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <label className="block text-[12px] font-medium text-slate-700">
-                    Job total
+                    Job total (editable)
                     <input
                         type="number"
                         min={0}
@@ -182,7 +183,7 @@ export function BookingSettlementPanel({
                     />
                 </label>
                 <label className="block text-[12px] font-medium text-slate-700">
-                    Collected on platform
+                    Downpayment / on platform
                     <input
                         type="number"
                         min={0}
@@ -193,7 +194,74 @@ export function BookingSettlementPanel({
                         className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                     />
                 </label>
-                {recurring ? (
+                <div className="sm:col-span-2 flex flex-wrap gap-1.5">
+                    <button
+                        type="button"
+                        disabled={disabled || busy}
+                        onClick={() => setCommissionMode('fixed')}
+                        className={cn(
+                            'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors',
+                            commissionMode === 'fixed'
+                                ? 'border-slate-800 bg-slate-900 text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        )}
+                    >
+                        Fixed ETB
+                    </button>
+                    <button
+                        type="button"
+                        disabled={disabled || busy}
+                        onClick={() => setCommissionMode('percent')}
+                        className={cn(
+                            'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors',
+                            commissionMode === 'percent'
+                                ? 'border-slate-800 bg-slate-900 text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        )}
+                    >
+                        Percent
+                    </button>
+                    {commissionMode === 'fixed' ? (
+                        <>
+                            {(['1000', '2000'] as const).map((preset) => (
+                                <button
+                                    key={preset}
+                                    type="button"
+                                    disabled={disabled || busy}
+                                    onClick={() => setCommissionAmount(preset)}
+                                    className={cn(
+                                        'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors',
+                                        commissionAmount === preset
+                                            ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                    )}
+                                >
+                                    ETB {Number(preset).toLocaleString('en-US')}
+                                </button>
+                            ))}
+                        </>
+                    ) : (
+                        <>
+                            {(['10', '7'] as const).map((preset) => (
+                                <button
+                                    key={preset}
+                                    type="button"
+                                    disabled={disabled || busy}
+                                    onClick={() => setCommissionPercent(preset)}
+                                    className={cn(
+                                        'h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors',
+                                        commissionPercent === preset
+                                            ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                    )}
+                                >
+                                    {preset}%
+                                </button>
+                            ))}
+                        </>
+                    )}
+                </div>
+                {commissionMode === 'fixed' ? (
                     <label className="block text-[12px] font-medium text-slate-700">
                         Commission (ETB)
                         <input
@@ -291,12 +359,30 @@ export function BookingSettlementPanel({
                     disabled={!canSubmit}
                     onClick={() => {
                         if (!preview) return;
+                        if (
+                            replaceExistingPayout &&
+                            !window.confirm(
+                                'Replace the existing wallet credit for this booking? The prior payout will be overwritten.'
+                            )
+                        ) {
+                            return;
+                        }
+                        if (
+                            !isCompleted &&
+                            completeJob &&
+                            !window.confirm(
+                                `Mark job completed and credit the provider wallet ${formatBookingAmount(preview.walletCredit)} (after commission ${formatBookingAmount(preview.commissionFee)})?`
+                            )
+                        ) {
+                            return;
+                        }
                         void onSettle({
                             jobTotal: preview.jobTotal,
                             platformCollected: preview.platformCollected,
                             cashToProvider: preview.cashToProvider,
                             commissionPercent: preview.commissionPercent,
-                            commissionAmount: recurring ? preview.commissionFee : undefined,
+                            commissionAmount:
+                                commissionMode === 'fixed' ? preview.commissionFee : undefined,
                             completeJob: isCompleted ? false : completeJob,
                             replaceExistingPayout,
                         });

@@ -234,6 +234,7 @@ export function AdminBookingDetailHost({
             onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
             onChangeProvider={canWriteBookings ? handleChangeProvider : undefined}
             onChangeCustomer={canWriteBookings ? handleChangeCustomer : undefined}
+            onRefresh={refresh}
         />
     );
 }

@@ -1,0 +1,128 @@
+/**
+ * Bank-to-admin receipts + allocation helpers.
+ * Allocation mirrors ops practice (Bantu): half salary + agreement% of job total + half commission.
+ */
+
+export type PaymentRail = 'platform' | 'bank_to_admin' | 'cash_to_provider';
+
+export type BankAllocation = {
+    halfSalary: number;
+    agreementFee: number;
+    halfCommission: number;
+    other: number;
+};
+
+export type PaymentReceipt = {
+    id: string;
+    rail: PaymentRail;
+    amount: number;
+    receivedAt: string;
+    reference?: string | null;
+    note?: string | null;
+    allocation?: BankAllocation | null;
+};
+
+function roundMoney(value: number): number {
+    return Math.round(value * 100) / 100;
+}
+
+export function parsePaymentReceipts(value: unknown): PaymentReceipt[] {
+    if (!Array.isArray(value)) return [];
+    const out: PaymentReceipt[] = [];
+    for (const row of value) {
+        if (!row || typeof row !== 'object') continue;
+        const r = row as Record<string, unknown>;
+        const amount = Number(r.amount);
+        const rail = r.rail;
+        if (!Number.isFinite(amount) || amount < 0) continue;
+        if (rail !== 'platform' && rail !== 'bank_to_admin' && rail !== 'cash_to_provider') {
+            continue;
+        }
+        const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : crypto.randomUUID();
+        const receivedAt =
+            typeof r.receivedAt === 'string' && r.receivedAt.trim()
+                ? r.receivedAt
+                : new Date().toISOString();
+        let allocation: BankAllocation | null = null;
+        if (r.allocation && typeof r.allocation === 'object') {
+            const a = r.allocation as Record<string, unknown>;
+            allocation = {
+                halfSalary: roundMoney(Number(a.halfSalary) || 0),
+                agreementFee: roundMoney(Number(a.agreementFee) || 0),
+                halfCommission: roundMoney(Number(a.halfCommission) || 0),
+                other: roundMoney(Number(a.other) || 0),
+            };
+        }
+        out.push({
+            id,
+            rail,
+            amount: roundMoney(amount),
+            receivedAt,
+            reference: typeof r.reference === 'string' ? r.reference : null,
+            note: typeof r.note === 'string' ? r.note : null,
+            allocation,
+        });
+    }
+    return out;
+}
+
+/** Suggest first-installment bank split from job total + salary + commission (ops stories). */
+export function suggestBankToAdminAllocation(input: {
+    jobTotal: number;
+    providerSalary?: number | null;
+    platformFee?: number | null;
+    agreementPercent?: number | null;
+    isFirstMonth?: boolean;
+}): BankAllocation {
+    const jobTotal = Math.max(0, Number(input.jobTotal) || 0);
+    const salaryRaw = Number(input.providerSalary);
+    const salary =
+        Number.isFinite(salaryRaw) && salaryRaw > 0 ? salaryRaw : jobTotal;
+    const feeRaw = Number(input.platformFee);
+    const platformFee = Number.isFinite(feeRaw) && feeRaw >= 0 ? feeRaw : 0;
+    const pctRaw = Number(input.agreementPercent);
+    const agreementPercent =
+        Number.isFinite(pctRaw) && pctRaw >= 0 ? pctRaw : 15;
+    const isFirstMonth = input.isFirstMonth !== false;
+
+    const halfSalary = roundMoney(salary / 2);
+    const halfCommission = roundMoney(platformFee / 2);
+    // ponytail: ops quote % of job total on bank bundles; clearance schedule still uses salary
+    const agreementFee = isFirstMonth
+        ? roundMoney((jobTotal * agreementPercent) / 100)
+        : 0;
+    const other = 0;
+    return { halfSalary, agreementFee, halfCommission, other };
+}
+
+export function allocationTotal(a: BankAllocation): number {
+    return roundMoney(a.halfSalary + a.agreementFee + a.halfCommission + a.other);
+}
+
+export function sumReceiptsByRail(
+    receipts: PaymentReceipt[],
+    rail: PaymentRail
+): number {
+    return roundMoney(
+        receipts.filter((r) => r.rail === rail).reduce((sum, r) => sum + r.amount, 0)
+    );
+}
+
+export function createBankToAdminReceipt(input: {
+    amount: number;
+    receivedAt?: string;
+    reference?: string | null;
+    note?: string | null;
+    allocation?: BankAllocation | null;
+}): PaymentReceipt {
+    const amount = roundMoney(Number(input.amount) || 0);
+    return {
+        id: crypto.randomUUID(),
+        rail: 'bank_to_admin',
+        amount,
+        receivedAt: input.receivedAt?.trim() || new Date().toISOString(),
+        reference: input.reference?.trim() || null,
+        note: input.note?.trim() || null,
+        allocation: input.allocation ?? null,
+    };
+}
