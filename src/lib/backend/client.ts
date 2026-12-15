@@ -1,4 +1,4 @@
-import { getAdminAccessToken } from '@/lib/auth/adminTokenStore';
+import { getAdminAccessToken, getAdminRefreshToken, refreshAdminSession } from '@/lib/auth/adminTokenStore';
 import { getApiBaseUrl } from '@/lib/env';
 import { ApiError, formatApiDetail } from '@/lib/backend/errors';
 
@@ -55,11 +55,25 @@ export async function apiFetch<T = unknown>(
 		body = JSON.stringify(options.body);
 	}
 
-	const res = await fetch(buildUrl(path, options.query), {
-		method: options.method ?? (options.body || options.formData ? 'POST' : 'GET'),
-		headers,
-		body,
-	});
+	const url = buildUrl(path, options.query);
+	const send = () =>
+		fetch(url, {
+			method: options.method ?? (options.body || options.formData ? 'POST' : 'GET'),
+			headers,
+			body,
+		});
+
+	let res = await send();
+
+	// Expired access token: refresh once (shared mutex) and replay the request.
+	if (res.status === 401 && options.auth && getAdminRefreshToken()) {
+		const refreshed = await refreshAdminSession();
+		if (refreshed) {
+			const nextToken = getAdminAccessToken();
+			if (nextToken) headers.Authorization = `Bearer ${nextToken}`;
+			res = await send();
+		}
+	}
 
 	if (res.status === 204) return undefined as T;
 

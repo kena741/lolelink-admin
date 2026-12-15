@@ -1,4 +1,4 @@
-import { getAdminAccessToken } from '@/lib/auth/adminTokenStore';
+import { getAdminAccessToken, refreshAdminSession } from '@/lib/auth/adminTokenStore';
 import { readFetchError, reportGcpApiError } from '@/lib/gcp-api-error';
 
 /** Exact FE path → Cloud Run admin path (under /api/v1). */
@@ -43,16 +43,33 @@ export function rewriteAdminApiUrl(input: string): string {
 	return input;
 }
 
+export interface AdminFetchInit extends RequestInit {
+	/** Disable the 401 → refresh → retry cycle (auth endpoints). */
+	skipAuthRefresh?: boolean;
+}
+
 /** Same-origin fetch to Cloud Run via /api/v1 proxy, with admin Bearer. */
-export async function adminFetch(input: string, init?: RequestInit): Promise<Response> {
+export async function adminFetch(input: string, init?: AdminFetchInit): Promise<Response> {
+	const { skipAuthRefresh, ...rest } = init ?? {};
 	const url = rewriteAdminApiUrl(input);
-	const headers = new Headers(init?.headers);
+	const headers = new Headers(rest.headers);
 	if (!headers.has('Accept')) headers.set('Accept', 'application/json');
 	const token = getAdminAccessToken();
 	if (token && !headers.has('Authorization')) {
 		headers.set('Authorization', `Bearer ${token}`);
 	}
-	const response = await fetch(url, { ...init, headers });
+	let response = await fetch(url, { ...rest, headers });
+
+	if (response.status === 401 && !skipAuthRefresh) {
+		const refreshed = await refreshAdminSession();
+		if (refreshed) {
+			const retryHeaders = new Headers(headers);
+			const nextToken = getAdminAccessToken();
+			if (nextToken) retryHeaders.set('Authorization', `Bearer ${nextToken}`);
+			response = await fetch(url, { ...rest, headers: retryHeaders });
+		}
+	}
+
 	if (!response.ok) {
 		const message = await readFetchError(response.clone());
 		reportGcpApiError(message);
