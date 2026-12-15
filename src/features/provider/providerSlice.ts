@@ -44,12 +44,19 @@ export interface Provider {
     avatar_url?: string; // common alternative
     banner?: string | null;
     activation_paid?: boolean;
-    activation_paid_at?: string;
-    activation_tx_ref?: string;
+    activationPaid?: boolean;
+    activation_paid_at?: string | null;
+    activationPaidAt?: string | null;
+    activation_tx_ref?: string | null;
+    activationTxRef?: string | null;
     service_tier_max?: number;
-    service_tier_paid_at?: string;
-    service_tier_tx_ref?: string;
+    serviceTierMax?: number;
+    service_tier_paid_at?: string | null;
+    serviceTierPaidAt?: string | null;
+    service_tier_tx_ref?: string | null;
+    serviceTierTxRef?: string | null;
     verified_subcategory_ids?: string[];
+    verifiedSubcategoryIds?: string[];
     archived_at?: string | null;
     provider_type?: string | null;
     company_verification_status?: string | null;
@@ -121,6 +128,37 @@ function normalizeProviderApiRow(row: Record<string, unknown>): Provider {
     const archived_at =
         (typeof row.archived_at === "string" ? row.archived_at : null)
         ?? (typeof row.archivedAt === "string" ? row.archivedAt : null);
+    // API returns camelCase; most consumers read snake_case — populate both.
+    const activationPaid = Boolean(row.activationPaid ?? row.activation_paid);
+    const activationPaidAt =
+        typeof row.activationPaidAt === "string" ? row.activationPaidAt
+        : typeof row.activation_paid_at === "string" ? row.activation_paid_at
+        : null;
+    const activationTxRef =
+        typeof row.activationTxRef === "string" ? row.activationTxRef
+        : typeof row.activation_tx_ref === "string" ? row.activation_tx_ref
+        : null;
+    const serviceTierMax =
+        typeof row.serviceTierMax === "number" ? row.serviceTierMax
+        : typeof row.service_tier_max === "number" ? row.service_tier_max
+        : undefined;
+    const serviceTierPaidAt =
+        typeof row.serviceTierPaidAt === "string" ? row.serviceTierPaidAt
+        : typeof row.service_tier_paid_at === "string" ? row.service_tier_paid_at
+        : null;
+    const serviceTierTxRef =
+        typeof row.serviceTierTxRef === "string" ? row.serviceTierTxRef
+        : typeof row.service_tier_tx_ref === "string" ? row.service_tier_tx_ref
+        : null;
+    const providerType =
+        typeof row.providerType === "string" ? row.providerType
+        : typeof row.provider_type === "string" ? row.provider_type
+        : undefined;
+    const verifiedSubcategoryIds = Array.isArray(row.verifiedSubcategoryIds)
+        ? (row.verifiedSubcategoryIds as string[])
+        : Array.isArray(row.verified_subcategory_ids)
+            ? (row.verified_subcategory_ids as string[])
+            : undefined;
     return {
         id: String(row.id),
         user_id: typeof row.userId === "string" ? row.userId : typeof row.user_id === "string" ? row.user_id : undefined,
@@ -142,10 +180,23 @@ function normalizeProviderApiRow(row: Record<string, unknown>): Provider {
         slug: typeof row.slug === "string" ? row.slug : undefined,
         walletAmount: typeof row.walletAmount === "string" ? row.walletAmount : undefined,
         active: row.active !== false,
-        activationPaid: Boolean(row.activationPaid ?? row.activation_paid),
-        providerType: typeof row.providerType === "string" ? row.providerType : undefined,
+        activationPaid,
+        activation_paid: activationPaid,
+        activationPaidAt,
+        activation_paid_at: activationPaidAt,
+        activationTxRef,
+        activation_tx_ref: activationTxRef,
+        providerType,
+        provider_type: providerType,
         companyVerificationStatus: typeof row.companyVerificationStatus === "string" ? row.companyVerificationStatus : undefined,
-        serviceTierMax: typeof row.serviceTierMax === "number" ? row.serviceTierMax : undefined,
+        serviceTierMax,
+        service_tier_max: serviceTierMax,
+        serviceTierPaidAt,
+        service_tier_paid_at: serviceTierPaidAt,
+        serviceTierTxRef,
+        service_tier_tx_ref: serviceTierTxRef,
+        verifiedSubcategoryIds,
+        verified_subcategory_ids: verifiedSubcategoryIds,
         admin_note: typeof row.adminNote === "string" ? row.adminNote : typeof row.admin_note === "string" ? row.admin_note : undefined,
         createdAt: typeof row.createdAt === "string" ? row.createdAt : typeof row.created_at === "string" ? row.created_at : undefined,
         archived_at,
