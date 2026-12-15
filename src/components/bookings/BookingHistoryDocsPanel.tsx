@@ -88,7 +88,15 @@ export function BookingHistoryDocsPanel({
 
     return (
         <div className="space-y-2 rounded-md border border-subtle p-3">
-            <p className="text-[13px] font-semibold text-primary">Booking documents</p>
+            <div className="flex items-center gap-2">
+                <p className="text-[13px] font-semibold text-primary">Booking documents</p>
+                <span
+                    title="Backend route /api/v1/admin/bookings/{id}/documents is not implemented yet — uploads and deletes will fail."
+                    className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
+                >
+                    API pending
+                </span>
+            </div>
             {error ? <p className="text-[13px] text-accent-error">{error}</p> : null}
             <ul className="space-y-2">
                 {BOOKING_DOC_TYPES.map((type) => {
