@@ -43,7 +43,8 @@ import {
     customerIsRegistered,
     getCustomerDisplayName,
 } from '@/lib/customer-display';
-import type { CurrentHireLink, HireLinksPayload } from '@/lib/current-hire';
+import type { CurrentHireLink } from '@/lib/current-hire';
+import { fetchHireLinks } from '@/lib/hire-links';
 import { formatBookingJobStatusLabel } from '@/lib/booking-status';
 import { formatDisplayPhone } from '@/lib/phone-display';
 
@@ -137,10 +138,8 @@ function CustomersPage() {
         let cancelled = false;
         void (async () => {
             try {
-                const response = await adminFetch('/api/admin/hire-links');
-                const payload = (await response.json()) as HireLinksPayload & { error?: string };
-                if (!response.ok || cancelled) return;
-                setHireByCustomerId(payload.byCustomerId ?? {});
+                const payload = await fetchHireLinks();
+                if (!cancelled) setHireByCustomerId(payload.byCustomerId ?? {});
             } catch {
                 if (!cancelled) setHireByCustomerId({});
             }

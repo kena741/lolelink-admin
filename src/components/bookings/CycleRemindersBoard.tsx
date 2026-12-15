@@ -133,9 +133,17 @@ export function CycleRemindersBoard({
         <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
                 <div>
-                    <h3 className="text-[20px] font-bold leading-[1.2] text-primary">
-                        Reminders
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-[20px] font-bold leading-[1.2] text-primary">
+                            Reminders
+                        </h3>
+                        <span
+                            title="Backend routes /api/v1/admin/bookings/cycle-reminders and /{id}/cycle-reminders/send are not implemented yet — loading and sending will fail."
+                            className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
+                        >
+                            API pending
+                        </span>
+                    </div>
                     <p className="text-[14px] text-secondary">
                         Payment dues (50%/100% schedule) and cycle-end milestones. Manual send only.
                         {onComposeNotification

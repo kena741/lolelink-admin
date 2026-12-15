@@ -267,6 +267,14 @@ export default function PushNotificationsPage() {
                     </div>
                 ) : (
                     <>
+                <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+                    <span
+                        title="Backend routes /api/v1/admin/push/providers/broadcast and /api/v1/admin/push/customers/broadcast are not implemented yet; only single-recipient /api/v1/admin/push/notify exists."
+                        className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800"
+                    >
+                        API pending · broadcast endpoints
+                    </span>
+                </div>
                 <div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
                     <Megaphone className="h-4 w-4" />
                     Active accounts only · Push uses FCM · SMS uses profile phone numbers

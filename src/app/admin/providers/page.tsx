@@ -52,9 +52,9 @@ import { CreateAppUserModal } from "@/components/CreateAppUserModal";
 import { useAdminPermissions } from "@/hooks/use-admin-permissions";
 import { ServiceTierBadge } from "@/components/ServiceTierBadge";
 import { fetchSettings } from "@/features/settings/settingsSlice";
-import { adminFetch } from "@/lib/admin-api";
 import { formatBookingJobStatusLabel } from "@/lib/booking-status";
-import type { CurrentHireLink, HireLinksPayload } from "@/lib/current-hire";
+import type { CurrentHireLink } from "@/lib/current-hire";
+import { fetchHireLinks } from "@/lib/hire-links";
 import { countReferralsByProvider } from "@/lib/provider-referrals";
 import { providerDisplayName } from "@/lib/booking-worker-options";
 import { cn } from "@/lib/utils";
@@ -233,10 +233,8 @@ const ProvidersPage = () => {
         let cancelled = false;
         void (async () => {
             try {
-                const response = await adminFetch("/api/admin/hire-links");
-                const payload = (await response.json()) as HireLinksPayload & { error?: string };
-                if (!response.ok || cancelled) return;
-                setHiredByProviderId(payload.byProviderId ?? {});
+                const payload = await fetchHireLinks();
+                if (!cancelled) setHiredByProviderId(payload.byProviderId ?? {});
             } catch {
                 if (!cancelled) setHiredByProviderId({});
             }
