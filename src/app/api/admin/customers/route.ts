@@ -113,7 +113,7 @@ export async function POST(request: Request) {
             );
         }
 
-        const smsMessage = `ሰላም ${firstName}! የ Zemen Service አገልግሎት ፈላጊ አካውንትዎ ተከፍቷል። በስልክ ቁጥርዎ እና በዚህ ጊዜያዊ የይለፍ ቃል ይግቡ፡ ${password}`;
+        const smsMessage = `Hello ${firstName}! Thank you for hiring through Zemen Service. Your Zemen Service customer account has been opened. Log in with your phone number and this temporary password: ${password}. You can change your password after logging in. Please download Zemen Service from the Play Store or App Store.`;
         const bearer = await bearerFromAdminRequest(request);
         const smsResult = await sendSmsUpstream(recipient, smsMessage, bearer);
 
