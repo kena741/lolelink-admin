@@ -54,6 +54,7 @@ import type { RootState } from '@/store/store';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useCustomAlert } from '@/components/ui/custom-alert-dialog';
 import { ProviderAddressPicker } from '@/components/ProviderAddressPicker';
 import { buildProviderUpdatesFromEditForm } from '@/lib/build-provider-updates';
 import { parseProviderLocation } from '@/lib/provider-location';
@@ -141,6 +142,7 @@ export default function ProviderDetailPage() {
     const [notifyStatus, setNotifyStatus] = useState<ProviderNotifyStatus | null>(null);
     const [notifyStatusLoading, setNotifyStatusLoading] = useState(false);
     const [showArchivedServices, setShowArchivedServices] = useState(false);
+    const { showAlert, customAlertDialog } = useCustomAlert();
 
     useEffect(() => {
         if (!id) return;
@@ -341,7 +343,28 @@ export default function ProviderDetailPage() {
         name: '', description: '', imageUrl: '', price: '', address: '', categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: '', serviceLocationMode: 'onsite'
     });
 
+    const providerCoords = parseProviderLocation(provider?.location ?? null);
+    const providerHasLocation =
+        typeof providerCoords.latitude === 'number' &&
+        typeof providerCoords.longitude === 'number' &&
+        Number.isFinite(providerCoords.latitude) &&
+        Number.isFinite(providerCoords.longitude);
+
+    const showProviderLocationAlert = () =>
+        showAlert(
+            'Provider location is required before adding a service.\n\nSet the provider address first (pick it on the map so coordinates are saved), then add the service.',
+            {
+                title: 'Provider location required',
+                actionLabel: 'Edit provider address',
+                onAction: () => setOpen(true),
+            }
+        );
+
     const openAddService = () => {
+        if (!providerHasLocation) {
+            showProviderLocationAlert();
+            return;
+        }
         resetServiceForm();
         setAddImages([]);
         setAddVideo(undefined);
@@ -396,37 +419,31 @@ export default function ProviderDetailPage() {
         const serviceName = (serviceForm.name ?? '').toString().trim();
         const description = (serviceForm.description ?? '').toString().trim();
         if (!serviceName) {
-            alert('Service name is required');
+            showAlert('Service name is required');
             return;
         }
         if (!description) {
-            alert('Service description is required');
+            showAlert('Service description is required');
             return;
         }
         if (addImages.length === 0) {
-            alert('At least one service image is required');
+            showAlert('At least one service image is required');
             return;
         }
         if (!serviceForm.categoryId || !serviceForm.subCategoryId) {
-            alert('Please select a category and subcategory');
+            showAlert('Please select a category and subcategory');
             return;
         }
         const discountResult = validateServiceDiscount(serviceForm.discount);
         if (!discountResult.ok) {
-            alert(discountResult.error);
+            showAlert(discountResult.error);
             return;
         }
 
         const selectedCategory = categories.find((cat) => cat.id === serviceForm.categoryId);
         const selectedSubCategory = subCategories.find((sub) => sub.id === serviceForm.subCategoryId);
-        const providerCoords = parseProviderLocation(provider?.location ?? null);
-        if (
-            typeof providerCoords.latitude !== 'number' ||
-            typeof providerCoords.longitude !== 'number' ||
-            !Number.isFinite(providerCoords.latitude) ||
-            !Number.isFinite(providerCoords.longitude)
-        ) {
-            alert('Provider location is required before adding a service. Set the provider address first.');
+        if (!providerHasLocation) {
+            showProviderLocationAlert();
             return;
         }
 
@@ -469,8 +486,9 @@ export default function ProviderDetailPage() {
             type: (serviceForm.type ?? '').toString().trim(),
             serviceLocationMode: (serviceForm.serviceLocationMode ?? 'onsite').toString(),
             location: {
-                latitude: providerCoords.latitude,
-                longitude: providerCoords.longitude,
+                // Guarded by providerHasLocation check above.
+                latitude: providerCoords.latitude as number,
+                longitude: providerCoords.longitude as number,
             },
             position: undefined,
         };
@@ -528,7 +546,7 @@ export default function ProviderDetailPage() {
             await dispatch(fetchProviderServices({ providerId: id, includeArchived: showArchivedServices }));
         } catch (e) {
             console.error('Unarchive failed', e);
-            window.alert(e instanceof Error ? e.message : 'Failed to unarchive service');
+            showAlert(e instanceof Error ? e.message : 'Failed to unarchive service');
         } finally {
             setUnarchivingId(null);
         }
@@ -1788,7 +1806,7 @@ export default function ProviderDetailPage() {
                                         <Button variant="ghost" onClick={() => setEditingHandyman(null)}>Cancel</Button>
                                         <Button onClick={async () => {
                                             if (!handymanForm.categoryId || !handymanForm.subCategoryId) {
-                                                alert('Please select a category and subcategory');
+                                                showAlert('Please select a category and subcategory');
                                                 return;
                                             }
                                             try {
@@ -1844,8 +1862,7 @@ export default function ProviderDetailPage() {
                             )}
                         </div>
                     )}
-                
-            
+                    {customAlertDialog}
         </>
     );
 }

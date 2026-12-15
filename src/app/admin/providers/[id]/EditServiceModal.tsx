@@ -15,6 +15,7 @@ import {
     validateServiceDiscount,
 } from "@/lib/service-discount";
 import { ProviderAddressPicker } from "@/components/ProviderAddressPicker";
+import { useCustomAlert } from "@/components/ui/custom-alert-dialog";
 import type { ProviderAddressValue } from "@/lib/provider-location";
 import {
     billingIntervalLabel,
@@ -59,6 +60,7 @@ const toMinutesString = (val: string | number | undefined | null): string => {
 export default function EditServiceModal() {
     const params = useParams();
     const dispatch = useAppDispatch();
+    const { showAlert, customAlertDialog } = useCustomAlert();
     const { open, service, coverIdx, images, loading, error, success } = useAppSelector((s) => s.editService);
     const { categories } = useAppSelector((s) => s.category);
     const { subCategories } = useAppSelector((s) => s.subcategory);
@@ -258,7 +260,7 @@ export default function EditServiceModal() {
         if (!file) return;
         const maxBytes = 100 * 1024 * 1024;
         if (file.size > maxBytes) {
-            alert("Video too large. Please upload under 100MB.");
+            showAlert("Video too large. Please upload under 100MB.");
             e.currentTarget.value = "";
             return;
         }
@@ -270,7 +272,7 @@ export default function EditServiceModal() {
             const d = probe.duration;
             if (Number.isFinite(d) && d > 60.5) {
                 URL.revokeObjectURL(url);
-                alert("Video too long. Please upload a clip up to 60 seconds.");
+                showAlert("Video too long. Please upload a clip up to 60 seconds.");
                 e.currentTarget.value = "";
             } else {
                 setVideoFile(file);
@@ -280,7 +282,7 @@ export default function EditServiceModal() {
         };
         probe.onerror = () => {
             URL.revokeObjectURL(url);
-            alert("Invalid video file.");
+            showAlert("Invalid video file.");
             e.currentTarget.value = "";
         };
     };
@@ -297,19 +299,19 @@ export default function EditServiceModal() {
 
     const onSave = async () => {
         if (!form.serviceName.trim()) {
-            alert("Missing service name");
+            showAlert("Missing service name");
             return;
         }
         if (!form.description.trim()) {
-            alert("Missing description");
+            showAlert("Missing description");
             return;
         }
         if (!form.categoryId || !form.subCategoryId) {
-            alert("Please select a category and subcategory");
+            showAlert("Please select a category and subcategory");
             return;
         }
         if (!form.address.trim()) {
-            alert("Service address is required");
+            showAlert("Service address is required");
             return;
         }
         if (
@@ -318,17 +320,17 @@ export default function EditServiceModal() {
             !Number.isFinite(form.latitude) ||
             !Number.isFinite(form.longitude)
         ) {
-            alert("Set the service location: pick on the map, use an address suggestion, or enter coordinates");
+            showAlert("Set the service location: pick on the map, use an address suggestion, or enter coordinates");
             return;
         }
         const priceNum = Number(form.price);
         if (!Number.isFinite(priceNum) || priceNum <= 0) {
-            alert("Invalid price");
+            showAlert("Invalid price");
             return;
         }
         const discountResult = validateServiceDiscount(form.discount);
         if (!discountResult.ok) {
-            alert(discountResult.error);
+            showAlert(discountResult.error);
             return;
         }
         const selectedCategory = categories.find((cat) => cat.id === form.categoryId);
@@ -681,6 +683,7 @@ export default function EditServiceModal() {
                     <button type="button" className="rounded bg-indigo-600 text-white px-3 py-1.5 text-sm disabled:opacity-60" onClick={onSave} disabled={loading || Boolean(discountError)}>{loading ? 'Saving…' : 'Save changes'}</button>
                 </div>
             </div>
+            {customAlertDialog}
         </>
     );
 }
