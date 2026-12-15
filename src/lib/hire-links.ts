@@ -3,6 +3,7 @@ import {
     CURRENT_HIRE_STATUSES,
     buildHireLinks,
     type HireLinksPayload,
+} from '@/lib/current-hire';
 import { filterValidBookStatuses } from '@/lib/booking-statuses';
 
 interface BookingListRow {
@@ -26,7 +27,7 @@ const EMPTY_HIRE_LINKS: HireLinksPayload = { byCustomerId: {}, byProviderId: {} 
  */
 export async function fetchHireLinks(): Promise<HireLinksPayload> {
     const search = new URLSearchParams({ limit: '100', includeArchived: 'false' });
-    for (const status of CURRENT_HIRE_STATUSES) search.append('statuses', status);
+    for (const status of filterValidBookStatuses([...CURRENT_HIRE_STATUSES])) search.append('statuses', status);
 
     const response = await adminFetch(`/api/admin/bookings?${search.toString()}`);
     if (!response.ok) return EMPTY_HIRE_LINKS;

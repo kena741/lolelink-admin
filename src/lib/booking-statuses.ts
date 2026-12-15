@@ -23,22 +23,3 @@ export function filterValidBookStatuses(statuses: string[]): string[] {
     const validSet = new Set(VALID_BOOKING_STATUSES);
     return [...new Set(statuses.filter((s) => validSet.has(s)))];
 }
-
-/**
- * Safely fetch provider bookings, filtering statuses to valid values.
- *
- * @param args - Arguments including provider_id, statuses array, and includeArchived flag
- * @param rejectWithValue - Redux thunk rejectValue callback
- */
-export async function fetchProviderBookingsSafe(
-    { provider_id, statuses, includeArchived = false }: {
-        provider_id?: string;
-        statuses?: string[];
-        includeArchived?: boolean;
-    },
-    rejectWithValue: (error: string) => void
-) {
-    const validStatuses = filterValidBookStatuses(statuses ?? []);
-    // @ts-expect-error - fetchProviderBookings expects different args
-    return fetchProviderBookings({ provider_id, statuses: validStatuses, includeArchived }, rejectWithValue);
-}
