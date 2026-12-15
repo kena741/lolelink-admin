@@ -264,10 +264,11 @@ export function BookingsKanban({
 
     const bookingByStage = useMemo(() => {
         const q = query.trim().toLowerCase();
-        const map: Record<HireStage, BookedService[]> = {
+        const map: Record<HireStage | 'cancelled', BookedService[]> = {
             upcoming: [],
             testing: [],
             hired: [],
+            cancelled: []
         };
         for (const b of bookings) {
             if (b.is_archived === true) continue;
@@ -391,6 +392,7 @@ export function BookingsKanban({
         upcoming: bookingByStage.upcoming.length,
         testing: bookingByStage.testing.length,
         hired: bookingByStage.hired.length,
+        cancelled: 0
     };
 
     const testingOverdueCount = bookingByStage.testing.filter((b) =>

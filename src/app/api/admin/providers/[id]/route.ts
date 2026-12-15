@@ -117,6 +117,32 @@ export async function PUT(request: Request, context: { params: Promise<RoutePara
             if (!referrer) {
                 return NextResponse.json({ error: 'Referrer provider not found' }, { status: 400 });
             }
+
+            // Reject indirect loops (a → b → a) by walking the referrer's chain.
+            const seen = new Set<string>();
+            let cursor: string | null =
+                typeof updates.referred_by === 'string' ? updates.referred_by : null;
+            while (cursor) {
+                if (cursor === id) {
+                    return NextResponse.json(
+                        { error: 'Referral would create a cycle' },
+                        { status: 400 }
+                    );
+                }
+                if (seen.has(cursor)) break;
+                seen.add(cursor);
+                const { data: cursorRow, error: cursorError }: { data: { referred_by?: string | null } | null; error: { message: string } | null } =
+                    await supabaseAdmin
+                        .from('provider')
+                        .select('referred_by')
+                        .eq('id', cursor)
+                        .maybeSingle();
+                if (cursorError) {
+                    return NextResponse.json({ error: columnHintMessage(cursorError.message) }, { status: 500 });
+                }
+                const next: string | null = cursorRow?.referred_by?.trim() ? cursorRow.referred_by.trim() : null;
+                cursor = next;
+            }
         }
 
         const { data, error } = await supabaseAdmin

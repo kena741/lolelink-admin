@@ -67,6 +67,7 @@ function NavActionBadge({ count }: { count: number }) {
 // Provider Management Section
 const providerManagementSubItems = [
     { href: '/admin/providers', label: 'Providers', icon: Briefcase },
+    { href: '/admin/providers/referral', label: 'Provider Referrals', icon: Users },
     { href: '/admin/verify-documents', label: 'Verify Documents', icon: FileCheck },
 ];
 
@@ -316,7 +317,7 @@ const Sidebar = () => {
                                 </div>
                                 <ul className="space-y-1">
                                     {visibleProviderItems.map(({ href, label, icon: Icon }) => {
-                                        const active = pathname === href || (href === '/admin/providers' && pathname?.startsWith('/admin/providers/'));
+                                        const active = pathname === href || (href === '/admin/providers' && pathname?.startsWith('/admin/providers/') && pathname !== '/admin/providers/referral');
                                         const actionCount =
                                             href in counts ? counts[href as keyof typeof counts] : 0;
                                         return (
