@@ -318,7 +318,7 @@ export default function EditServiceModal() {
             !Number.isFinite(form.latitude) ||
             !Number.isFinite(form.longitude)
         ) {
-            alert("Pick a service location on the map or from address suggestions");
+            alert("Set the service location: pick on the map, use an address suggestion, or enter coordinates");
             return;
         }
         const priceNum = Number(form.price);

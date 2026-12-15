@@ -517,7 +517,7 @@ export default function CustomerDetailPage() {
                                     value={customer.admin_note}
                                     disabled={!canWriteCustomers}
                                     onSave={async (note) => {
-                                        const response = await adminFetch(`/api/admin/customers/${customerId}`, {
+                                        const response = await adminFetch(`/api/admin/customers/${customerId}/note`, {
                                             method: 'PATCH',
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify({ admin_note: note || null }),

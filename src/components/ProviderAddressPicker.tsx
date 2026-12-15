@@ -5,7 +5,7 @@ import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ADDIS_ABABA_BOUNDS, ADDIS_ABABA_CENTER, loadGoogleMapsPlaces } from "@/lib/google-maps-loader";
+import { ADDIS_ABABA_BOUNDS, ADDIS_ABABA_CENTER, getGoogleMapsApiKey, loadGoogleMapsPlaces } from "@/lib/google-maps-loader";
 import type { ProviderAddressValue } from "@/lib/provider-location";
 import type {
     GoogleMapsAutocomplete,
@@ -56,6 +56,11 @@ export function ProviderAddressPicker({
 
     useEffect(() => {
         let cancelled = false;
+        if (!getGoogleMapsApiKey()) {
+            // No key in this build: keep the field usable with manual address + coordinates.
+            setMapsError(null);
+            return;
+        }
         loadGoogleMapsPlaces()
             .then(() => {
                 if (!cancelled) {
@@ -194,6 +199,7 @@ export function ProviderAddressPicker({
     };
 
     const hasCoords = value.latitude != null && value.longitude != null;
+    const mapsUnavailable = !getGoogleMapsApiKey();
 
     return (
         <div className="grid gap-1.5">
@@ -211,7 +217,7 @@ export function ProviderAddressPicker({
                         })
                     }
                     placeholder="Search address or pick on map"
-                    disabled={disabled || !mapsReady}
+                    disabled={disabled}
                     autoComplete="off"
                     className="flex-1"
                 />
@@ -226,9 +232,57 @@ export function ProviderAddressPicker({
                     Pick on map
                 </Button>
             </div>
-            {mapsError && <p className="text-sm text-destructive">{mapsError}</p>}
-            {!mapsError && !mapsReady && (
+            {mapsUnavailable && (
+                <p className="text-sm text-muted-foreground">
+                    Map search is not configured (missing Google Maps API key). Type the address and
+                    coordinates below.
+                </p>
+            )}
+            {!mapsUnavailable && mapsError && <p className="text-sm text-destructive">{mapsError}</p>}
+            {!mapsUnavailable && !mapsError && !mapsReady && (
                 <p className="text-sm text-muted-foreground">Loading address search…</p>
+            )}
+            {mapsUnavailable && !disabled && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                        <Label htmlFor={`${inputId}-lat`}>Latitude</Label>
+                        <Input
+                            id={`${inputId}-lat`}
+                            type="number"
+                            step="any"
+                            inputMode="decimal"
+                            value={value.latitude ?? ""}
+                            onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const parsed = raw === "" ? null : Number(raw);
+                                onChange({
+                                    ...value,
+                                    latitude: parsed != null && Number.isFinite(parsed) ? parsed : null,
+                                });
+                            }}
+                            placeholder={String(ADDIS_ABABA_CENTER.lat)}
+                        />
+                    </div>
+                    <div className="grid gap-1.5">
+                        <Label htmlFor={`${inputId}-lng`}>Longitude</Label>
+                        <Input
+                            id={`${inputId}-lng`}
+                            type="number"
+                            step="any"
+                            inputMode="decimal"
+                            value={value.longitude ?? ""}
+                            onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const parsed = raw === "" ? null : Number(raw);
+                                onChange({
+                                    ...value,
+                                    longitude: parsed != null && Number.isFinite(parsed) ? parsed : null,
+                                });
+                            }}
+                            placeholder={String(ADDIS_ABABA_CENTER.lng)}
+                        />
+                    </div>
+                </div>
             )}
             {hasCoords && (
                 <p className="text-[13px] text-muted-foreground">

@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { ExternalLink, Upload } from 'lucide-react';
+import { ExternalLink, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -41,6 +41,7 @@ export default function InternalDocumentsPage() {
     const [documents, setDocuments] = useState<AdminDocumentRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
     const [title, setTitle] = useState('');
@@ -104,6 +105,33 @@ export default function InternalDocumentsPage() {
             setError(err instanceof Error ? err.message : 'Upload failed');
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function handleDelete(document: AdminDocumentRow) {
+        if (!canWriteDocuments) return;
+        if (!window.confirm(`Delete "${document.title}"? Providers who already received it keep their copy.`)) {
+            return;
+        }
+
+        setDeletingId(document.id);
+        setError(null);
+        setMessage(null);
+        try {
+            const res = await adminFetch(
+                `/api/admin/internal-documents/${encodeURIComponent(document.id)}`,
+                { method: 'DELETE' }
+            );
+            if (!res.ok) {
+                const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+                throw new Error(payload?.error ?? 'Delete failed');
+            }
+            setDocuments((current) => current.filter((row) => row.id !== document.id));
+            setMessage('Document deleted.');
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Delete failed');
+        } finally {
+            setDeletingId(null);
         }
     }
 
@@ -212,18 +240,21 @@ export default function InternalDocumentsPage() {
                             <th className="px-4 py-3 text-left font-semibold">File</th>
                             <th className="px-4 py-3 text-left font-semibold">Uploaded</th>
                             <th className="px-4 py-3 text-right font-semibold">Preview</th>
+                            {canWriteDocuments ? (
+                                <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                            ) : null}
                         </tr>
                     </thead>
                     <tbody>
                         {loading ? (
                             <tr>
-                                <td colSpan={5} className="px-4 py-12 text-center text-muted-foreground">
+                                <td colSpan={canWriteDocuments ? 6 : 5} className="px-4 py-12 text-center text-muted-foreground">
                                     Loading documents…
                                 </td>
                             </tr>
                         ) : documents.length === 0 ? (
                             <tr>
-                                <td colSpan={5} className="px-4 py-12 text-center text-muted-foreground">
+                                <td colSpan={canWriteDocuments ? 6 : 5} className="px-4 py-12 text-center text-muted-foreground">
                                     No documents uploaded yet.
                                 </td>
                             </tr>
@@ -255,6 +286,21 @@ export default function InternalDocumentsPage() {
                                             <span className="text-muted-foreground">—</span>
                                         )}
                                     </td>
+                                    {canWriteDocuments ? (
+                                        <td className="px-4 py-3 text-right">
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => void handleDelete(document)}
+                                                disabled={deletingId === document.id}
+                                                className="text-destructive hover:text-destructive"
+                                            >
+                                                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                                                {deletingId === document.id ? 'Deleting…' : 'Delete'}
+                                            </Button>
+                                        </td>
+                                    ) : null}
                                 </tr>
                             ))
                         )}
