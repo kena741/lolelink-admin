@@ -2,6 +2,7 @@ import { createSlice, PayloadAction, createAsyncThunk } from '@reduxjs/toolkit';
 import { adminFetch } from '@/lib/admin-api';
 import { getRemovedStorageUrls, getServiceImageUrls } from '@/lib/media-url';
 import { validateServiceDiscount } from '@/lib/service-discount';
+import { normalizeServiceType } from '@/lib/service-type';
 import { deleteStorageFilesFromUrls, uploadFilesToSupabase } from '@/lib/upload';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { buildChangeMetadata } from '@/lib/activity-log-changes';
@@ -85,7 +86,8 @@ export function mapServiceRowToEditServiceModel(
         duration: row.duration as string | undefined,
         serviceImage: imgs ?? [],
         discount: row.discount as string | undefined,
-        type: row.type as string | undefined,
+        // Backend only accepts "fixed" | "flexible" (legacy rows may have "Fixed"/"Hourly").
+        type: normalizeServiceType(row.type),
         status: row.status as boolean | undefined,
         prePayment: row.prePayment as boolean | undefined,
         prePaymentPercent: row.prePaymentPercent as number | null | undefined,

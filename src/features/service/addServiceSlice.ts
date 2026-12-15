@@ -1,6 +1,7 @@
 import { createSlice as createModalSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { adminFetch } from '@/lib/admin-api';
 import { validateServiceDiscount } from '@/lib/service-discount';
+import { normalizeServiceType } from '@/lib/service-type';
 import { withAdminUnpaidServiceTag } from '@/lib/service-posting-tiers';
 import { uploadFilesToSupabase } from '@/lib/upload';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
@@ -110,6 +111,8 @@ export const addService = createAsyncThunk(
         : args.service.description;
       const serviceToSave = {
         ...args.service,
+        // Backend only accepts "fixed" | "flexible" — never send ""/legacy values.
+        type: normalizeServiceType(args.service.type),
         description,
         discount: discountResult.value,
         serviceImage: imageUrls,

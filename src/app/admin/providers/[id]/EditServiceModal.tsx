@@ -14,6 +14,7 @@ import {
     getServiceDiscountError,
     validateServiceDiscount,
 } from "@/lib/service-discount";
+import { normalizeServiceType } from "@/lib/service-type";
 import { ProviderAddressPicker } from "@/components/ProviderAddressPicker";
 import { useCustomAlert } from "@/components/ui/custom-alert-dialog";
 import type { ProviderAddressValue } from "@/lib/provider-location";
@@ -70,7 +71,7 @@ export default function EditServiceModal() {
 
     const [form, setForm] = useState({
         serviceName: "",
-        type: "Fixed",
+        type: "fixed",
         price: "",
         discount: "",
         duration: "",
@@ -110,7 +111,7 @@ export default function EditServiceModal() {
         const recurring = isRecurringPricingType(service.pricing_type);
         setForm({
             serviceName: service.serviceName || "",
-            type: service.type || "Fixed",
+            type: normalizeServiceType(service.type),
             price: service.price ? String(service.price) : "",
             discount: service.discount ? String(service.discount) : "",
             duration: toMinutesString(service.duration),
@@ -351,7 +352,7 @@ export default function EditServiceModal() {
                 latitude: form.latitude,
                 longitude: form.longitude,
             },
-            type: form.type,
+            type: normalizeServiceType(form.type),
             price: form.price,
             discount: discountResult.value,
             duration: normalizedDuration,
@@ -468,8 +469,8 @@ export default function EditServiceModal() {
                         <div>
                             <label className="text-sm font-medium" htmlFor="svc-type">Type</label>
                             <select id="svc-type" name="type" value={form.type} onChange={onChange} className="mt-1 w-full rounded-md border px-3 py-2 text-sm">
-                                <option value="Fixed">Fixed</option>
-                                <option value="Hourly">Hourly</option>
+                                <option value="fixed">Fixed</option>
+                                <option value="flexible">Flexible</option>
                             </select>
                         </div>
                         <div>

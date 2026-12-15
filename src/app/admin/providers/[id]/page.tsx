@@ -31,6 +31,7 @@ import {
     getServiceDiscountError,
     validateServiceDiscount,
 } from '@/lib/service-discount';
+import { normalizeServiceType } from '@/lib/service-type';
 import { fetchHandymen, updateHandyman, deleteHandyman, type Handyman } from '@/features/handyman/handymanSlice';
 import { fetchCategories } from '@/features/category/categorySlice';
 import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
@@ -328,7 +329,7 @@ export default function ProviderDetailPage() {
         feature: false,
         status: true,
         active: true,
-        type: '',
+        type: 'fixed',
         serviceLocationMode: 'onsite',
     });
     // removed: local uploading state (handled within modals/slices)
@@ -340,7 +341,7 @@ export default function ProviderDetailPage() {
         ?? DEFAULT_RECURRING_PAYMENT_SETTINGS;
 
     const resetServiceForm = () => setServiceForm({
-        name: '', description: '', imageUrl: '', price: '', address: '', categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: '', serviceLocationMode: 'onsite'
+        name: '', description: '', imageUrl: '', price: '', address: '', categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: 'fixed', serviceLocationMode: 'onsite'
     });
 
     const providerCoords = parseProviderLocation(provider?.location ?? null);
@@ -483,7 +484,7 @@ export default function ProviderDetailPage() {
             status: !!serviceForm.status,
             active: !!serviceForm.active,
             slug: undefined,
-            type: (serviceForm.type ?? '').toString().trim(),
+            type: normalizeServiceType(serviceForm.type),
             serviceLocationMode: (serviceForm.serviceLocationMode ?? 'onsite').toString(),
             location: {
                 // Guarded by providerHasLocation check above.
@@ -1490,7 +1491,10 @@ export default function ProviderDetailPage() {
                                         </div>
                                         <div className="grid gap-1.5">
                                             <Label htmlFor="svc-type">Type</Label>
-                                            <Input id="svc-type" name="type" value={serviceForm.type} onChange={onServiceChange} placeholder="e.g. Standard" />
+                                            <select id="svc-type" name="type" value={serviceForm.type} onChange={onServiceChange} className={selectClassName}>
+                                                <option value="fixed">Fixed</option>
+                                                <option value="flexible">Flexible</option>
+                                            </select>
                                         </div>
                                         <div className="grid gap-1.5">
                                             <Label htmlFor="svc-mode">Location Mode</Label>
