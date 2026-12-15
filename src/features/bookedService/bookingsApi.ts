@@ -1,4 +1,5 @@
 import { baseApi } from '@/store/baseApi';
+import { filterValidBookStatuses } from '@/lib/booking-statuses';
 
 /** FastAPI admin booking list/detail item (camelCase). */
 export interface BookingDetailResponseItem {
@@ -61,10 +62,9 @@ export const bookingsApi = baseApi.injectEndpoints({
 				for (const [k, v] of Object.entries(params)) {
 					search.set(k, String(v));
 				}
-				if (args?.statuses?.length) {
-					for (const status of args.statuses) {
-						search.append('statuses', status);
-					}
+				const validStatuses = filterValidBookStatuses(args?.statuses ?? []);
+				for (const status of validStatuses) {
+					search.append('statuses', status);
 				}
 				return `/admin/bookings?${search.toString()}`;
 			},

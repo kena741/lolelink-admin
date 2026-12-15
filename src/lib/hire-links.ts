@@ -3,7 +3,7 @@ import {
     CURRENT_HIRE_STATUSES,
     buildHireLinks,
     type HireLinksPayload,
-} from '@/lib/current-hire';
+import { filterValidBookStatuses } from '@/lib/booking-statuses';
 
 interface BookingListRow {
     id?: string;

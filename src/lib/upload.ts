@@ -1,6 +1,8 @@
 import { compressImageFile } from '@/lib/compress-image';
 import { adminFetch } from '@/lib/admin-api';
 
+const UPLOAD_BUCKET = 'zemen_services';
+
 export async function deleteStorageFilesFromUrls(urls: string[]): Promise<void> {
     for (const url of urls) {
         if (!url?.trim()) continue;
@@ -31,7 +33,7 @@ export async function uploadFilesToSupabase(files: File[], folderPath: string): 
 
     const folder = folderPath.replace(/^\/+|\/+$/g, '') || 'media';
     const res = await adminFetch(
-        `/api/admin/storage/upload-batch?folder=${encodeURIComponent(folder)}`,
+        `/api/admin/storage/upload-batch?folder=${encodeURIComponent(folder)}&bucket=${encodeURIComponent(UPLOAD_BUCKET)}`,
         { method: 'POST', body: form }
     );
     if (!res.ok) {
