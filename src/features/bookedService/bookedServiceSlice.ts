@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
+<<<<<<< Updated upstream
 import { type BookedServiceStatus } from '@/lib/booking-status';
 import { bookingsApi, type BookingDetailResponseItem } from './bookingsApi';
 import { adminFetch } from '@/lib/admin-api';
@@ -32,6 +33,14 @@ function mapBookingDetailToBookedService(item: BookingDetailResponseItem): Booke
         createdAt: item.createdAt,
     };
 }
+=======
+import { hasBookingCustomerRefund, resolveBookingServiceId, resolveBookingServiceImage } from '@/lib/booking-display';
+import { resolveServiceImage, resolveServiceName } from '@/lib/booking-pricing';
+import { BOOKING_PAYMENT_STATUS, resolveBookingPaymentStatus, type BookedServiceStatus } from '@/lib/booking-status';
+import { getSupabase } from '@/lib/supabaseClient';
+import { filterValidBookStatuses } from '@/lib/booking-statuses';
+import { readAuthUserId } from '@/lib/wallet-transaction-user';
+>>>>>>> Stashed changes
 
 export interface BookedService {
     id: string;
@@ -137,6 +146,7 @@ export const fetchProviderBookings = createAsyncThunk<
     'bookedService/fetchProviderBookings',
     async ({ provider_id, statuses, includeArchived = false } = {}, { dispatch, rejectWithValue }) => {
         try {
+<<<<<<< Updated upstream
             const result = await dispatch(
                 bookingsApi.endpoints.listBookings.initiate({
                     statuses,
@@ -149,6 +159,16 @@ export const fetchProviderBookings = createAsyncThunk<
             let rows = (result.data ?? []).map(mapBookingDetailToBookedService);
             if (provider_id) {
                 rows = rows.filter((row) => row.provider_id === provider_id);
+=======
+            const validStatuses = filterValidBookStatuses(statuses ?? []);
+            // Fetch across all providers (no provider_id filter)
+            let query = getSupabase().from('booked_service').select('*');
+            if (!includeArchived) {
+                query = query.or('is_archived.is.null,is_archived.eq.false');
+            }
+            if (validStatuses && validStatuses.length) {
+                query = query.in('status', validStatuses);
+>>>>>>> Stashed changes
             }
             return rows;
         } catch (e: unknown) {
@@ -176,6 +196,7 @@ export const fetchAllBookings = createAsyncThunk<
     'bookedService/fetchAllBookings',
     async (args, { dispatch, rejectWithValue }) => {
         try {
+<<<<<<< Updated upstream
             const result = await dispatch(
                 bookingsApi.endpoints.listBookings.initiate({
                     statuses: args?.statuses,
@@ -186,6 +207,19 @@ export const fetchAllBookings = createAsyncThunk<
                 return rejectWithValue(rtkErrorMessage(result.error, 'Failed to fetch bookings'));
             }
             return (result.data ?? []).map(mapBookingDetailToBookedService);
+=======
+            const validStatuses = filterValidBookStatuses(args?.statuses ?? []);
+            let query = getSupabase().from('booked_service').select('*');
+            if (!args?.includeArchived) {
+                query = query.or('is_archived.is.null,is_archived.eq.false');
+            }
+            if (validStatuses && validStatuses.length) {
+                query = query.in('status', validStatuses);
+            }
+            const { data, error } = await query.order('createdAt', { ascending: false });
+            if (error) throw error;
+            return enrichBookings(normalizeRows(data as BookedServiceRow[]));
+>>>>>>> Stashed changes
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch bookings';
             return rejectWithValue(msg);
