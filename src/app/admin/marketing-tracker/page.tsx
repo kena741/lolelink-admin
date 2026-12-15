@@ -58,6 +58,50 @@ interface DeleteConfirmState {
     description: string;
 }
 
+type RawTrackerRecord = Record<string, unknown>;
+
+function normalizeTrackerSheet(raw: RawTrackerRecord): MarketingTrackerSheet {
+    return {
+        id: String(raw.id ?? ''),
+        name: String(raw.name ?? ''),
+        position: Number(raw.position ?? 0),
+        created_at: String(raw.created_at ?? raw.createdAt ?? ''),
+    };
+}
+
+function normalizeTrackerColumn(raw: RawTrackerRecord, fallbackSheetId = ''): MarketingTrackerColumn {
+    const rawType = String(raw.column_type ?? raw.columnType ?? 'text');
+    const columnType = normalizeColumnType(rawType) ?? 'text';
+    const rawWidth = raw.width_px ?? raw.widthPx;
+    return {
+        id: String(raw.id ?? ''),
+        sheet_id: String(raw.sheet_id ?? raw.sheetId ?? fallbackSheetId),
+        key: String(raw.key ?? ''),
+        label: String(raw.label ?? ''),
+        column_type: columnType,
+        position: Number(raw.position ?? 0),
+        is_system: Boolean(raw.is_system ?? raw.isSystem ?? false),
+        width_px: typeof rawWidth === 'number' && Number.isFinite(rawWidth) ? rawWidth : null,
+        created_at: String(raw.created_at ?? raw.createdAt ?? ''),
+    };
+}
+
+function normalizeTrackerRow(raw: RawTrackerRecord, fallbackSheetId = ''): MarketingTrackerRow {
+    const rawValues = raw.values;
+    const values =
+        rawValues && typeof rawValues === 'object' && !Array.isArray(rawValues)
+            ? (rawValues as Record<string, MarketingTrackerCellValue>)
+            : {};
+    return {
+        id: String(raw.id ?? ''),
+        sheet_id: String(raw.sheet_id ?? raw.sheetId ?? fallbackSheetId),
+        position: Number(raw.position ?? 0),
+        values,
+        created_at: String(raw.created_at ?? raw.createdAt ?? ''),
+        updated_at: String(raw.updated_at ?? raw.updatedAt ?? ''),
+    };
+}
+
 function cellDisplayValue(value: MarketingTrackerCellValue): string {
     if (value === null || value === undefined) return '';
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
@@ -648,17 +692,30 @@ export default function MarketingTrackerPage() {
             const queryParam = sheetId ? `?sheet_id=${encodeURIComponent(sheetId)}` : '';
             const response = await adminFetch(`/api/admin/marketing-tracker${queryParam}`);
             const payload = (await response.json()) as {
-                sheets?: MarketingTrackerSheet[];
+                sheets?: RawTrackerRecord[];
+                activeSheetId?: string | null;
                 active_sheet_id?: string | null;
-                columns?: MarketingTrackerColumn[];
-                rows?: MarketingTrackerRow[];
+                columns?: RawTrackerRecord[];
+                rows?: RawTrackerRecord[];
                 error?: string;
+                detail?: string;
             };
-            if (!response.ok) throw new Error(payload.error || 'Failed to load marketing tracker');
-            setSheets(payload.sheets ?? []);
-            setActiveSheetId(payload.active_sheet_id ?? null);
-            setColumns(payload.columns ?? []);
-            setRows(payload.rows ?? []);
+            if (!response.ok) {
+                throw new Error(payload.error || payload.detail || 'Failed to load marketing tracker');
+            }
+            const nextActiveSheetId = payload.activeSheetId ?? payload.active_sheet_id ?? null;
+            setSheets((payload.sheets ?? []).map(normalizeTrackerSheet));
+            setActiveSheetId(nextActiveSheetId);
+            setColumns(
+                (payload.columns ?? []).map((col) =>
+                    normalizeTrackerColumn(col, nextActiveSheetId ?? '')
+                )
+            );
+            setRows(
+                (payload.rows ?? []).map((row) =>
+                    normalizeTrackerRow(row, nextActiveSheetId ?? '')
+                )
+            );
         } catch (loadError: unknown) {
             const message = loadError instanceof Error ? loadError.message : 'Failed to load marketing tracker';
             setError(message);
@@ -711,17 +768,25 @@ export default function MarketingTrackerPage() {
                             }
                         );
                         const payload = (await response.json()) as {
-                            row?: MarketingTrackerRow;
+                            row?: RawTrackerRecord;
+                            id?: string;
                             error?: string;
+                            detail?: string;
                         };
-                        if (!response.ok) throw new Error(payload.error || 'Failed to save cell');
-                        if (payload.row) {
+                        if (!response.ok) {
+                            throw new Error(payload.error || payload.detail || 'Failed to save cell');
+                        }
+                        const rawSaved =
+                            payload.row ??
+                            (payload.id ? (payload as unknown as RawTrackerRecord) : null);
+                        if (rawSaved) {
+                            const saved = normalizeTrackerRow(rawSaved, activeSheetId ?? '');
                             setRows((current) =>
                                 current.map((row) => {
                                     if (row.id !== rowId && row.id !== resolvedRowId) return row;
                                     return {
-                                        ...payload.row!,
-                                        values: { ...payload.row!.values, ...row.values },
+                                        ...saved,
+                                        values: { ...saved.values, ...row.values },
                                     };
                                 })
                             );
@@ -866,11 +931,22 @@ export default function MarketingTrackerPage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ width_px: widthPx }),
         });
-        const payload = (await response.json()) as { column?: MarketingTrackerColumn; error?: string };
-        if (!response.ok) throw new Error(payload.error || 'Failed to save column width');
-        if (payload.column) {
+        const payload = (await response.json().catch(() => null)) as {
+            column?: RawTrackerRecord;
+            id?: string;
+            error?: string;
+            detail?: string;
+        } | null;
+        if (!response.ok) {
+            throw new Error(payload?.error || payload?.detail || 'Failed to save column width');
+        }
+        const rawColumn =
+            payload?.column ??
+            (payload?.id ? (payload as unknown as RawTrackerRecord) : null);
+        if (rawColumn) {
+            const savedColumn = normalizeTrackerColumn(rawColumn, activeSheetId ?? '');
             setColumns((current) =>
-                current.map((column) => (column.id === columnId ? payload.column! : column))
+                current.map((column) => (column.id === columnId ? savedColumn : column))
             );
         }
     }, [canWriteCatalog]);
@@ -971,14 +1047,24 @@ export default function MarketingTrackerPage() {
                 const response = await adminFetch('/api/admin/marketing-tracker/rows', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
+                    body: JSON.stringify({
+                        sheetId,
+                        values: {},
+                    }),
                 });
-                const payload = (await response.json()) as { row?: MarketingTrackerRow; error?: string };
-                if (!response.ok || !payload.row) {
-                    throw new Error(payload.error || 'Failed to add row');
+                const payload = (await response.json()) as {
+                    row?: RawTrackerRecord;
+                    id?: string;
+                    error?: string;
+                    detail?: string;
+                };
+                const rawCreated =
+                    payload.row ?? (payload.id ? (payload as unknown as RawTrackerRecord) : null);
+                if (!response.ok || !rawCreated) {
+                    throw new Error(payload.error || payload.detail || 'Failed to add row');
                 }
 
-                let savedRow = payload.row;
+                let savedRow = normalizeTrackerRow(rawCreated, sheetId);
                 if (initialValues && Object.keys(initialValues).length > 0) {
                     const patchResponse = await adminFetch(`/api/admin/marketing-tracker/rows/${savedRow.id}`, {
                         method: 'PATCH',
@@ -986,13 +1072,18 @@ export default function MarketingTrackerPage() {
                         body: JSON.stringify({ values: initialValues }),
                     });
                     const patchPayload = (await patchResponse.json()) as {
-                        row?: MarketingTrackerRow;
+                        row?: RawTrackerRecord;
+                        id?: string;
                         error?: string;
+                        detail?: string;
                     };
-                    if (!patchResponse.ok || !patchPayload.row) {
-                        throw new Error(patchPayload.error || 'Failed to save row');
+                    const rawPatched =
+                        patchPayload.row ??
+                        (patchPayload.id ? (patchPayload as unknown as RawTrackerRecord) : null);
+                    if (!patchResponse.ok || !rawPatched) {
+                        throw new Error(patchPayload.error || patchPayload.detail || 'Failed to save row');
                     }
-                    savedRow = patchPayload.row;
+                    savedRow = normalizeTrackerRow(rawPatched, sheetId);
                 }
 
                 setRows((current) =>
@@ -1162,8 +1253,8 @@ export default function MarketingTrackerPage() {
 
         try {
             const response = await adminFetch(`/api/admin/marketing-tracker/rows/${rowId}`, { method: 'DELETE' });
-            const payload = (await response.json()) as { error?: string };
-            if (!response.ok) throw new Error(payload.error || 'Failed to delete row');
+            const payload = (await response.json().catch(() => null)) as { error?: string; detail?: string } | null;
+            if (!response.ok) throw new Error(payload?.error || payload?.detail || 'Failed to delete row');
             setRows((current) => current.filter((row) => row.id !== rowId));
         } catch (deleteError: unknown) {
             const message = deleteError instanceof Error ? deleteError.message : 'Failed to delete row';
@@ -1206,8 +1297,8 @@ export default function MarketingTrackerPage() {
             const response = await adminFetch(`/api/admin/marketing-tracker/columns/${columnId}`, {
                 method: 'DELETE',
             });
-            const payload = (await response.json()) as { error?: string };
-            if (!response.ok) throw new Error(payload.error || 'Failed to delete column');
+            const payload = (await response.json().catch(() => null)) as { error?: string; detail?: string } | null;
+            if (!response.ok) throw new Error(payload?.error || payload?.detail || 'Failed to delete column');
         } catch (deleteError: unknown) {
             setColumns(previousColumns);
             setRows(previousRows);
@@ -1267,12 +1358,20 @@ export default function MarketingTrackerPage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name: trimmed }),
             });
-            const payload = (await response.json()) as { sheet?: MarketingTrackerSheet; error?: string };
-            if (!response.ok || !payload.sheet) {
-                throw new Error(payload.error || 'Failed to rename sheet');
+            const payload = (await response.json()) as {
+                sheet?: RawTrackerRecord;
+                id?: string;
+                error?: string;
+                detail?: string;
+            };
+            const rawSheet =
+                payload.sheet ?? (payload.id ? (payload as unknown as RawTrackerRecord) : null);
+            if (!response.ok || !rawSheet) {
+                throw new Error(payload.error || payload.detail || 'Failed to rename sheet');
             }
+            const savedSheet = normalizeTrackerSheet(rawSheet);
             setSheets((current) =>
-                current.map((candidate) => (candidate.id === sheetId ? payload.sheet! : candidate))
+                current.map((candidate) => (candidate.id === sheetId ? savedSheet : candidate))
             );
         } catch (renameError: unknown) {
             setSheets((current) =>
@@ -1330,8 +1429,8 @@ export default function MarketingTrackerPage() {
             const response = await adminFetch(`/api/admin/marketing-tracker/sheets/${sheetId}`, {
                 method: 'DELETE',
             });
-            const payload = (await response.json()) as { error?: string };
-            if (!response.ok) throw new Error(payload.error || 'Failed to delete sheet');
+            const payload = (await response.json().catch(() => null)) as { error?: string; detail?: string } | null;
+            if (!response.ok) throw new Error(payload?.error || payload?.detail || 'Failed to delete sheet');
         } catch (deleteError: unknown) {
             setSheets(previousSheets);
             if (wasActive) {
@@ -1417,14 +1516,27 @@ export default function MarketingTrackerPage() {
                 const response = await adminFetch('/api/admin/marketing-tracker/columns', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sheet_id: sheetId, label, column_type: columnTypeParam }),
+                    body: JSON.stringify({
+                        key: optimisticColumn.key,
+                        label,
+                        columnType: columnTypeParam,
+                    }),
                 });
-                const payload = (await response.json()) as { column?: MarketingTrackerColumn; error?: string };
-                if (!response.ok || !payload.column) {
-                    throw new Error(payload.error || 'Failed to add column');
+                const payload = (await response.json()) as {
+                    column?: RawTrackerRecord;
+                    id?: string;
+                    error?: string;
+                    detail?: string;
+                };
+                const rawColumn =
+                    payload.column ??
+                    (payload.id ? (payload as unknown as RawTrackerRecord) : null);
+                if (!response.ok || !rawColumn) {
+                    throw new Error(payload.error || payload.detail || 'Failed to add column');
                 }
+                const savedColumn = normalizeTrackerColumn(rawColumn, sheetId);
                 setColumns((current) =>
-                    current.map((column) => (column.id === tempId ? payload.column! : column))
+                    current.map((column) => (column.id === tempId ? savedColumn : column))
                 );
             } catch (addError: unknown) {
                 setColumns((current) => current.filter((column) => column.id !== tempId));
@@ -1463,28 +1575,39 @@ export default function MarketingTrackerPage() {
                 body: JSON.stringify({ name }),
             });
             const payload = (await response.json()) as {
-                sheet?: MarketingTrackerSheet;
-                columns?: MarketingTrackerColumn[];
-                rows?: MarketingTrackerRow[];
+                sheet?: RawTrackerRecord;
+                id?: string;
+                columns?: RawTrackerRecord[];
+                rows?: RawTrackerRecord[];
                 error?: string;
+                detail?: string;
             };
-            if (!response.ok || !payload.sheet) {
-                throw new Error(payload.error || 'Failed to add sheet');
+            const rawSheet =
+                payload.sheet ?? (payload.id ? (payload as unknown as RawTrackerRecord) : null);
+            if (!response.ok || !rawSheet) {
+                throw new Error(payload.error || payload.detail || 'Failed to add sheet');
             }
+            const savedSheet = normalizeTrackerSheet(rawSheet);
 
             setSheets((current) =>
-                current.map((sheet) => (sheet.id === tempSheetId ? payload.sheet! : sheet))
+                current.map((sheet) => (sheet.id === tempSheetId ? savedSheet : sheet))
             );
-            setActiveSheetId((current) => (current === tempSheetId ? payload.sheet!.id : current));
-            setColumns((current) =>
-                current.some((column) => column.sheet_id === tempSheetId)
-                    ? (payload.columns ?? [])
-                    : current
-            );
-            setRows((current) =>
-                current.some((row) => row.sheet_id === tempSheetId) ? (payload.rows ?? []) : current
-            );
-            return payload.sheet.id;
+            setActiveSheetId((current) => (current === tempSheetId ? savedSheet.id : current));
+            if (payload.columns || payload.rows) {
+                setColumns((current) =>
+                    current.some((column) => column.sheet_id === tempSheetId)
+                        ? (payload.columns ?? []).map((c) => normalizeTrackerColumn(c, savedSheet.id))
+                        : current
+                );
+                setRows((current) =>
+                    current.some((row) => row.sheet_id === tempSheetId)
+                        ? (payload.rows ?? []).map((r) => normalizeTrackerRow(r, savedSheet.id))
+                        : current
+                );
+            } else {
+                void loadTracker(savedSheet.id);
+            }
+            return savedSheet.id;
         })();
 
         sheetCreatePromises.current.set(tempSheetId, createPromise);

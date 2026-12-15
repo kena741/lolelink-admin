@@ -50,11 +50,6 @@ interface BookingPayoutStatusPayload {
     isProcessed: boolean;
 }
 
-interface ProcessBookingPayoutPayload {
-    bookingId: string;
-    processed: boolean;
-}
-
 // DB row shape from withdrawal_history table
 type WithdrawalHistoryRow = {
     id: string;
@@ -125,19 +120,23 @@ async function createPayoutNotification(payload: {
     action_url?: string;
     dedupe_key?: string;
 }): Promise<void> {
-    // ponytail: Supabase BFF gone on GCP; in-app row via notifications API (push still via notifyPayoutPush)
-    await adminFetch('/api/v1/notifications', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            title: payload.title,
-            description: payload.description,
-            type: payload.type,
-            providerId: payload.provider_id,
-            actionUrl: payload.action_url,
-            recipientRole: 'provider',
-        }),
-    });
+    try {
+        // ponytail: move payout in-app notification creation into backend review/complete service
+        await adminFetch('/api/v1/notifications', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: payload.title,
+                description: payload.description,
+                type: payload.type,
+                providerId: payload.provider_id,
+                actionUrl: payload.action_url,
+                recipientRole: 'provider',
+            }),
+        });
+    } catch (error) {
+        console.error('Payout in-app notification failed:', error);
+    }
 }
 
 async function notifyPayoutPush(payload: {
@@ -587,35 +586,6 @@ export const fetchBookingPayoutStatus = createAsyncThunk<
     }
 );
 
-export const processBookingPayout = createAsyncThunk<
-    ProcessBookingPayoutPayload,
-    { bookingId: string },
-    { rejectValue: string }
->(
-    'payout/processBookingPayout',
-    async ({ bookingId }, { rejectWithValue }) => {
-        try {
-            const response = await adminFetch('/api/payout/process-booking', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ bookingId }),
-            });
-            const payload = (await response.json()) as {
-                error?: string;
-                bookingId?: string;
-                processed?: boolean;
-            };
-            if (!response.ok) {
-                return rejectWithValue(payload.error || 'Failed to process booking payout');
-            }
-            return { bookingId, processed: Boolean(payload.processed) };
-        } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : 'Failed to process booking payout';
-            return rejectWithValue(msg);
-        }
-    }
-);
-
 const payoutSlice = createSlice({
     name: 'payout',
     initialState,
@@ -708,18 +678,6 @@ const payoutSlice = createSlice({
             .addCase(fetchBookingPayoutStatus.rejected, (state, action) => {
                 state.bookingPayoutLoading = false;
                 state.error = (action.payload as string) || 'Failed to fetch booking payout status';
-            })
-            .addCase(processBookingPayout.pending, (state) => {
-                state.bookingPayoutLoading = true;
-                state.error = null;
-            })
-            .addCase(processBookingPayout.fulfilled, (state, action: PayloadAction<ProcessBookingPayoutPayload>) => {
-                state.bookingPayoutLoading = false;
-                state.bookingPayoutStatus[action.payload.bookingId] = action.payload.processed;
-            })
-            .addCase(processBookingPayout.rejected, (state, action) => {
-                state.bookingPayoutLoading = false;
-                state.error = (action.payload as string) || 'Failed to process booking payout';
             });
     },
 });

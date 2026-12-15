@@ -44,8 +44,9 @@ export function BookingCommissionField({
             const payload = (await res.json().catch(() => null)) as {
                 data?: { adminCommission?: number | null };
                 error?: string;
+                detail?: string;
             } | null;
-            if (!res.ok) throw new Error(payload?.error || 'Failed to save commission');
+            if (!res.ok) throw new Error(payload?.error || payload?.detail || 'Failed to save commission');
             const saved =
                 payload?.data?.adminCommission === null ||
                 payload?.data?.adminCommission === undefined

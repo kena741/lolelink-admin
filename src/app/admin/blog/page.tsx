@@ -242,16 +242,28 @@ const BlogPage = () => {
             const payload = (await res.json()) as {
                 data?: Array<{
                     id: string;
-                    full_name: string;
+                    full_name?: string;
+                    fullName?: string;
                     phone: string;
                     body: string;
                     status: string;
-                    created_at: string;
+                    created_at?: string;
+                    createdAt?: string;
                 }>;
                 error?: string;
+                detail?: string;
             };
-            if (!res.ok) throw new Error(payload.error || 'Failed to load comments');
-            setComments(payload.data ?? []);
+            if (!res.ok) throw new Error(payload.error || payload.detail || 'Failed to load comments');
+            setComments(
+                (payload.data ?? []).map((c) => ({
+                    id: c.id,
+                    full_name: c.full_name ?? c.fullName ?? 'Anonymous',
+                    phone: c.phone,
+                    body: c.body,
+                    status: c.status,
+                    created_at: c.created_at ?? c.createdAt ?? '',
+                }))
+            );
         } catch (err) {
             console.error(err);
             alert(err instanceof Error ? err.message : 'Failed to load comments');

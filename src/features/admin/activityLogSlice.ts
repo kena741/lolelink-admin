@@ -43,13 +43,15 @@ export const fetchActivityLogs = createAsyncThunk<
             const response = await adminFetch(`/api/admin/activity-logs${query ? `?${query}` : ''}`);
             const payload = (await response.json()) as {
                 data?: AdminActivityLog[];
+                count?: number;
                 total?: number;
                 error?: string;
+                detail?: string;
             };
-            if (!response.ok) throw new Error(payload.error || 'Failed to fetch activity logs');
+            if (!response.ok) throw new Error(payload.error || payload.detail || 'Failed to fetch activity logs');
             return {
                 data: payload.data ?? [],
-                total: payload.total ?? 0,
+                total: payload.count ?? payload.total ?? 0,
             };
         } catch (error: unknown) {
             const message = error instanceof Error ? error.message : 'Failed to fetch activity logs';

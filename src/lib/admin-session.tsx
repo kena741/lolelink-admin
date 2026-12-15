@@ -12,6 +12,7 @@ import React, {
 import type { User } from '@supabase/supabase-js';
 import { clearAdminTokens, getAdminAccessToken } from '@/lib/auth/adminTokenStore';
 import { apiFetch } from '@/lib/backend/client';
+import { ApiError } from '@/lib/backend/errors';
 import { hasPermission } from '@/lib/admin-permissions';
 
 interface AdminMePayload {
@@ -72,14 +73,19 @@ export function AdminSessionProvider({ children }: { children: React.ReactNode }
 			setRole(me.role);
 			setPermissions(Array.isArray(me.permissions) ? [...me.permissions] : []);
 			setStatus('ready');
-		} catch {
+		} catch (err: unknown) {
 			if (gen !== loadGen.current) return;
-			clearAdminTokens();
+			const isForbidden = err instanceof ApiError && err.status === 403;
+			const isServerOrNetwork =
+				!(err instanceof ApiError) || err.status >= 500 || err.status === 0;
+			if (!isServerOrNetwork) {
+				clearAdminTokens();
+			}
 			setUser(null);
 			setAdminId(null);
 			setRole(null);
 			setPermissions([]);
-			setStatus('unauthenticated');
+			setStatus(isForbidden ? 'forbidden' : 'unauthenticated');
 		}
 	}, []);
 

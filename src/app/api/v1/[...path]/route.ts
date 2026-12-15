@@ -32,12 +32,27 @@ async function proxy(
 
 	try {
 		const res = await fetch(target, { method, headers, body });
-		const text = await res.text();
-		return new Response(text, {
+		const responseHeaders = new Headers();
+		const resContentType = res.headers.get('Content-Type');
+		if (resContentType) {
+			responseHeaders.set('Content-Type', resContentType);
+		} else if (res.status !== 204 && res.status !== 304) {
+			responseHeaders.set('Content-Type', 'application/json');
+		}
+		const contentDisposition = res.headers.get('Content-Disposition');
+		if (contentDisposition) {
+			responseHeaders.set('Content-Disposition', contentDisposition);
+		}
+		const cacheControl = res.headers.get('Cache-Control');
+		if (cacheControl) {
+			responseHeaders.set('Cache-Control', cacheControl);
+		}
+		if (res.status === 204 || res.status === 205 || res.status === 304) {
+			return new Response(null, { status: res.status, headers: responseHeaders });
+		}
+		return new Response(res.body, {
 			status: res.status,
-			headers: {
-				'Content-Type': res.headers.get('Content-Type') || 'application/json',
-			},
+			headers: responseHeaders,
 		});
 	} catch {
 		return Response.json({ error: 'Upstream unreachable' }, { status: 502 });

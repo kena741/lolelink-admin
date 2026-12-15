@@ -521,27 +521,34 @@ export const updateBookingStatus = createAsyncThunk<
                 return rejectWithValue(await parseApiError(response));
             }
 
+            type WalletEffect =
+                | { skipped: true; reason: string }
+                | { skipped: false; amount: number; walletAmount: number }
+                | null;
             const payload = (await response.json()) as {
-                provider_payout?:
-                    | { skipped: true; reason: string }
-                    | { skipped: false; amount: number; walletAmount: number }
-                    | null;
-                provider_clawback?:
-                    | { skipped: true; reason: string }
-                    | { skipped: false; amount: number; walletAmount: number }
-                    | null;
-                customer_refund?:
-                    | { skipped: true; reason: string }
-                    | { skipped: false; amount: number; walletAmount: number }
-                    | null;
+                providerPayout?: WalletEffect | number;
+                provider_payout?: WalletEffect | number;
+                providerClawback?: WalletEffect | number;
+                provider_clawback?: WalletEffect | number;
+                customerRefund?: WalletEffect | number;
+                customer_refund?: WalletEffect | number;
+            };
+            const normalizeEffect = (v: WalletEffect | number | undefined): WalletEffect => {
+                if (v === undefined || v === null) return null;
+                if (typeof v === 'number') {
+                    return Number.isFinite(v) && v > 0
+                        ? { skipped: false, amount: v, walletAmount: 0 }
+                        : null;
+                }
+                return v;
             };
 
             return {
                 bookingId,
                 status,
-                provider_payout: payload.provider_payout ?? null,
-                provider_clawback: payload.provider_clawback ?? null,
-                customer_refund: payload.customer_refund ?? null,
+                provider_payout: normalizeEffect(payload.providerPayout ?? payload.provider_payout),
+                provider_clawback: normalizeEffect(payload.providerClawback ?? payload.provider_clawback),
+                customer_refund: normalizeEffect(payload.customerRefund ?? payload.customer_refund),
             };
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to update booking status';

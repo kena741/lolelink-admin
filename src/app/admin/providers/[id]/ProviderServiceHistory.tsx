@@ -393,7 +393,7 @@ export function ProviderServiceHistory({
         if (!nextCustomerId) return;
         setAssigningBookingId(bookingId);
         try {
-            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
+            const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -433,7 +433,7 @@ export function ProviderServiceHistory({
         setAssigningBookingId(bookingId);
         try {
             const nextHandymanId = await resolveWorkerSelection(nextValue);
-            const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`, {
+            const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -514,7 +514,7 @@ export function ProviderServiceHistory({
             const createdId = payload.data?.id;
             if (createdId && Number.isFinite(salary) && salary > 0) {
                 const clearanceRes = await adminFetch(
-                    `/api/admin/providers/${providerId}/bookings`,
+                    `/api/admin/bookings/${encodeURIComponent(createdId)}`,
                     {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
@@ -1110,7 +1110,7 @@ export function ProviderServiceHistory({
                                     <td className="px-3 py-2.5">
                                         {canWriteBookings ? (
                                             <BookingCommissionField
-                                                actorPath={`/api/admin/providers/${providerId}/bookings`}
+                                                actorPath={`/api/admin/bookings/${encodeURIComponent(item.id)}`}
                                                 bookingId={item.id}
                                                 adminCommission={item.adminCommission ?? null}
                                                 suggestedCommission={item.suggestedCommission ?? 0}
@@ -1247,29 +1247,42 @@ export function ProviderServiceHistory({
                                             value={item.followUp || ''}
                                             disabled={!canWriteBookings}
                                             onSave={async (followUp) => {
-                                                const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`,
+                                                const response = await adminFetch(
+                                                    `/api/admin/bookings/${encodeURIComponent(item.id)}/note`,
                                                     {
                                                         method: 'PATCH',
                                                         headers: { 'Content-Type': 'application/json' },
                                                         body: JSON.stringify({
-                                                            booking_id: item.id,
                                                             admin_note: followUp || null,
                                                         }),
                                                     }
                                                 );
                                                 const payload = (await response.json()) as {
                                                     error?: string;
-                                                    data?: { followUp?: string };
+                                                    detail?: string;
+                                                    data?: {
+                                                        adminNote?: string | null;
+                                                        admin_note?: string | null;
+                                                        followUp?: string;
+                                                    };
                                                 };
                                                 if (!response.ok) {
-                                                    throw new Error(payload.error || 'Failed to save follow-up');
+                                                    throw new Error(
+                                                        payload.error ||
+                                                            payload.detail ||
+                                                            'Failed to save follow-up'
+                                                    );
                                                 }
                                                 setItems((prev) =>
                                                     prev.map((row) =>
                                                         row.id === item.id
                                                             ? {
                                                                   ...row,
-                                                                  followUp: payload.data?.followUp ?? followUp,
+                                                                  followUp:
+                                                                      payload.data?.adminNote ??
+                                                                      payload.data?.admin_note ??
+                                                                      payload.data?.followUp ??
+                                                                      followUp,
                                                               }
                                                             : row
                                                     )
@@ -1282,7 +1295,7 @@ export function ProviderServiceHistory({
                                     <tr className="bg-gray-50/60">
                                         <td colSpan={12} className="px-4 py-3">
                                             <BookingClearancePanel
-                                                actorPath={`/api/admin/providers/${providerId}/bookings`}
+                                                actorPath={`/api/admin/bookings/${encodeURIComponent(item.id)}`}
                                                 bookingId={item.id}
                                                 fromEreft={item.fromEreft === true}
                                                 companyName={item.companyName}

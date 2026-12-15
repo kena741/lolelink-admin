@@ -71,8 +71,9 @@ export function BookingClearancePanel({
             const payload = (await res.json().catch(() => null)) as {
                 data?: { clearanceMeta?: ClearanceMeta | null; adminCommission?: number | null };
                 error?: string;
+                detail?: string;
             } | null;
-            if (!res.ok) throw new Error(payload?.error || 'Failed to save clearance');
+            if (!res.ok) throw new Error(payload?.error || payload?.detail || 'Failed to save clearance');
             if (payload?.data?.clearanceMeta) {
                 onSaved?.(
                     payload.data.clearanceMeta,
