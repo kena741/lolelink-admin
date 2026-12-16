@@ -1,8 +1,9 @@
 import { createSlice, PayloadAction, createAsyncThunk } from '@reduxjs/toolkit';
 import { adminFetch } from '@/lib/admin-api';
-import { getRemovedStorageUrls, getServiceImageUrls } from '@/lib/media-url';
+import { readFetchError } from '@/lib/gcp-api-error';
+import { getRemovedStorageUrls, getServiceImageUrls, normalizeServiceImageUrls, toServiceImageItems } from '@/lib/media-url';
 import { validateServiceDiscount } from '@/lib/service-discount';
-import { normalizeServiceType } from '@/lib/service-type';
+import { normalizeServiceLocationMode, normalizeServiceType } from '@/lib/service-type';
 import { deleteStorageFilesFromUrls, uploadFilesToSupabase } from '@/lib/upload';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { buildChangeMetadata } from '@/lib/activity-log-changes';
@@ -38,15 +39,9 @@ export function mapServiceRowToEditServiceModel(
         (typeof row.subCategoryId === 'string' ? row.subCategoryId : '') ||
         (typeof subCategoryModel?.id === 'string' ? subCategoryModel.id : '');
 
-    const imgs =
-        (row.images as string[] | undefined) ??
-        (Array.isArray(row.serviceImage)
-            ? (row.serviceImage as string[])
-            : row.serviceImage
-              ? [String(row.serviceImage)]
-              : row.image
-                ? [String(row.image)]
-                : undefined);
+    const imgs = normalizeServiceImageUrls(
+        row.images ?? row.serviceImage ?? row.serviceImages ?? row.image
+    );
 
     const provider_id =
         (typeof row.provider_id === 'string' ? row.provider_id : '') ||
@@ -84,7 +79,7 @@ export function mapServiceRowToEditServiceModel(
         description: (row.description as string | null | undefined) ?? '',
         price: row.price as string | number | undefined,
         duration: row.duration as string | undefined,
-        serviceImage: imgs ?? [],
+        serviceImage: imgs,
         discount: row.discount as string | undefined,
         // Backend only accepts "fixed" | "flexible" (legacy rows may have "Fixed"/"Hourly").
         type: normalizeServiceType(row.type),
@@ -95,7 +90,11 @@ export function mapServiceRowToEditServiceModel(
         billing_interval: (row.billing_interval as string | null | undefined) ?? null,
         billing_interval_count: (row.billing_interval_count as number | null | undefined) ?? null,
         feature: row.feature as boolean | undefined,
-        serviceLocationMode: (row.serviceLocationMode as string | undefined) ?? 'onsite',
+        feature_requested_status:
+            (typeof row.featureRequestedStatus === 'string' ? row.featureRequestedStatus : '') ||
+            (typeof row.feature_requested_status === 'string' ? row.feature_requested_status : '') ||
+            undefined,
+        serviceLocationMode: normalizeServiceLocationMode(row.serviceLocationMode),
         video: (row.video as string | null | undefined) ?? null,
         approved: Boolean(row.approved),
         categoryId: categoryId || undefined,
@@ -104,10 +103,17 @@ export function mapServiceRowToEditServiceModel(
         subCategoryModel: subCategoryModel as SubCategoryModel | undefined,
         location: (() => {
             const loc = readRecord(row.location);
-            const lat = loc?.latitude;
-            const lng = loc?.longitude;
+            const lat = loc?.latitude ?? loc?.lat;
+            const lng = loc?.longitude ?? loc?.lng;
             if (typeof lat === 'number' && typeof lng === 'number') {
                 return { latitude: lat, longitude: lng };
+            }
+            const position = readRecord(row.position);
+            const geopoint = readRecord(position?.geopoint);
+            const geoLat = geopoint?.latitude;
+            const geoLng = geopoint?.longitude;
+            if (typeof geoLat === 'number' && typeof geoLng === 'number') {
+                return { latitude: geoLat, longitude: geoLng };
             }
             return undefined;
         })(),
@@ -207,8 +213,7 @@ export const updateService = createAsyncThunk<ServiceModel, UpdateServiceArgs, {
             }
 
             async function readError(res: Response): Promise<string> {
-                const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
-                return payload?.error || payload?.detail || `Request failed (${res.status})`;
+                return readFetchError(res);
             }
 
             const providerHint = typeof rest.provider_id === 'string' ? rest.provider_id : '';
@@ -301,6 +306,12 @@ export const updateService = createAsyncThunk<ServiceModel, UpdateServiceArgs, {
             if (Object.keys(serviceData).length === 0) {
                 // nothing to update; return original
                 return original as ServiceModel;
+            }
+
+            if (Array.isArray(serviceData.serviceImage)) {
+                (serviceData as Record<string, unknown>).serviceImage = toServiceImageItems(
+                    serviceData.serviceImage
+                );
             }
 
             const patchRes = await adminFetch(`/api/admin/services/${encodeURIComponent(id)}`, {

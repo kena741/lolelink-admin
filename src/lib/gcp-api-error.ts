@@ -16,6 +16,19 @@ export async function readFetchError(response: Response): Promise<string> {
 	if (typeof payload?.error === 'string' && payload.error) return payload.error;
 	if (typeof payload?.message === 'string' && payload.message) return payload.message;
 	if (typeof payload?.detail === 'string' && payload.detail) return payload.detail;
+	if (Array.isArray(payload?.detail)) {
+		const messages = payload.detail
+			.map((item) => {
+				if (typeof item === 'string') return item;
+				if (item && typeof item === 'object' && 'msg' in item) {
+					return String((item as { msg?: unknown }).msg ?? '');
+				}
+				return '';
+			})
+			.map((message) => message.trim())
+			.filter(Boolean);
+		if (messages.length > 0) return messages.join('; ');
+	}
 	if (response.status === 501) return GCP_API_NOT_READY;
 	if (response.status === 404) return GCP_API_NOT_READY;
 	return `Request failed (${response.status})`;

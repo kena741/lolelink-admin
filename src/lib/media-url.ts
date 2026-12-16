@@ -46,11 +46,57 @@ export function getRemovedStorageUrls(previous: string[], next: string[]): strin
     return previous.filter((url) => Boolean(url) && !nextSet.has(url) && /^https?:\/\//i.test(url));
 }
 
-export function getServiceImageUrls(service: Record<string, unknown>): string[] {
-    const value = service.serviceImage ?? service.images ?? service.image;
-    if (Array.isArray(value)) {
-        return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+/**
+ * The admin API returns `serviceImage` either as plain URL strings or as
+ * `{ url, sort_order, is_primary }` objects depending on the backend version.
+ * Normalize both shapes (plus common aliases) into a clean string[].
+ */
+export function normalizeServiceImageUrls(value: unknown): string[] {
+    const items = Array.isArray(value) ? value : value == null ? [] : [value];
+    const urls: string[] = [];
+
+    for (const item of items) {
+        if (typeof item === 'string') {
+            const trimmed = item.trim();
+            if (trimmed) urls.push(trimmed);
+            continue;
+        }
+        if (typeof item === 'object' && item !== null) {
+            const record = item as Record<string, unknown>;
+            for (const key of ['url', 'uri', 'image_url', 'imageUrl', 'src', 'path']) {
+                const candidate = record[key];
+                if (typeof candidate === 'string' && candidate.trim()) {
+                    urls.push(candidate.trim());
+                    break;
+                }
+            }
+        }
     }
-    if (typeof value === 'string' && value.trim()) return [value];
-    return [];
+
+    return Array.from(new Set(urls));
+}
+
+export function getServiceImageUrls(service: Record<string, unknown>): string[] {
+    return normalizeServiceImageUrls(
+        service.serviceImage ?? service.serviceImages ?? service.images ?? service.image
+    );
+}
+
+export interface ServiceImageItem {
+    url: string;
+    sort_order: number;
+    is_primary: boolean;
+}
+
+/**
+ * Admin service create/update expects `serviceImage` as
+ * `{ url, sort_order, is_primary }[]` (FastAPI `ServiceImageItem`), while the
+ * UI keeps a plain string[]. The first image is used as the cover.
+ */
+export function toServiceImageItems(urls: string[]): ServiceImageItem[] {
+    return normalizeServiceImageUrls(urls).map((url, index) => ({
+        url,
+        sort_order: index,
+        is_primary: index === 0,
+    }));
 }

@@ -14,7 +14,11 @@ import {
     getServiceDiscountError,
     validateServiceDiscount,
 } from "@/lib/service-discount";
-import { normalizeServiceType } from "@/lib/service-type";
+import {
+    SERVICE_LOCATION_MODE_VALUES,
+    normalizeServiceLocationMode,
+    normalizeServiceType,
+} from "@/lib/service-type";
 import { ProviderAddressPicker } from "@/components/ProviderAddressPicker";
 import { useCustomAlert } from "@/components/ui/custom-alert-dialog";
 import type { ProviderAddressValue } from "@/lib/provider-location";
@@ -47,7 +51,15 @@ function resolveProviderIdForUpload(routeParam: unknown, service: ServiceModel |
 const toMinutesString = (val: string | number | undefined | null): string => {
     if (val == null) return "";
     const s = String(val).toLowerCase().trim();
-    if (/^\d+$/.test(s)) return s;
+    if (/^\d+$/.test(s)) {
+        return s === "0" ? "" : s;
+    }
+    // API rows often return duration as "HH:MM" (e.g. "00:00", "01:30").
+    const clockMatch = s.match(/^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (clockMatch) {
+        const minutes = parseInt(clockMatch[1], 10) * 60 + parseInt(clockMatch[2], 10);
+        return minutes > 0 ? String(minutes) : "";
+    }
     const hrMatch = s.match(/(\d+)\s*h/);
     const minMatch = s.match(/(\d+)\s*m/);
     let minutes = 0;
@@ -116,7 +128,7 @@ export default function EditServiceModal() {
             discount: service.discount ? String(service.discount) : "",
             duration: toMinutesString(service.duration),
             description: service.description || "",
-            serviceLocationMode: service.serviceLocationMode || "onsite",
+            serviceLocationMode: normalizeServiceLocationMode(service.serviceLocationMode),
             approved: !!service.approved,
             feature: !!service.feature,
             categoryId: service.categoryId || categoryModel?.id || "",
@@ -315,13 +327,12 @@ export default function EditServiceModal() {
             showAlert("Service address is required");
             return;
         }
-        if (
-            typeof form.latitude !== "number" ||
-            typeof form.longitude !== "number" ||
-            !Number.isFinite(form.latitude) ||
-            !Number.isFinite(form.longitude)
-        ) {
-            showAlert("Set the service location: pick on the map, use an address suggestion, or enter coordinates");
+        const hasLatitude =
+            typeof form.latitude === "number" && Number.isFinite(form.latitude);
+        const hasLongitude =
+            typeof form.longitude === "number" && Number.isFinite(form.longitude);
+        if (hasLatitude !== hasLongitude) {
+            showAlert("Enter both latitude and longitude, or leave both blank.");
             return;
         }
         const priceNum = Number(form.price);
@@ -337,6 +348,7 @@ export default function EditServiceModal() {
         const selectedCategory = categories.find((cat) => cat.id === form.categoryId);
         const selectedSubCategory = subCategories.find((sub) => sub.id === form.subCategoryId);
         const normalizedDuration = toMinutesString(form.duration);
+        const originalDuration = toMinutesString(service.duration);
         const isRecurring = form.isRecurring && recurringSettings.enabled;
         let prePaymentPercent: number | null = null;
         if (!isRecurring) {
@@ -346,21 +358,29 @@ export default function EditServiceModal() {
         }
         dispatch(updateService({
             id: service.id,
+            provider_id: resolveProviderIdForUpload(params?.id, service) || service.provider_id,
             serviceName: form.serviceName,
             address: form.address.trim(),
-            location: {
-                latitude: form.latitude,
-                longitude: form.longitude,
-            },
+            location: hasLatitude && hasLongitude
+                ? {
+                    latitude: form.latitude as number,
+                    longitude: form.longitude as number,
+                }
+                : undefined,
             type: normalizeServiceType(form.type),
             price: form.price,
             discount: discountResult.value,
-            duration: normalizedDuration,
+            duration: normalizedDuration === originalDuration ? undefined : normalizedDuration,
             description: form.description,
             approved: !!form.approved,
             feature: !!form.feature,
-            feature_requested_status: form.feature ? 'accepted' : 'none',
-            serviceLocationMode: form.serviceLocationMode,
+            feature_requested_status:
+                !!form.feature === !!service.feature
+                    ? undefined
+                    : form.feature
+                        ? 'accepted'
+                        : 'none',
+            serviceLocationMode: normalizeServiceLocationMode(form.serviceLocationMode),
             categoryId: form.categoryId,
             categoryModel: {
                 id: form.categoryId,
@@ -600,7 +620,7 @@ export default function EditServiceModal() {
                     <div>
                         <label className="text-sm font-medium">Service Location Mode</label>
                         <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            {['onsite', 'offsite', 'remote'].map((mode) => (
+                            {SERVICE_LOCATION_MODE_VALUES.map((mode) => (
                                 <label key={mode} className={`flex items-center gap-2 rounded-md border p-3 text-sm ${form.serviceLocationMode === mode ? 'bg-indigo-50 border-indigo-200' : 'bg-white'}`}>
                                     <input type="radio" name="serviceLocationMode" value={mode} checked={form.serviceLocationMode === mode} onChange={onChange} />
                                     <span className="capitalize">{mode}</span>

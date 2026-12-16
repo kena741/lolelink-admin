@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import { adminFetch } from '@/lib/admin-api';
+import { normalizeServiceImageUrls } from '@/lib/media-url';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 
 interface ApproveServicesState {
@@ -50,7 +51,9 @@ function normalizeServiceRow(row: Record<string, unknown>): Record<string, unkno
         price: row.price,
         categoryId: row.categoryId ?? row.category_id,
         subCategoryId: row.subCategoryId ?? row.sub_category_id,
-        serviceImage: row.serviceImage ?? row.service_image ?? [],
+        serviceImage: normalizeServiceImageUrls(
+            row.serviceImage ?? row.service_image ?? row.images ?? row.image
+        ),
         createdAt: row.createdAt ?? row.created_at,
     };
 }

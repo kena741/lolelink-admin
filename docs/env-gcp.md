@@ -17,6 +17,8 @@ Admin talks to Cloud Run FastAPI. Staging vs production is **only** which base U
 # .env.local
 NEXT_PUBLIC_API_BASE_URL=https://zemen-service-backend-staging-558278833956.europe-west4.run.app
 API_BASE_URL=https://zemen-service-backend-staging-558278833956.europe-west4.run.app
+# Enables address autocomplete + map picker (optional; manual entry works without it)
+NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=
 ```
 
 Browser calls same-origin `/api/v1/*` (proxy). Server/SSR uses `API_BASE_URL` / `NEXT_PUBLIC_API_BASE_URL` directly.
@@ -43,6 +45,10 @@ Secrets (dotenv body in Secret Manager):
 
 - `ADMIN_FRONTEND_STAGING_ENV` — must include `NEXT_PUBLIC_API_BASE_URL` (+ `API_BASE_URL`) pointing at **staging** backend
 - `ADMIN_FRONTEND_PRODUCTION_ENV` — same for **prod** backend (never staging URL)
+
+Both env secrets should also set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` to enable address
+autocomplete and the “Pick on map” picker. Without it the admin still works, but
+address search is replaced by manual address + latitude/longitude inputs.
 
 ### Auto-deploy (Cloud Build triggers)
 

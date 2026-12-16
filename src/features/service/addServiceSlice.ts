@@ -1,9 +1,11 @@
 import { createSlice as createModalSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { adminFetch } from '@/lib/admin-api';
+import { readFetchError } from '@/lib/gcp-api-error';
 import { validateServiceDiscount } from '@/lib/service-discount';
 import { normalizeServiceType } from '@/lib/service-type';
 import { withAdminUnpaidServiceTag } from '@/lib/service-posting-tiers';
 import { uploadFilesToSupabase } from '@/lib/upload';
+import { toServiceImageItems } from '@/lib/media-url';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 
 // Optional: import from a central service model if it exists
@@ -132,7 +134,7 @@ export const addService = createAsyncThunk(
           subCategoryModel: serviceToSave.subCategoryModel,
           price: Number(serviceToSave.price),
           discount: serviceToSave.discount ?? null,
-          serviceImage: serviceToSave.serviceImage ?? [],
+          serviceImage: toServiceImageItems(serviceToSave.serviceImage ?? []),
           video: serviceToSave.video ?? null,
           duration: serviceToSave.duration ?? null,
           prePayment: serviceToSave.prePayment ?? false,
@@ -150,8 +152,7 @@ export const addService = createAsyncThunk(
         }),
       });
       if (!res.ok) {
-        const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
-        return thunkAPI.rejectWithValue(payload?.error || payload?.detail || `Request failed (${res.status})`);
+        return thunkAPI.rejectWithValue(await readFetchError(res));
       }
       const row = (await res.json()) as { id?: string; serviceName?: string };
       const logged = await logClientAdminActivity({

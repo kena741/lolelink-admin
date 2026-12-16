@@ -3,6 +3,7 @@ import { ArchiveRestore, Check, Eye, Trash2, X } from "lucide-react";
 import ServiceCarousel from "./ServiceCarousel";
 import type { ServiceModel } from "@/features/service/editServiceSlice";
 import { formatAdminDateTimeUtc } from "@/lib/admin-datetime";
+import { normalizeServiceImageUrls } from "@/lib/media-url";
 
 export interface ServiceCardProps {
     service: ServiceModel;
@@ -88,7 +89,10 @@ const ServiceCard: React.FC<ServiceCardProps> = ({
                             onClick={() => onView(service)}
                         />
                     ) : (
-                        <ServiceCarousel images={service.serviceImage ?? []} alt={service.serviceName ?? ""} />
+                        <ServiceCarousel
+                            images={normalizeServiceImageUrls(service.serviceImage)}
+                            alt={service.serviceName ?? ""}
+                        />
                     )}
                 </div>
 

@@ -31,7 +31,7 @@ import {
     getServiceDiscountError,
     validateServiceDiscount,
 } from '@/lib/service-discount';
-import { normalizeServiceType } from '@/lib/service-type';
+import { normalizeServiceLocationMode, normalizeServiceType } from '@/lib/service-type';
 import { fetchHandymen, updateHandyman, deleteHandyman, type Handyman } from '@/features/handyman/handymanSlice';
 import { fetchCategories } from '@/features/category/categorySlice';
 import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
@@ -485,7 +485,7 @@ export default function ProviderDetailPage() {
             active: !!serviceForm.active,
             slug: undefined,
             type: normalizeServiceType(serviceForm.type),
-            serviceLocationMode: (serviceForm.serviceLocationMode ?? 'onsite').toString(),
+            serviceLocationMode: normalizeServiceLocationMode(serviceForm.serviceLocationMode),
             location: {
                 // Guarded by providerHasLocation check above.
                 latitude: providerCoords.latitude as number,
@@ -1500,8 +1500,8 @@ export default function ProviderDetailPage() {
                                             <Label htmlFor="svc-mode">Location Mode</Label>
                                             <select id="svc-mode" aria-label="Service location mode" name="serviceLocationMode" value={serviceForm.serviceLocationMode} onChange={onServiceChange} className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200">
                                                 <option value="onsite">Onsite</option>
-                                                <option value="offsite">Offsite</option>
                                                 <option value="remote">Remote</option>
+                                                <option value="hybrid">Hybrid</option>
                                             </select>
                                         </div>
                                     </div>

@@ -1,4 +1,5 @@
 import { parseServiceDiscountInput } from '@/lib/service-discount';
+import { normalizeServiceImageUrls } from '@/lib/media-url';
 
 export interface CouponPricingInput {
     amount?: number | null;
@@ -78,20 +79,15 @@ export function resolveServiceImage(row: Record<string, unknown>): string | unde
         row.serviceImage,
         row.image,
         row.image_url,
+        row.images,
+        row.image_urls,
+        row.serviceImages,
+        row.gallery,
     ];
 
     for (const candidate of candidates) {
-        if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
-        if (Array.isArray(candidate) && typeof candidate[0] === 'string' && candidate[0].trim()) {
-            return candidate[0].trim();
-        }
-    }
-
-    const arrayFields = [row.images, row.image_urls, row.serviceImages, row.gallery];
-    for (const field of arrayFields) {
-        if (Array.isArray(field) && typeof field[0] === 'string' && field[0].trim()) {
-            return field[0].trim();
-        }
+        const [first] = normalizeServiceImageUrls(candidate);
+        if (first) return first;
     }
 
     return undefined;

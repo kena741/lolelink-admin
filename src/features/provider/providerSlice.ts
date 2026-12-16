@@ -2,6 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import { logClientAdminActivity } from "@/lib/record-admin-activity";
 import { buildChangeMetadata } from "@/lib/activity-log-changes";
 import { adminFetch } from '@/lib/admin-api';
+import { normalizeServiceImageUrls } from '@/lib/media-url';
 
 export interface Provider {
     id: string;
@@ -237,11 +238,11 @@ type ServiceRow = {
     serviceName?: string;
     image?: string | null;
     image_url?: string | null;
-    serviceImage?: string | string[] | null;
-    images?: string[];
-    image_urls?: string[];
-    serviceImages?: string[];
-    gallery?: string[];
+    serviceImage?: unknown;
+    images?: unknown;
+    image_urls?: unknown;
+    serviceImages?: unknown;
+    gallery?: unknown;
     description?: string | null;
     createdAt?: string;
     created_at?: string;
@@ -262,33 +263,28 @@ type ServiceRow = {
 
 const normalizeService = (rows: ServiceRow[] | null | undefined): Service[] =>
     (rows ?? []).map((r) => {
-        const imagesArr =
+        const imagesArr = normalizeServiceImageUrls(
             r.images ??
-            r.image_urls ??
-            r.serviceImages ??
-            r.gallery ??
-            (Array.isArray(r.serviceImage)
-                ? r.serviceImage
-                : r.serviceImage
-                    ? [r.serviceImage]
-                    : r.image
-                        ? [r.image]
-                        : r.image_url
-                            ? [r.image_url]
-                            : undefined);
+                r.image_urls ??
+                r.serviceImages ??
+                r.gallery ??
+                r.serviceImage ??
+                r.image ??
+                r.image_url
+        );
 
         return {
             id: r.id,
             provider_id: r.provider_id,
             name: r.name ?? r.serviceName,
             serviceName: r.serviceName,
-            image: imagesArr?.[0] ?? null,
+            image: imagesArr[0] ?? null,
             image_url: r.image_url ?? null,
-            serviceImage: r.serviceImage ?? null,
+            serviceImage: imagesArr,
             images: imagesArr,
-            image_urls: r.image_urls,
-            serviceImages: r.serviceImages,
-            gallery: r.gallery,
+            image_urls: r.image_urls as string[] | undefined,
+            serviceImages: r.serviceImages as string[] | undefined,
+            gallery: r.gallery as string[] | undefined,
             description: r.description ?? null,
             createdAt: r.createdAt ?? r.created_at,
             created_at: r.created_at,
