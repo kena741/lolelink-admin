@@ -414,7 +414,7 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                 patch.job_request_id = jr || null;
             }
 
-            const { data: updated, error: updateError } = await supabaseAdmin
+            let updateResult = await supabaseAdmin
                 .from('booked_service')
                 .update(patch)
                 .eq('id', id)
@@ -422,6 +422,23 @@ export async function PATCH(request: Request, context: { params: Promise<RoutePa
                     'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id, admin_note'
                 )
                 .single();
+            // Older DBs without the cancelled-stage migration: retry without the optional column.
+            if (
+                updateResult.error?.message.includes('hire_cancelled_from') &&
+                Object.prototype.hasOwnProperty.call(patch, 'hire_cancelled_from')
+            ) {
+                const fallbackPatch = { ...patch };
+                delete fallbackPatch.hire_cancelled_from;
+                updateResult = await supabaseAdmin
+                    .from('booked_service')
+                    .update(fallbackPatch)
+                    .eq('id', id)
+                    .select(
+                        'id, hire_stage, testing_started_at, testing_ends_at, needs_discussion, job_request_id, admin_note'
+                    )
+                    .single();
+            }
+            const { data: updated, error: updateError } = updateResult;
             if (updateError) {
                 return NextResponse.json({ error: updateError.message }, { status: 500 });
             }

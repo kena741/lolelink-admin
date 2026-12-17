@@ -95,12 +95,13 @@ export function hireStageUpdatePatch(
     if (next === 'testing') {
         const hasWindow =
             Boolean(existing?.testing_started_at) && Boolean(existing?.testing_ends_at);
-        const base = hasWindow
+        // Only cancelled writes the optional hire_cancelled_from column, so older
+        // databases without that migration can still move between active stages.
+        return hasWindow
             ? { hire_stage: 'testing' as const }
             : { hire_stage: 'testing' as const, ...testingWindowFrom() };
-        return { ...base, hire_cancelled_from: null };
     }
-    return { hire_stage: next, hire_cancelled_from: null };
+    return { hire_stage: next };
 }
 
 /** Stage to restore when leaving cancelled. */

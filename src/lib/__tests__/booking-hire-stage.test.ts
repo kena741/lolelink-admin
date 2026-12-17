@@ -36,6 +36,18 @@ describe('booking-hire-stage', () => {
         expect(patch).toEqual({ hire_stage: 'testing' });
     });
 
+    it('does not write hire_cancelled_from for active stages', () => {
+        expect(hireStageUpdatePatch('upcoming', {})).toEqual({ hire_stage: 'upcoming' });
+        expect(hireStageUpdatePatch('hired', {})).toEqual({ hire_stage: 'hired' });
+    });
+
+    it('records the prior active stage when cancelling', () => {
+        expect(hireStageUpdatePatch('cancelled', { hire_stage: 'testing' })).toEqual({
+            hire_stage: 'cancelled',
+            hire_cancelled_from: 'testing',
+        });
+    });
+
     it('detects overdue testing', () => {
         const { testing_ends_at } = testingWindowFrom(new Date('2020-01-01T00:00:00.000Z'));
         expect(isTestingOverdue(testing_ends_at, Date.parse('2020-01-10T00:00:00.000Z'))).toBe(true);
