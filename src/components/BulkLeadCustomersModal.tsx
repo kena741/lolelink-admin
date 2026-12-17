@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { adminFetch } from '@/lib/admin-api';
 import {
     Dialog,
     DialogBody,
@@ -17,6 +16,7 @@ import {
     parseCustomerLeadPaste,
     type ParsedCustomerLead,
 } from '@/lib/customer-lead-paste';
+import { postBulkLeads } from '@/lib/lead-job-request';
 
 interface BulkLeadCustomersModalProps {
     open: boolean;
@@ -116,29 +116,9 @@ export function BulkLeadCustomersModal({ open, onClose, onCreated }: BulkLeadCus
 
         setSaving(true);
         try {
-            const response = await adminFetch('/api/admin/customers/bulk-leads', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    leads: parsed.leads.map((lead) => ({
-                        firstName: lead.first_name,
-                        lastName: lead.last_name,
-                        phone: lead.phone,
-                        signupSource: lead.signup_source,
-                        address: lead.address,
-                        adminNote: lead.admin_note,
-                    })),
-                }),
-            });
-            const payload = (await response.json()) as {
-                created?: unknown[];
-                failed?: { index: number; phone?: string; error: string }[];
-                error?: string;
-            };
-            if (!response.ok) throw new Error(payload.error || 'Failed to create leads');
-
-            const createdCount = Array.isArray(payload.created) ? payload.created.length : 0;
-            const failed = Array.isArray(payload.failed) ? payload.failed : [];
+            const payload = await postBulkLeads(parsed.leads);
+            const createdCount = payload.created.length;
+            const failed = payload.failed;
             const failedCount = failed.length + parsed.errors.length;
 
             if (createdCount === 0 && failedCount > 0) {

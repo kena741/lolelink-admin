@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
+import { CreateJobRequestModal } from '@/components/job-requests/CreateJobRequestModal';
+import { CreateLeadJobRequestModal } from '@/components/job-requests/CreateLeadJobRequestModal';
 import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
@@ -16,6 +18,9 @@ import { AdminDataTableEmpty, AdminTableShell } from '@/components/admin/data-ta
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatBookingAmount } from '@/lib/booking-display';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
+import { useAppDispatch } from '@/store/hooks';
+import { fetchAllCustomers } from '@/features/customer/customerSlice';
+import { markAdminListFetched } from '@/lib/admin-list-cache';
 
 interface JobRequestBid {
     price?: string | null;
@@ -57,6 +62,7 @@ function formatDate(value?: string | null): string {
 }
 
 const JobRequestsPage = () => {
+    const dispatch = useAppDispatch();
     const { canWriteCustomers } = useAdminPermissions();
     const [items, setItems] = useState<JobRequestRow[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
@@ -69,6 +75,10 @@ const JobRequestsPage = () => {
     const [editingItem, setEditingItem] = useState<JobRequestRow | null>(null);
     const [editForm, setEditForm] = useState<EditFormState>({ title: '', description: '', price: '' });
     const [deleteItem, setDeleteItem] = useState<JobRequestRow | null>(null);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+    const [createOpen, setCreateOpen] = useState(false);
+    const [leadJobOpen, setLeadJobOpen] = useState(false);
     const [actionBusy, setActionBusy] = useState(false);
 
     async function fetchJobRequests() {
@@ -233,14 +243,51 @@ const JobRequestsPage = () => {
                                 { label: 'Job Requests' },
                             ]}
                             actions={
-                                <button
-                                    type="button"
-                                    onClick={fetchJobRequests}
-                                    className={adminHeaderButtonClassName()}
-                                >
-                                    <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-                                    Refresh
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {canWriteCustomers ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy}
+                                                onClick={() => setCreateOpen(true)}
+                                                className={adminHeaderButtonClassName()}
+                                            >
+                                                <Plus className="h-4 w-4" />
+                                                Add job request
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy}
+                                                onClick={() => setLeadJobOpen(true)}
+                                                className={adminHeaderButtonClassName()}
+                                            >
+                                                <Plus className="h-4 w-4" />
+                                                Add lead + job request
+                                            </button>
+                                        </>
+                                    ) : null}
+                                    {canWriteCustomers && selectedIds.length > 0 ? (
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() => setBulkDeleteOpen(true)}
+                                            className={adminHeaderButtonClassName(
+                                                'border-red-200 text-red-700 hover:bg-red-50'
+                                            )}
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                            Delete permanently ({selectedIds.length})
+                                        </button>
+                                    ) : null}
+                                    <button
+                                        type="button"
+                                        onClick={fetchJobRequests}
+                                        className={adminHeaderButtonClassName()}
+                                    >
+                                        <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+                                        Refresh
+                                    </button>
+                                </div>
                             }
                         />
 
@@ -490,7 +537,73 @@ const JobRequestsPage = () => {
                                             onClick={() => void confirmDelete()}
                                             className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                                         >
+<<<<<<< HEAD
                                             Delete
+=======
+                                            Delete permanently
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : null}
+
+                        {canWriteCustomers ? (
+                            <>
+                                <CreateJobRequestModal
+                                    open={createOpen}
+                                    onClose={() => setCreateOpen(false)}
+                                    onCreated={() => {
+                                        void fetchJobRequests();
+                                    }}
+                                />
+                                <CreateLeadJobRequestModal
+                                    open={leadJobOpen}
+                                    onClose={() => setLeadJobOpen(false)}
+                                    onLeadCreated={() => {
+                                        void dispatch(fetchAllCustomers()).then((action) => {
+                                            if (fetchAllCustomers.fulfilled.match(action)) {
+                                                markAdminListFetched('customers');
+                                            }
+                                        });
+                                    }}
+                                    onJobRequestCreated={() => {
+                                        void fetchJobRequests();
+                                    }}
+                                />
+                            </>
+                        ) : null}
+
+                        {bulkDeleteOpen && canWriteCustomers ? (
+                            <div
+                                className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+                                onClick={() => !actionBusy && setBulkDeleteOpen(false)}
+                            >
+                                <div
+                                    className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+                                    onClick={(event) => event.stopPropagation()}
+                                >
+                                    <h3 className="mb-2 text-lg font-bold text-gray-900">Delete permanently</h3>
+                                    <p className="mb-6 text-sm text-gray-600">
+                                        Permanently delete {selectedIds.length} selected job request
+                                        {selectedIds.length === 1 ? '' : 's'}? This cannot be undone.
+                                    </p>
+                                    <div className="flex justify-end gap-3">
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() => setBulkDeleteOpen(false)}
+                                            className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy || selectedIds.length === 0}
+                                            onClick={() => void confirmBulkDelete()}
+                                            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                                        >
+                                            Delete permanently
+>>>>>>> 459120d (Add "Create lead + job request" workflow and provider address picker validation)
                                         </button>
                                     </div>
                                 </div>

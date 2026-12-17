@@ -17,6 +17,7 @@ import {
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
 import { CreateAppUserModal } from '@/components/CreateAppUserModal';
 import { BulkLeadCustomersModal } from '@/components/BulkLeadCustomersModal';
+import { CreateLeadJobRequestModal } from '@/components/job-requests/CreateLeadJobRequestModal';
 import { RegisterCustomerAuthModal } from '@/components/RegisterCustomerAuthModal';
 import {
     AdminErrorAlert,
@@ -124,6 +125,7 @@ function CustomersPage() {
     const [pendingDeleteCustomerId, setPendingDeleteCustomerId] = useState<string | null>(null);
     const [createOpen, setCreateOpen] = useState(false);
     const [leadsOpen, setLeadsOpen] = useState(false);
+    const [leadJobOpen, setLeadJobOpen] = useState(false);
     const [registerCustomerId, setRegisterCustomerId] = useState<string | null>(null);
     const [hireByCustomerId, setHireByCustomerId] = useState<Record<string, CurrentHireLink>>({});
 
@@ -405,14 +407,24 @@ function CustomersPage() {
                                 />
                                 <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                                     {canWriteCustomers ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => setLeadsOpen(true)}
-                                            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06)] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                        >
-                                            <Plus className="h-4 w-4 shrink-0" />
-                                            Add leads
-                                        </button>
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={() => setLeadsOpen(true)}
+                                                className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06)] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                            >
+                                                <Plus className="h-4 w-4 shrink-0" />
+                                                Add leads
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setLeadJobOpen(true)}
+                                                className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06)] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                            >
+                                                <Plus className="h-4 w-4 shrink-0" />
+                                                Add lead + job request
+                                            </button>
+                                        </>
                                     ) : null}
                                     <button
                                         type="button"
@@ -1109,6 +1121,17 @@ function CustomersPage() {
                         open={leadsOpen}
                         onClose={() => setLeadsOpen(false)}
                         onCreated={() => {
+                            void dispatch(fetchAllCustomers()).then((action) => {
+                                if (fetchAllCustomers.fulfilled.match(action)) {
+                                    markAdminListFetched('customers');
+                                }
+                            });
+                        }}
+                    />
+                    <CreateLeadJobRequestModal
+                        open={leadJobOpen}
+                        onClose={() => setLeadJobOpen(false)}
+                        onLeadCreated={() => {
                             void dispatch(fetchAllCustomers()).then((action) => {
                                 if (fetchAllCustomers.fulfilled.match(action)) {
                                     markAdminListFetched('customers');
