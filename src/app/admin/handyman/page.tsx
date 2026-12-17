@@ -17,10 +17,32 @@ import {
 } from 'lucide-react';
 import { StorageImage } from '@/components/StorageImage';
 import { fetchHandymen, createHandyman, updateHandyman, deleteHandyman } from '@/features/handyman/handymanSlice';
+import { fetchCategories } from '@/features/category/categorySlice';
+import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
+import { fetchProviders } from '@/features/provider/providerSlice';
+import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
 import { formatDisplayPhone } from '@/lib/phone-display';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 import { AdminListPagination } from '@/components/admin/AdminListPagination';
 import { markAdminListFetched, shouldRefetchAdminList } from '@/lib/admin-list-cache';
+
+const emptyForm = {
+    providerId: '',
+    firstName: '',
+    lastName: '',
+    email: '',
+    phoneNumber: '',
+    userName: '',
+    userType: '',
+    category: '',
+    categoryId: '',
+    subCategory: '',
+    subCategoryId: '',
+    address: '',
+    countryCode: '',
+    active: true,
+    isActive: true,
+};
 
 const HandymanPage = () => {
     const dispatch = useAppDispatch();
@@ -30,21 +52,67 @@ const HandymanPage = () => {
     const [editingHandyman, setEditingHandyman] = useState<typeof handymen[0] | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
-    const [formData, setFormData] = useState({
-        firstName: '',
-        lastName: '',
-        email: '',
-        phoneNumber: '',
-        userName: '',
-        userType: '',
-        category: '',
-        subCategory: '',
-        address: '',
-        countryCode: '',
-        active: true,
-        isActive: true,
-    });
+    const { providers, loading: providersLoading } = useAppSelector((state) => state.provider);
+    const { categories, loading: categoriesLoading } = useAppSelector((state) => state.category);
+    const { subCategories, loading: subCategoriesLoading } = useAppSelector(
+        (state) => state.subcategory
+    );
+    const [formData, setFormData] = useState(emptyForm);
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [formError, setFormError] = useState<string | null>(null);
+
+    // Load catalog + providers the first time the modal opens.
+    useEffect(() => {
+        if (!isModalOpen) return;
+        if (categories.length === 0) void dispatch(fetchCategories());
+        if (subCategories.length === 0) void dispatch(fetchSubCategories());
+        if (providers.length === 0) void dispatch(fetchProviders());
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isModalOpen, dispatch]);
+
+    // Older handymen only stored category/subcategory names; resolve their ids once the catalog loads.
+    useEffect(() => {
+        if (!isModalOpen) return;
+        setFormData((prev) => {
+            let next = prev;
+            if (!prev.categoryId && prev.category) {
+                const match = categories.find((c) => c.categoryName === prev.category);
+                if (match) next = { ...next, categoryId: match.id };
+            }
+            if (!prev.subCategoryId && prev.subCategory) {
+                const match = subCategories.find(
+                    (s) =>
+                        s.subCategoryName === prev.subCategory &&
+                        (!next.categoryId || s.categoryId === next.categoryId)
+                );
+                if (match) next = { ...next, subCategoryId: match.id };
+            }
+            return next;
+        });
+    }, [isModalOpen, categories, subCategories]);
+
+    const providerOptions: SearchSelectOption[] = providers
+        .filter((p) => Boolean(p.id) && !p.archived_at)
+        .map((p) => {
+            const name =
+                [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(' ').trim() ||
+                p.name ||
+                'Provider';
+            const phone = (p.phoneNumber ?? p.phone ?? '').trim();
+            return {
+                value: p.id,
+                label: name,
+                description: [phone, p.email].filter(Boolean).join(' · ') || undefined,
+                searchText: [name, phone, phone.replace(/\D/g, ''), p.email, p.id]
+                    .filter(Boolean)
+                    .join(' '),
+            };
+        });
+
+    const subCategoryOptions = subCategories.filter(
+        (s) => !formData.categoryId || s.categoryId === formData.categoryId
+    );
 
     useEffect(() => {
         if (!shouldRefetchAdminList('handymen', { hasRows: handymen.length > 0 })) return;
@@ -78,64 +146,65 @@ const HandymanPage = () => {
                 subCategory: handyman.subCategory || '',
                 address: handyman.address || '',
                 countryCode: handyman.countryCode || '',
+                providerId: handyman.providerId || '',
+                categoryId: handyman.categoryId || '',
+                subCategoryId: handyman.subCategoryId || '',
                 active: handyman.active ?? true,
                 isActive: handyman.isActive ?? true,
             });
         } else {
             setEditingHandyman(null);
-            setFormData({
-                firstName: '',
-                lastName: '',
-                email: '',
-                phoneNumber: '',
-                userName: '',
-                userType: '',
-                category: '',
-                subCategory: '',
-                address: '',
-                countryCode: '',
-                active: true,
-                isActive: true,
-            });
+            setFormData(emptyForm);
         }
+        setFormError(null);
         setIsModalOpen(true);
     };
 
     const handleCloseModal = () => {
         setIsModalOpen(false);
         setEditingHandyman(null);
-        setFormData({
-            firstName: '',
-            lastName: '',
-            email: '',
-            phoneNumber: '',
-            userName: '',
-            userType: '',
-            category: '',
-            subCategory: '',
-            address: '',
-            countryCode: '',
-            active: true,
-            isActive: true,
-        });
+        setFormData(emptyForm);
+        setFormError(null);
     };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         
+        setFormError(null);
+        if (!editingHandyman && !formData.providerId) {
+            setFormError('Select the provider this handyman belongs to.');
+            return;
+        }
+
+        // Empty strings are not valid ids/values for the API; send them as absent.
+        const { providerId, categoryId, subCategoryId, ...rest } = formData;
+        const payload = {
+            ...rest,
+            ...(providerId ? { providerId } : {}),
+            ...(categoryId ? { categoryId } : {}),
+            ...(subCategoryId ? { subCategoryId } : {}),
+        };
+
+        setSaving(true);
         try {
             if (editingHandyman) {
-                await dispatch(updateHandyman({
-                    id: editingHandyman.id,
-                    ...formData,
-                })).unwrap();
+                await dispatch(updateHandyman({ id: editingHandyman.id, ...payload })).unwrap();
             } else {
-                await dispatch(createHandyman(formData)).unwrap();
+                await dispatch(createHandyman(payload)).unwrap();
             }
             dispatch(fetchHandymen());
             handleCloseModal();
         } catch (err) {
             console.error('Failed to save handyman:', err);
+            setFormError(
+                typeof err === 'string'
+                    ? err
+                    : err instanceof Error
+                      ? err.message
+                      : 'Failed to save handyman'
+            );
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -397,6 +466,22 @@ const HandymanPage = () => {
 
                                 <form onSubmit={handleSubmit} className="p-6">
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        {!editingHandyman ? (
+                                            <div className="md:col-span-2">
+                                                <SearchSelect
+                                                    id="handyman-provider"
+                                                    label="Provider *"
+                                                    value={formData.providerId}
+                                                    onChange={(value) => setFormData({ ...formData, providerId: value })}
+                                                    options={providerOptions}
+                                                    placeholder="Search providers…"
+                                                    searchPlaceholder="Search providers…"
+                                                    emptyMessage="No matches"
+                                                    loading={providersLoading}
+                                                    loadingMessage="Loading providers…"
+                                                />
+                                            </div>
+                                        ) : null}
                                         <div>
                                             <label className="block text-sm font-medium text-gray-700 mb-2">First Name</label>
                                             <input
@@ -462,22 +547,65 @@ const HandymanPage = () => {
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-medium text-gray-700 mb-2">Category</label>
-                                            <input
-                                                type="text"
-                                                value={formData.category}
-                                                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                                            <label htmlFor="handyman-category" className="block text-sm font-medium text-gray-700 mb-2">Category</label>
+                                            <select
+                                                id="handyman-category"
+                                                value={formData.categoryId}
+                                                onChange={(e) => {
+                                                    const picked = categories.find((c) => c.id === e.target.value);
+                                                    setFormData({
+                                                        ...formData,
+                                                        categoryId: picked?.id ?? '',
+                                                        category: picked?.categoryName ?? '',
+                                                        subCategoryId: '',
+                                                        subCategory: '',
+                                                    });
+                                                }}
                                                 className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-                                            />
+                                            >
+                                                <option value="">
+                                                    {categoriesLoading && categories.length === 0
+                                                        ? 'Loading categories…'
+                                                        : 'Select category'}
+                                                </option>
+                                                {categories.map((c) => (
+                                                    <option key={c.id} value={c.id}>
+                                                        {c.categoryName}
+                                                    </option>
+                                                ))}
+                                            </select>
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-medium text-gray-700 mb-2">Subcategory</label>
-                                            <input
-                                                type="text"
-                                                value={formData.subCategory}
-                                                onChange={(e) => setFormData({ ...formData, subCategory: e.target.value })}
-                                                className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-                                            />
+                                            <label htmlFor="handyman-subcategory" className="block text-sm font-medium text-gray-700 mb-2">Subcategory</label>
+                                            <select
+                                                id="handyman-subcategory"
+                                                value={formData.subCategoryId}
+                                                disabled={!formData.categoryId}
+                                                onChange={(e) => {
+                                                    const picked = subCategories.find((s) => s.id === e.target.value);
+                                                    setFormData({
+                                                        ...formData,
+                                                        subCategoryId: picked?.id ?? '',
+                                                        subCategory: picked?.subCategoryName ?? '',
+                                                    });
+                                                }}
+                                                className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
+                                            >
+                                                <option value="">
+                                                    {!formData.categoryId
+                                                        ? 'Select a category first'
+                                                        : subCategoriesLoading && subCategories.length === 0
+                                                          ? 'Loading subcategories…'
+                                                          : subCategoryOptions.length === 0
+                                                            ? 'No subcategories'
+                                                            : 'Select subcategory'}
+                                                </option>
+                                                {subCategoryOptions.map((s) => (
+                                                    <option key={s.id} value={s.id}>
+                                                        {s.subCategoryName}
+                                                    </option>
+                                                ))}
+                                            </select>
                                         </div>
                                         <div className="md:col-span-2">
                                             <label className="block text-sm font-medium text-gray-700 mb-2">Address</label>
@@ -512,12 +640,23 @@ const HandymanPage = () => {
                                         </div>
                                     </div>
 
+                                    {formError ? (
+                                        <div role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                                            {formError}
+                                        </div>
+                                    ) : null}
+
                                     <div className="flex items-center gap-3 pt-6 border-t border-gray-200 mt-6">
                                         <button
                                             type="submit"
-                                            className="flex-1 rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground transition-colors hover:bg-accent"
+                                            disabled={saving}
+                                            className="flex-1 rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
                                         >
-                                            {editingHandyman ? 'Update Handyman' : 'Create Handyman'}
+                                            {saving
+                                                ? 'Saving…'
+                                                : editingHandyman
+                                                  ? 'Update Handyman'
+                                                  : 'Create Handyman'}
                                         </button>
                                         <button
                                             type="button"

@@ -27,6 +27,9 @@ function moneyInputValue(value: number): string {
     return String(value);
 }
 
+const fieldInputClassName =
+    'mt-1 h-10 w-full rounded-md border border-border bg-card px-3 text-sm tabular-nums text-text-primary focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60';
+
 export function BookingSettlementPanel({
     booking,
     disabled = false,
@@ -141,18 +144,18 @@ export function BookingSettlementPanel({
 
     return (
         <section
-            className="rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 lg:p-5"
             aria-labelledby="booking-settlement-heading"
         >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
+            <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                <div className="flex flex-col gap-1">
                     <h3
                         id="booking-settlement-heading"
-                        className="text-[13px] font-semibold tracking-wide text-slate-900"
+                        className="text-[13px] font-semibold text-text-primary"
                     >
-                        Settlement
+                        Off-platform settlement
                     </h3>
-                    <p className="mt-1 max-w-prose text-[12px] leading-relaxed text-slate-600">
+                    <p className="max-w-prose text-pretty text-[12px] leading-relaxed text-text-secondary">
                         Use when part of the job was paid on-platform and the rest went cash to the
                         provider. Wallet credit = platform collected − commission (fee is taken from
                         the platform slice).
@@ -162,15 +165,15 @@ export function BookingSettlementPanel({
                     </p>
                 </div>
                 {remaining > 0 ? (
-                    <span className="rounded-md bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200">
+                    <span className="w-fit shrink-0 rounded-full bg-amber-50 px-3 py-1 text-[11px] font-semibold tabular-nums text-amber-900 ring-1 ring-amber-200">
                         Balance off-platform {formatBookingAmount(remaining)}
                     </span>
                 ) : null}
-            </div>
+            </header>
 
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <label className="block text-[12px] font-medium text-slate-700">
-                    Job total
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="block text-[12px] font-medium text-text-secondary">
+                    Job total (ETB)
                     <input
                         type="number"
                         min={0}
@@ -178,10 +181,10 @@ export function BookingSettlementPanel({
                         value={jobTotal}
                         disabled={disabled || busy}
                         onChange={(event) => setJobTotal(event.target.value)}
-                        className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        className={fieldInputClassName}
                     />
                 </label>
-                <label className="block text-[12px] font-medium text-slate-700">
+                <label className="block text-[12px] font-medium text-text-secondary">
                     Collected on platform
                     <input
                         type="number"
@@ -190,11 +193,11 @@ export function BookingSettlementPanel({
                         value={platformCollected}
                         disabled={disabled || busy}
                         onChange={(event) => setPlatformCollected(event.target.value)}
-                        className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        className={fieldInputClassName}
                     />
                 </label>
                 {recurring ? (
-                    <label className="block text-[12px] font-medium text-slate-700">
+                    <label className="block text-[12px] font-medium text-text-secondary">
                         Commission (ETB)
                         <input
                             type="number"
@@ -203,12 +206,12 @@ export function BookingSettlementPanel({
                             value={commissionAmount}
                             disabled={disabled || busy}
                             onChange={(event) => setCommissionAmount(event.target.value)}
-                            className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className={fieldInputClassName}
                         />
                     </label>
                 ) : (
-                    <label className="block text-[12px] font-medium text-slate-700">
-                        Commission %
+                    <label className="block text-[12px] font-medium text-text-secondary">
+                        Commission (%)
                         <input
                             type="number"
                             min={0}
@@ -217,75 +220,74 @@ export function BookingSettlementPanel({
                             value={commissionPercent}
                             disabled={disabled || busy}
                             onChange={(event) => setCommissionPercent(event.target.value)}
-                            className="mt-1 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className={fieldInputClassName}
                         />
                     </label>
                 )}
-                <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2 text-[12px] text-slate-700">
-                    <p>
-                        Cash to provider:{' '}
-                        <span className="font-semibold tabular-nums text-slate-900">
-                            {preview ? formatBookingAmount(preview.cashToProvider) : '—'}
-                        </span>
-                    </p>
-                    <p className="mt-1">
-                        Commission:{' '}
-                        <span className="font-semibold tabular-nums text-slate-900">
-                            {preview ? formatBookingAmount(preview.commissionFee) : '—'}
-                        </span>
-                    </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-3 sm:grid-cols-3">
+                <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold text-text-secondary">Cash to provider</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+                        {preview ? formatBookingAmount(preview.cashToProvider) : '—'}
+                    </span>
+                </div>
+                <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold text-text-secondary">Platform commission</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+                        {preview ? formatBookingAmount(preview.commissionFee) : '—'}
+                    </span>
+                </div>
+                <div
+                    className={cn(
+                        'flex flex-col gap-1 rounded-md px-3 py-1.5',
+                        preview
+                            ? 'bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200'
+                            : 'bg-rose-50 text-rose-900 ring-1 ring-rose-200'
+                    )}
+                >
+                    <span className="text-[11px] font-semibold">Provider wallet credit</span>
+                    <span className="text-[13px] font-semibold tabular-nums">
+                        {preview ? formatBookingAmount(preview.walletCredit) : '—'}
+                    </span>
                 </div>
             </div>
 
-            <div
-                className={cn(
-                    'mt-3 rounded-lg px-3 py-3 text-[13px]',
-                    preview
-                        ? 'bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200'
-                        : 'bg-rose-50 text-rose-900 ring-1 ring-rose-200'
-                )}
-            >
-                {preview ? (
-                    <p>
-                        Provider wallet credit{' '}
-                        <span className="font-semibold tabular-nums">
-                            {formatBookingAmount(preview.walletCredit)}
-                        </span>
-                        <span className="text-emerald-800">
-                            {' '}
-                            ({formatBookingAmount(preview.platformCollected)} −{' '}
-                            {formatBookingAmount(preview.commissionFee)})
-                        </span>
-                    </p>
-                ) : (
-                    <p>Enter a valid job total and platform amount (platform ≤ total).</p>
-                )}
-            </div>
+            {preview ? (
+                <p className="-mt-2 text-[12px] tabular-nums text-text-secondary">
+                    {formatBookingAmount(preview.platformCollected)} −{' '}
+                    {formatBookingAmount(preview.commissionFee)} commission
+                </p>
+            ) : (
+                <p role="alert" className="-mt-2 text-[12px] font-medium text-rose-700">
+                    Enter a valid job total and platform amount (platform ≤ total).
+                </p>
+            )}
 
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                <label className="inline-flex items-center gap-2 text-[12px] font-medium text-slate-700">
-                    <input
-                        type="checkbox"
-                        checked={completeJob}
-                        disabled={disabled || busy || isCompleted}
-                        onChange={(event) => setCompleteJob(event.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-slate-900 focus-visible:ring-2 focus-visible:ring-slate-400"
-                    />
-                    Mark job completed
-                </label>
-                <label className="inline-flex items-center gap-2 text-[12px] font-medium text-slate-700">
-                    <input
-                        type="checkbox"
-                        checked={replaceExistingPayout}
-                        disabled={disabled || busy}
-                        onChange={(event) => setReplaceExistingPayout(event.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-slate-900 focus-visible:ring-2 focus-visible:ring-slate-400"
-                    />
-                    Replace existing wallet credit
-                </label>
-            </div>
-
-            <div className="mt-4">
+            <footer className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-text-primary">
+                        <input
+                            type="checkbox"
+                            checked={completeJob}
+                            disabled={disabled || busy || isCompleted}
+                            onChange={(event) => setCompleteJob(event.target.checked)}
+                            className="h-4 w-4 rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        Mark job completed
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-text-primary">
+                        <input
+                            type="checkbox"
+                            checked={replaceExistingPayout}
+                            disabled={disabled || busy}
+                            onChange={(event) => setReplaceExistingPayout(event.target.checked)}
+                            className="h-4 w-4 rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        Replace existing wallet credit
+                    </label>
+                </div>
                 <button
                     type="button"
                     disabled={!canSubmit}
@@ -302,15 +304,15 @@ export function BookingSettlementPanel({
                         });
                     }}
                     className={cn(
-                        'inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400',
+                        'inline-flex h-10 w-fit items-center justify-center rounded-full px-5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                         canSubmit
-                            ? 'bg-slate-900 text-white hover:bg-slate-800'
-                            : 'cursor-not-allowed bg-slate-200 text-slate-500'
+                            ? 'bg-primary text-primary-foreground hover:bg-accent'
+                            : 'cursor-not-allowed bg-muted text-text-hint'
                     )}
                 >
                     {busy ? 'Applying…' : 'Apply settlement'}
                 </button>
-            </div>
+            </footer>
         </section>
     );
 }

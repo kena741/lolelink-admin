@@ -5,6 +5,14 @@ import { Check, Copy } from 'lucide-react';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { adminFetch } from '@/lib/admin-api';
+import { readFetchError } from '@/lib/gcp-api-error';
+
+function clientTempPassword(length = 10): string {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    const bytes = new Uint8Array(length);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
 
 interface RegisterCustomerAuthModalProps {
     open: boolean;
@@ -50,23 +58,24 @@ export function RegisterCustomerAuthModal({
         setSaving(true);
         setError(null);
         try {
+            const generatedPassword = clientTempPassword();
             const response = await adminFetch(`/api/admin/customers/${customerId}/register`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({}),
+                body: JSON.stringify({ password: generatedPassword }),
             });
+            // Backend errors can arrive as { message, details } or { error }.
+            if (!response.ok) throw new Error(await readFetchError(response));
             const payload = (await response.json()) as {
                 data?: { user_id?: string | null };
                 temporaryPassword?: string;
-                error?: string;
                 sms?: { sent?: boolean; error?: string; recipient?: string | null };
             };
-            if (!response.ok) throw new Error(payload.error || 'Failed to register customer');
 
             const userId = payload.data?.user_id?.trim();
-            const password = payload.temporaryPassword;
-            if (!userId || !password) {
-                throw new Error('Register succeeded but password was not returned');
+            const password = payload.temporaryPassword || generatedPassword;
+            if (!userId) {
+                throw new Error('Register succeeded but the new user id was not returned');
             }
 
             setTemporaryPassword(password);

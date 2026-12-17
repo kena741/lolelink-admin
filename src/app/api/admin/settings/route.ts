@@ -32,7 +32,7 @@ interface PolicySettings {
 
 interface PaymentSettings {
     chapa?: { name: string; enable: boolean; isActive?: boolean | number; [key: string]: string | boolean | number | undefined };
-    telebirr?: { name: string; annld?: string; [key: string]: string | boolean | number | undefined };
+    telebirr?: { name: string; enable?: boolean; isSandbox?: boolean; annld?: string; [key: string]: string | boolean | number | undefined };
     wallet?: { name: string; enable?: boolean; [key: string]: string | boolean | number | undefined };
     flutterWave?: { name: string; isActive?: boolean; isSandBox?: boolean; publicKey?: string; [key: string]: string | boolean | number | undefined };
 }
@@ -105,6 +105,16 @@ function parseObjectValue(value: unknown): Record<string, unknown> {
     return {};
 }
 
+function coerceBoolean(value: unknown): boolean {
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value !== 0;
+    if (typeof value === 'string') {
+        const normalized = value.trim().toLowerCase();
+        if (normalized === 'true' || normalized === '1') return true;
+    }
+    return false;
+}
+
 function normalizePaymentSettingsForStorage(settings?: PaymentSettings): PaymentSettings | undefined {
     if (!settings) return settings;
     const normalized: PaymentSettings = { ...settings };
@@ -114,6 +124,13 @@ function normalizePaymentSettingsForStorage(settings?: PaymentSettings): Payment
             enable: Boolean(normalized.chapa.enable),
             isActive: Boolean(normalized.chapa.isActive),
             isSandbox: Boolean(normalized.chapa.isSandbox),
+        };
+    }
+    if (normalized.telebirr) {
+        normalized.telebirr = {
+            ...normalized.telebirr,
+            enable: coerceBoolean(normalized.telebirr.enable),
+            isSandbox: coerceBoolean(normalized.telebirr.isSandbox),
         };
     }
     if (normalized.flutterWave) {

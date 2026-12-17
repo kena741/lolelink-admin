@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { ClearancePlanFields } from '@/components/bookings/ClearancePlanFields';
 import { adminFetch } from '@/lib/admin-api';
+import { readFetchError } from '@/lib/gcp-api-error';
 import {
     suggestRecurringClearance,
     type ClearanceMeta,
@@ -38,6 +39,7 @@ export function BookingClearancePanel({
     );
     const [plan, setPlan] = useState<PaymentPlan>(clearanceMeta?.paymentPlan ?? 'half');
     const [saving, setSaving] = useState(false);
+    const [saved, setSaved] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const resolvedEreft = clearanceMeta?.fromEreft ?? fromEreft;
 
@@ -55,6 +57,7 @@ export function BookingClearancePanel({
     async function save() {
         if (readOnly || !live) return;
         setSaving(true);
+        setSaved(false);
         setError(null);
         try {
             const res = await adminFetch(actorPath, {
@@ -68,13 +71,13 @@ export function BookingClearancePanel({
                     },
                 }),
             });
+            // Backend errors arrive as { message, details } as well as { error }.
+            if (!res.ok) throw new Error(await readFetchError(res));
             const payload = (await res.json().catch(() => null)) as {
                 data?: { clearanceMeta?: ClearanceMeta | null; adminCommission?: number | null };
-                error?: string;
-                detail?: string;
             } | null;
-            if (!res.ok) throw new Error(payload?.error || payload?.detail || 'Failed to save clearance');
             if (payload?.data?.clearanceMeta) {
+                setSaved(true);
                 onSaved?.(
                     payload.data.clearanceMeta,
                     payload.data.adminCommission ?? payload.data.clearanceMeta.platformFee
@@ -96,27 +99,38 @@ export function BookingClearancePanel({
                 fromEreft={resolvedEreft}
                 companyName={companyName}
                 disabled={readOnly || saving}
-                onSalaryChange={setSalary}
-                onPaymentPlanChange={setPlan}
+                onSalaryChange={(value) => {
+                    setSaved(false);
+                    setSalary(value);
+                }}
+                onPaymentPlanChange={(value) => {
+                    setSaved(false);
+                    setPlan(value);
+                }}
             />
             {!readOnly ? (
-                <Button
-                    type="button"
-                    className="h-10"
-                    disabled={saving || !live}
-                    onClick={() => void save()}
-                >
-                    {saving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                        <>
-                            <Save className="mr-2 h-4 w-4" />
-                            Save clearance
-                        </>
-                    )}
-                </Button>
+                <div className="flex items-center gap-3">
+                    <Button
+                        type="button"
+                        className="h-10"
+                        disabled={saving || !live}
+                        onClick={() => void save()}
+                    >
+                        {saving ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                            <>
+                                <Save className="mr-2 h-4 w-4" />
+                                Save clearance
+                            </>
+                        )}
+                    </Button>
+                    {saved ? (
+                        <span className="text-[12px] font-semibold text-primary">Saved</span>
+                    ) : null}
+                </div>
             ) : null}
-            {error ? <p className="text-[13px] text-accent-error">{error}</p> : null}
+            {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
         </div>
     );
 }

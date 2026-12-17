@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { adminFetch } from '@/lib/admin-api';
+import { readFetchError } from '@/lib/gcp-api-error';
 
 type UserKind = 'customer' | 'provider';
 
@@ -105,6 +106,7 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                     ...(allowLead ? { create_auth: createAuth } : {}),
                 }),
             });
+            if (!response.ok) throw new Error(await readFetchError(response.clone()));
             const payload = (await response.json()) as {
                 data?: { id?: string };
                 temporaryPassword?: string;
@@ -112,7 +114,6 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                 error?: string;
                 sms?: { sent?: boolean; error?: string; recipient?: string | null };
             };
-            if (!response.ok) throw new Error(payload.error || `Failed to create ${label.toLowerCase()}`);
             const id = payload.data?.id;
             if (!id) throw new Error('Create succeeded but id was not returned');
 

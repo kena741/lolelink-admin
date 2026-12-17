@@ -87,7 +87,7 @@ function PaymentStatusBadge({
 
 function PaymentMethodBadge({ paymentType }: { paymentType?: string | null }) {
     const label = formatPaymentMethodLabel(paymentType);
-    if (label === '—') return <span className="text-sm text-gray-400">—</span>;
+    if (label === '—') return <span className="text-sm text-text-hint">—</span>;
 
     return <AdminStatusBadge tone={getBookingPaymentMethodTone(paymentType)}>{label}</AdminStatusBadge>;
 }
@@ -108,8 +108,8 @@ function BookingAmount({ booking }: { booking: BookedService }) {
             className={cn(
                 'tabular-nums text-sm',
                 tone === 'negative' && 'font-semibold text-rose-600',
-                tone === 'positive' && 'font-semibold text-gray-900',
-                tone !== 'negative' && tone !== 'positive' && 'font-medium text-gray-500'
+                tone === 'positive' && 'font-semibold text-text-primary',
+                tone !== 'negative' && tone !== 'positive' && 'font-medium text-text-secondary'
             )}
         >
             {showPartial ? (
@@ -140,21 +140,21 @@ function PersonCell({
         <div className="flex min-w-0 max-w-44 items-start gap-2.5">
             <span
                 aria-hidden
-                className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[11px] font-semibold text-gray-600 ring-1 ring-gray-200/80"
+                className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-text-secondary ring-1 ring-border"
             >
                 {initial}
             </span>
             <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-gray-900" title={name}>
+                <div className="truncate text-sm font-medium text-text-primary" title={name}>
                     {name}
                 </div>
                 {badge ? (
-                    <span className="mt-0.5 inline-flex rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-100">
+                    <span className="mt-0.5 inline-flex rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-border">
                         {badge}
                     </span>
                 ) : null}
                 {meta ? (
-                    <div className="mt-0.5 truncate text-xs text-gray-500" title={meta}>
+                    <div className="mt-0.5 truncate text-xs text-text-secondary" title={meta}>
                         {meta}
                     </div>
                 ) : null}
@@ -165,15 +165,15 @@ function PersonCell({
 
 function TableSkeleton({ rows = 8 }: { rows?: number }) {
     return (
-        <div className="divide-y divide-gray-100" aria-hidden>
+        <div className="divide-y divide-border" aria-hidden>
             {Array.from({ length: rows }).map((_, index) => (
                 <div key={index} className="flex items-center gap-4 px-4 py-4">
-                    <div className="h-3 w-12 animate-pulse rounded bg-gray-100" />
-                    <div className="h-8 w-8 animate-pulse rounded-full bg-gray-100" />
-                    <div className="h-3 flex-1 animate-pulse rounded bg-gray-100" />
-                    <div className="h-3 w-20 animate-pulse rounded bg-gray-100" />
-                    <div className="h-3 w-16 animate-pulse rounded bg-gray-100" />
-                    <div className="h-6 w-20 animate-pulse rounded-full bg-gray-100" />
+                    <div className="h-3 w-12 animate-pulse rounded bg-muted" />
+                    <div className="h-8 w-8 animate-pulse rounded-full bg-muted" />
+                    <div className="h-3 flex-1 animate-pulse rounded bg-muted" />
+                    <div className="h-3 w-20 animate-pulse rounded bg-muted" />
+                    <div className="h-3 w-16 animate-pulse rounded bg-muted" />
+                    <div className="h-6 w-20 animate-pulse rounded-full bg-muted" />
                 </div>
             ))}
         </div>
@@ -229,7 +229,7 @@ export function BookingsTable({
             <div className="overflow-x-auto">
                 <table className="w-full min-w-295 border-collapse text-left">
                     <thead>
-                        <tr className="border-b border-gray-200 bg-gray-50/90">
+                        <tr className="border-b border-border bg-muted/60">
                             {[
                                 'Booking',
                                 'Service',
@@ -247,14 +247,14 @@ export function BookingsTable({
                                 <th
                                     key={heading || 'actions'}
                                     scope="col"
-                                    className="sticky top-0 z-10 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-gray-500 first:pl-4 last:pr-4"
+                                    className="sticky top-0 z-10 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-text-secondary first:pl-4 last:pr-4"
                                 >
                                     {heading}
                                 </th>
                             ))}
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100">
+                    <tbody className="divide-y divide-border">
                         {bookings.map((booking) => {
                             const bookingRecord = booking as unknown as Record<string, unknown>;
                             const anomalies = getBookingAnomalies(bookingRecord);
@@ -284,26 +284,26 @@ export function BookingsTable({
                                     }}
                                     className={cn(
                                         'group cursor-pointer transition-colors duration-150',
-                                        'focus-visible:bg-indigo-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-300',
+                                        'focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                                         isArchived && 'opacity-75',
                                         hasErrorFlag
                                             ? 'bg-rose-50/40 hover:bg-rose-50/70'
                                             : hasWarningFlag
                                               ? 'bg-amber-50/30 hover:bg-amber-50/55'
-                                              : 'bg-white hover:bg-gray-50/90'
+                                              : 'bg-card hover:bg-muted/50'
                                     )}
                                 >
                                     <td className="px-3 py-3 pl-4 align-middle">
                                         <div className="flex flex-col gap-1">
                                             <span
-                                                className="font-mono text-xs font-semibold text-indigo-600 group-hover:text-indigo-800"
+                                                className="font-mono text-xs font-semibold text-primary group-hover:text-accent"
                                                 title={booking.id}
                                             >
                                                 #{formatBookingShortId(booking.id)}
                                             </span>
                                             {isArchived ? (
                                                 <span
-                                                    className="inline-flex w-fit items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                                                    className="inline-flex w-fit items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-text-secondary"
                                                     title={booking.archive_note ?? 'Archived'}
                                                 >
                                                     <Archive className="h-3 w-3" aria-hidden />
@@ -320,16 +320,16 @@ export function BookingsTable({
                                                     alt=""
                                                     width={36}
                                                     height={36}
-                                                    className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-gray-200"
+                                                    className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-border"
                                                 />
                                             ) : (
-                                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 ring-1 ring-gray-200">
-                                                    <Briefcase className="h-4 w-4 text-gray-400" aria-hidden />
+                                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted ring-1 ring-border">
+                                                    <Briefcase className="h-4 w-4 text-text-hint" aria-hidden />
                                                 </div>
                                             )}
                                             <div className="min-w-0">
                                                 <span
-                                                    className="block min-w-0 truncate text-sm font-medium text-gray-900"
+                                                    className="block min-w-0 truncate text-sm font-medium text-text-primary"
                                                     title={serviceName}
                                                 >
                                                     {serviceName}
@@ -340,7 +340,7 @@ export function BookingsTable({
                                                             'mt-0.5 inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold',
                                                             booking.nextCycleDue === true
                                                                 ? 'bg-amber-100 text-amber-800'
-                                                                : 'bg-indigo-50 text-indigo-700'
+                                                                : 'bg-secondary text-accent'
                                                         )}
                                                     >
                                                         {booking.nextCycleDue === true ? 'Cycle due' : 'Recurring'}
@@ -393,7 +393,7 @@ export function BookingsTable({
                                                 }}
                                             />
                                         ) : (
-                                            <span className="max-w-40 truncate text-sm text-gray-500">
+                                            <span className="max-w-40 truncate text-sm text-text-secondary">
                                                 {booking.admin_note?.trim() || '—'}
                                             </span>
                                         )}
@@ -404,7 +404,7 @@ export function BookingsTable({
                                     >
                                         <BookingFlagsCell booking={booking} onOpenIssues={onOpenIssues} />
                                     </td>
-                                    <td className="whitespace-nowrap px-3 py-3 align-middle text-xs text-gray-500">
+                                    <td className="whitespace-nowrap px-3 py-3 align-middle text-xs text-text-secondary">
                                         {formatBookingTableDate(booking.createdAt)}
                                     </td>
                                     <td

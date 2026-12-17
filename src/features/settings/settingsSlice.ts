@@ -31,7 +31,7 @@ export interface PolicySettings {
 
 export interface PaymentSettings {
     chapa?: { name: string; enable: boolean; isActive?: boolean | number; [key: string]: string | boolean | number | undefined };
-    telebirr?: { name: string; annld?: string; [key: string]: string | boolean | number | undefined };
+    telebirr?: { name: string; enable?: boolean; isSandbox?: boolean; annld?: string; [key: string]: string | boolean | number | undefined };
     wallet?: { name: string; enable?: boolean; [key: string]: string | boolean | number | undefined };
     flutterWave?: { name: string; isActive?: boolean; isSandBox?: boolean; publicKey?: string; [key: string]: string | boolean | number | undefined };
 }
@@ -164,6 +164,17 @@ function readBoolean(value: unknown): boolean | undefined {
     return typeof value === 'boolean' ? value : undefined;
 }
 
+function coerceBoolean(value: unknown, fallback = false): boolean {
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value !== 0;
+    if (typeof value === 'string') {
+        const normalized = value.trim().toLowerCase();
+        if (normalized === 'true' || normalized === '1') return true;
+        if (normalized === 'false' || normalized === '0' || normalized === '') return false;
+    }
+    return fallback;
+}
+
 function toChapaSettings(value: unknown): PaymentSettings['chapa'] | undefined {
     const objectValue = parseObjectValue(value);
     if (Object.keys(objectValue).length === 0)
@@ -193,13 +204,18 @@ function toFlutterWaveSettings(value: unknown): PaymentSettings['flutterWave'] |
     };
 }
 
-function toTelebirrSettings(value: unknown): PaymentSettings['telebirr'] | undefined {
+export function toTelebirrSettings(value: unknown): PaymentSettings['telebirr'] | undefined {
     const objectValue = parseObjectValue(value);
-    if (typeof objectValue.name !== 'string')
+    if (Object.keys(objectValue).length === 0)
         return undefined;
+    const name = typeof objectValue.name === 'string' && objectValue.name.trim().length > 0
+        ? objectValue.name
+        : 'Telebirr';
     return {
         ...objectValue,
-        name: objectValue.name,
+        name,
+        enable: coerceBoolean(objectValue.enable),
+        isSandbox: coerceBoolean(objectValue.isSandbox),
     };
 }
 

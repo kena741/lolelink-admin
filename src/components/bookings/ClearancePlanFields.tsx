@@ -5,6 +5,7 @@ import {
     suggestRecurringClearance,
     type PaymentPlan,
 } from '@/lib/booking-admin-commission';
+import { formatBookingAmount } from '@/lib/booking-display';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -75,7 +76,7 @@ export function ClearancePlanFields({
                                 type="button"
                                 variant="outline"
                                 className={`h-10 flex-1 ${
-                                    paymentPlan === option ? 'border-strong bg-subtle' : ''
+                                    paymentPlan === option ? 'border-primary/40 bg-secondary' : ''
                                 }`}
                                 disabled={disabled}
                                 onClick={() => onPaymentPlanChange(option)}
@@ -88,30 +89,66 @@ export function ClearancePlanFields({
             </div>
 
             {live ? (
-                <p className="text-[13px] leading-relaxed text-secondary">
-                    Customer monthly <span className="font-semibold text-primary">{live.customerMonthly}</span>
-                    {' · '}
-                    fee <span className="font-semibold text-primary">{live.platformFee}</span>
-                    {' · '}
-                    agreement <span className="font-semibold text-primary">{live.agreementFee}</span>
-                    {' · '}
-                    first day <span className="font-semibold text-primary">{live.firstDayDue}</span>
-                    {paymentPlan === 'half' ? (
-                        <>
-                            {' · '}
-                            then biweekly <span className="font-semibold text-primary">{live.biweeklyDue}</span>
-                        </>
-                    ) : null}
-                    {sourceLabel ? (
-                        <>
-                            {' · '}
-                            <span className="font-medium text-primary">{sourceLabel}</span>
-                        </>
-                    ) : null}
-                    <span className="text-secondary"> ETB</span>
-                </p>
+                <div className="space-y-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <div className="flex flex-col gap-1 rounded-md border border-border p-2.5">
+                            <span className="text-[11px] font-semibold text-text-secondary">
+                                Customer monthly
+                            </span>
+                            <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+                                {formatBookingAmount(live.customerMonthly)}
+                            </span>
+                        </div>
+                        <div className="flex flex-col gap-1 rounded-md border border-border p-2.5">
+                            <span className="text-[11px] font-semibold text-text-secondary">
+                                Platform fee
+                            </span>
+                            <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+                                {formatBookingAmount(live.platformFee)}
+                            </span>
+                        </div>
+                        <div className="flex flex-col gap-1 rounded-md border border-border p-2.5">
+                            <span className="text-[11px] font-semibold text-text-secondary">
+                                Agreement fee (first month)
+                            </span>
+                            <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+                                {formatBookingAmount(live.agreementFee)}
+                            </span>
+                        </div>
+                        <div className="flex flex-col gap-1 rounded-md border border-border p-2.5">
+                            <span className="text-[11px] font-semibold text-text-secondary">
+                                First day due
+                            </span>
+                            <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+                                {formatBookingAmount(live.firstDayDue)}
+                            </span>
+                        </div>
+                        {paymentPlan === 'half' ? (
+                            <div className="flex flex-col gap-1 rounded-md border border-border p-2.5">
+                                <span className="text-[11px] font-semibold text-text-secondary">
+                                    Then biweekly
+                                </span>
+                                <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+                                    {formatBookingAmount(live.biweeklyDue)}
+                                </span>
+                            </div>
+                        ) : null}
+                        {sourceLabel ? (
+                            <div className="flex flex-col gap-1 rounded-md border border-border p-2.5">
+                                <span className="text-[11px] font-semibold text-text-secondary">
+                                    Source
+                                </span>
+                                <span className="text-[13px] font-semibold text-text-primary">
+                                    {sourceLabel}
+                                </span>
+                            </div>
+                        ) : null}
+                    </div>
+                </div>
             ) : (
-                <p className="text-[13px] text-secondary">Enter salary to see customer monthly and first-day due.</p>
+                <p className="text-[13px] text-text-secondary">
+                    Enter salary to see customer monthly and first-day due.
+                </p>
             )}
         </div>
     );

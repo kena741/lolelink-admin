@@ -3,9 +3,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useAppDispatch, useAppSelector } from "../../../store/hooks";
 import { fetchAllBookings, fetchBookingById, clearSingle, deleteBooking, verifyBookingPayment, updateBookingStatus, recollectBookingPayment, settleBookingPayment, setBookingAdminNote, getBookingCustomerDisplayName, getBookingProviderDisplayName } from "../../../features/bookedService/bookedServiceSlice";
 import type { BookingSettlementPayload } from "./BookingSettlementPanel";
-import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { LayoutGrid, List, Plus, RefreshCw, Search, X } from "lucide-react";
 import AdminPageHeader, { adminHeaderButtonClassName } from "@/components/AdminPageHeader";
 import { adminFetch } from '@/lib/admin-api';
+import { readFetchError } from '@/lib/gcp-api-error';
 import {
     AdminErrorAlert,
     AdminShell,
@@ -16,6 +17,7 @@ import type { BookedService } from "@/features/bookedService/bookedServiceSlice"
 import { CreateBookingModal } from "./CreateBookingModal";
 import { BookingDetailModal } from "./BookingDetailModal";
 import { BookingsTable } from "./BookingsTable";
+import { BookingsKanban } from "./BookingsKanban";
 import { useIsLocalhost } from "@/hooks/use-is-localhost";
 import { useAdminPermissions } from "@/hooks/use-admin-permissions";
 import {
@@ -324,6 +326,7 @@ const BookingsPage = () => {
     const { canWriteBookings } = useAdminPermissions();
     const { items, loading, error, single } = useAppSelector((s) => s.bookedService);
     const [open, setOpen] = useState(false);
+    const [view, setView] = useState<'list' | 'kanban'>('list');
     const [createOpen, setCreateOpen] = useState(false);
     const [query, setQuery] = useState("");
     const [jobStatusFilter, setJobStatusFilter] = useState("all");
@@ -584,6 +587,28 @@ const BookingsPage = () => {
         }
     };
 
+    const handleChangeProvider = async (id: string, providerId: string) => {
+        const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ booking_id: id, provider_id: providerId }),
+        });
+        if (!res.ok) throw new Error(await readFetchError(res));
+        await dispatch(fetchBookingById(id));
+        reloadBookings();
+    };
+
+    const handleChangeCustomer = async (id: string, customerId: string) => {
+        const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ booking_id: id, customer_id: customerId }),
+        });
+        if (!res.ok) throw new Error(await readFetchError(res));
+        await dispatch(fetchBookingById(id));
+        reloadBookings();
+    };
+
     const handleSaveFollowUp = async (id: string, note: string) => {
         const response = await adminFetch(
             `/api/admin/bookings/${encodeURIComponent(id)}/note`,
@@ -815,7 +840,7 @@ const BookingsPage = () => {
                             <div
                                 role="tablist"
                                 aria-label="Queue focus"
-                                className="flex flex-wrap gap-1 rounded-md border border-border bg-card p-1"
+                                className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
                             >
                                 {(
                                     [
@@ -851,22 +876,22 @@ const BookingsPage = () => {
                                             aria-selected={selected}
                                             onClick={() => applyQueueFocus(tab.id)}
                                             className={cn(
-                                                'inline-flex h-9 items-center gap-2 rounded-[calc(var(--radius)-2px)] px-3 text-sm font-medium transition-colors duration-150',
-                                                'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                'flex min-w-0 flex-col gap-1 rounded-xl border px-4 py-3 text-left transition-colors duration-150',
+                                                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                                 selected
-                                                    ? 'bg-primary text-primary-foreground'
-                                                    : 'text-text-secondary hover:bg-muted hover:text-text-primary'
+                                                    ? 'border-primary/40 bg-secondary text-accent'
+                                                    : 'border-border bg-card text-text-primary hover:bg-muted'
                                             )}
                                         >
-                                            {tab.label}
                                             <span
                                                 className={cn(
-                                                    'tabular-nums text-[12px]',
-                                                    selected
-                                                        ? 'text-primary-foreground/85'
-                                                        : 'text-text-hint'
+                                                    'truncate text-[11px] font-semibold',
+                                                    selected ? 'text-accent' : 'text-text-secondary'
                                                 )}
                                             >
+                                                {tab.label}
+                                            </span>
+                                            <span className="text-[20px] font-bold leading-7 tabular-nums">
                                                 {tab.count}
                                             </span>
                                         </button>
@@ -931,6 +956,40 @@ const BookingsPage = () => {
                                                 Clear
                                             </button>
                                         ) : null}
+                                        <div
+                                            role="group"
+                                            aria-label="Booking view"
+                                            className="inline-flex rounded-full border border-border bg-muted p-0.5"
+                                        >
+                                            <button
+                                                type="button"
+                                                aria-pressed={view === 'list'}
+                                                onClick={() => setView('list')}
+                                                className={cn(
+                                                    'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+                                                    view === 'list'
+                                                        ? 'bg-card text-primary shadow-sm'
+                                                        : 'text-text-secondary hover:text-text-primary'
+                                                )}
+                                            >
+                                                <List className="h-3.5 w-3.5" aria-hidden />
+                                                List
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-pressed={view === 'kanban'}
+                                                onClick={() => setView('kanban')}
+                                                className={cn(
+                                                    'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+                                                    view === 'kanban'
+                                                        ? 'bg-card text-primary shadow-sm'
+                                                        : 'text-text-secondary hover:text-text-primary'
+                                                )}
+                                            >
+                                                <LayoutGrid className="h-3.5 w-3.5" aria-hidden />
+                                                Kanban
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                                 <p className="text-sm text-text-secondary">
@@ -945,27 +1004,44 @@ const BookingsPage = () => {
                             </div>
                         </section>
 
-                        <BookingsTable
-                            bookings={paginated}
-                            loading={loading}
-                            deletingId={deletingId}
-                            canWriteBookings={canWriteBookings}
-                            isLocalhost={isLocalhost}
-                            onOpenDetail={(id) => onOpenDetail(id)}
-                            onOpenIssues={(id) => onOpenDetail(id, { focusIssues: true })}
-                            onDelete={(id) => void handleDeleteBooking(id)}
-                            onDebug={setDebugBookingId}
-                            onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
-                        />
+                        {view === 'kanban' ? (
+                            <BookingsKanban
+                                bookings={filtered}
+                                loading={loading}
+                                deletingId={deletingId}
+                                canWriteBookings={canWriteBookings}
+                                isLocalhost={isLocalhost}
+                                onOpenDetail={(id) => onOpenDetail(id)}
+                                onOpenIssues={(id) => onOpenDetail(id, { focusIssues: true })}
+                                onDelete={(id) => void handleDeleteBooking(id)}
+                                onDebug={setDebugBookingId}
+                                onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+                            />
+                        ) : (
+                            <>
+                                <BookingsTable
+                                    bookings={paginated}
+                                    loading={loading}
+                                    deletingId={deletingId}
+                                    canWriteBookings={canWriteBookings}
+                                    isLocalhost={isLocalhost}
+                                    onOpenDetail={(id) => onOpenDetail(id)}
+                                    onOpenIssues={(id) => onOpenDetail(id, { focusIssues: true })}
+                                    onDelete={(id) => void handleDeleteBooking(id)}
+                                    onDebug={setDebugBookingId}
+                                    onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+                                />
 
-                        <AdminListPagination
-                            page={safePage}
-                            pageSize={pageSize}
-                            totalItems={filtered.length}
-                            totalPages={totalPages}
-                            onPageChange={setCurrentPage}
-                            onPageSizeChange={setPageSize}
-                        />
+                                <AdminListPagination
+                                    page={safePage}
+                                    pageSize={pageSize}
+                                    totalItems={filtered.length}
+                                    totalPages={totalPages}
+                                    onPageChange={setCurrentPage}
+                                    onPageSizeChange={setPageSize}
+                                />
+                            </>
+                        )}
 
                 <BookingDetailModal
                     open={open}
@@ -985,6 +1061,8 @@ const BookingsPage = () => {
                     onUpdateStatus={canWriteBookings ? handleUpdateBookingStatus : undefined}
                     updatingStatus={updatingStatus}
                     onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+                    onChangeProvider={canWriteBookings ? handleChangeProvider : undefined}
+                    onChangeCustomer={canWriteBookings ? handleChangeCustomer : undefined}
                 />
                 {isLocalhost && (
                     <BookingDebugModal
