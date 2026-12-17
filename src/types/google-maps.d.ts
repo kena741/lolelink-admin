@@ -9,6 +9,7 @@ export interface GoogleMapsPlaceGeometry {
 
 export interface GoogleMapsPlaceResult {
     formatted_address?: string;
+    name?: string;
     geometry?: GoogleMapsPlaceGeometry;
 }
 

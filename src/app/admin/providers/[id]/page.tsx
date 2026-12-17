@@ -57,6 +57,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } fr
 import { ProviderAddressPicker } from '@/components/ProviderAddressPicker';
 import { buildProviderUpdatesFromEditForm } from '@/lib/build-provider-updates';
 import { parseProviderLocation } from '@/lib/provider-location';
+import { buildServiceAddressPayload, validateServiceAddress } from '@/lib/service-address';
 import { StorageImage } from '@/components/StorageImage';
 import { ServiceTierBadge } from '@/components/ServiceTierBadge';
 import { AdminNoteField } from '@/components/AdminNoteField';
@@ -308,12 +309,15 @@ export default function ProviderDetailPage() {
 
     // Service add/edit modal state
     const { open: addOpen, loading: addLoading, error: addError } = useAppSelector((s) => s.addServiceModal);
+    const [serviceSubmitError, setServiceSubmitError] = useState<string | null>(null);
     const [serviceForm, setServiceForm] = useState({
         name: '',
         description: '',
         imageUrl: '',
         price: '',
         address: '',
+        latitude: null as number | null,
+        longitude: null as number | null,
         categoryId: '',
         subCategoryId: '',
         discount: '',
@@ -337,11 +341,12 @@ export default function ProviderDetailPage() {
         ?? DEFAULT_RECURRING_PAYMENT_SETTINGS;
 
     const resetServiceForm = () => setServiceForm({
-        name: '', description: '', imageUrl: '', price: '', address: '', categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: '', serviceLocationMode: 'onsite'
+        name: '', description: '', imageUrl: '', price: '', address: '', latitude: null, longitude: null, categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: '', serviceLocationMode: 'onsite'
     });
 
     const openAddService = () => {
         resetServiceForm();
+        setServiceSubmitError(null);
         setAddImages([]);
         setAddVideo(undefined);
         dispatch(openAddServiceModal());
@@ -361,6 +366,7 @@ export default function ProviderDetailPage() {
     };
     const onServiceChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value, type, checked } = e.target as HTMLInputElement;
+        setServiceSubmitError(null);
         if (type === 'checkbox') {
             setServiceForm(f => ({ ...f, [name]: checked }));
             return;
@@ -415,24 +421,27 @@ export default function ProviderDetailPage() {
             alert(discountResult.error);
             return;
         }
+        const serviceAddress = {
+            address: (serviceForm.address ?? '').toString(),
+            latitude: serviceForm.latitude,
+            longitude: serviceForm.longitude,
+        };
+        const serviceAddressError = validateServiceAddress(serviceAddress);
+        if (serviceAddressError) {
+            setServiceSubmitError(serviceAddressError);
+            alert(serviceAddressError);
+            return;
+        }
+        const addressPayload = buildServiceAddressPayload(serviceAddress);
+        if (!addressPayload) return;
 
         const selectedCategory = categories.find((cat) => cat.id === serviceForm.categoryId);
         const selectedSubCategory = subCategories.find((sub) => sub.id === serviceForm.subCategoryId);
-        const providerCoords = parseProviderLocation(provider?.location ?? null);
-        if (
-            typeof providerCoords.latitude !== 'number' ||
-            typeof providerCoords.longitude !== 'number' ||
-            !Number.isFinite(providerCoords.latitude) ||
-            !Number.isFinite(providerCoords.longitude)
-        ) {
-            alert('Provider location is required before adding a service. Set the provider address first.');
-            return;
-        }
 
         const service: import('@/features/service/addServiceSlice').AddServiceModel = {
             serviceName,
             description,
-            address: (serviceForm.address ?? '').toString().trim(),
+            address: addressPayload.address,
             categoryId: serviceForm.categoryId,
             categoryModel: {
                 id: serviceForm.categoryId,
@@ -467,10 +476,7 @@ export default function ProviderDetailPage() {
             slug: undefined,
             type: (serviceForm.type ?? '').toString().trim(),
             serviceLocationMode: (serviceForm.serviceLocationMode ?? 'onsite').toString(),
-            location: {
-                latitude: providerCoords.latitude,
-                longitude: providerCoords.longitude,
-            },
+            location: addressPayload.location,
             position: undefined,
         };
 
@@ -1374,10 +1380,25 @@ export default function ProviderDetailPage() {
                                         <Label htmlFor="svc-name">Service Name <span className="text-red-600">*</span></Label>
                                         <Input id="svc-name" name="name" value={serviceForm.name} onChange={onServiceChange} placeholder="e.g. Home Cleaning" required />
                                     </div>
-                                    <div className="grid gap-1.5">
-                                        <Label htmlFor="svc-address">Address (optional)</Label>
-                                        <Input id="svc-address" name="address" value={serviceForm.address} onChange={onServiceChange} placeholder="Street, City" />
-                                    </div>
+                                    <ProviderAddressPicker
+                                        id="svc-address"
+                                        label="Service address"
+                                        required
+                                        value={{
+                                            address: serviceForm.address,
+                                            latitude: serviceForm.latitude,
+                                            longitude: serviceForm.longitude,
+                                        }}
+                                        onChange={(next) => {
+                                            setServiceSubmitError(null);
+                                            setServiceForm((f) => ({
+                                                ...f,
+                                                address: next.address,
+                                                latitude: next.latitude,
+                                                longitude: next.longitude,
+                                            }));
+                                        }}
+                                    />
                                     <div className="grid gap-1.5">
                                         <Label htmlFor="svc-image">Images <span className="text-red-600">*</span></Label>
                                         <input id="svc-image" aria-label="Upload service images" type="file" accept="image/*" multiple required onChange={(e) => onAddImageFiles(e.target.files)} className="block w-full text-sm text-gray-700 file:mr-4 file:rounded-md file:border file:border-gray-200 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 hover:file:bg-gray-50" />
@@ -1557,6 +1578,9 @@ export default function ProviderDetailPage() {
                                                 }
                                             />
                                         </div>
+                                    )}
+                                    {serviceSubmitError && !addError && (
+                                        <div className="text-sm text-red-600">{serviceSubmitError}</div>
                                     )}
                                     {addError && <div className="text-sm text-red-600">{addError}</div>}
                                 </div>

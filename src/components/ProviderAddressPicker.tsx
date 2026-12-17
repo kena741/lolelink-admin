@@ -20,6 +20,7 @@ interface ProviderAddressPickerProps {
     value: ProviderAddressValue;
     onChange: (value: ProviderAddressValue) => void;
     disabled?: boolean;
+    required?: boolean;
 }
 
 function latLngFromPlace(place: ReturnType<GoogleMapsAutocomplete["getPlace"]>): {
@@ -37,6 +38,7 @@ export function ProviderAddressPicker({
     value,
     onChange,
     disabled = false,
+    required = false,
 }: ProviderAddressPickerProps) {
     const autoId = useId();
     const inputId = idProp ?? `provider-address-${autoId}`;
@@ -88,7 +90,11 @@ export function ProviderAddressPicker({
             const place = autocomplete.getPlace();
             const { lat, lng } = latLngFromPlace(place);
             onChangeRef.current({
-                address: place.formatted_address ?? inputRef.current?.value ?? "",
+                address:
+                    place.formatted_address ??
+                    place.name ??
+                    inputRef.current?.value ??
+                    "",
                 latitude: lat,
                 longitude: lng,
             });
@@ -197,7 +203,10 @@ export function ProviderAddressPicker({
 
     return (
         <div className="grid gap-1.5">
-            <Label htmlFor={inputId}>{label}</Label>
+            <Label htmlFor={inputId}>
+                {label}
+                {required ? <span className="text-red-600"> *</span> : null}
+            </Label>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
                 <Input
                     ref={inputRef}
@@ -206,13 +215,16 @@ export function ProviderAddressPicker({
                     value={value.address}
                     onChange={(e) =>
                         onChange({
-                            ...value,
                             address: e.target.value,
+                            latitude: null,
+                            longitude: null,
                         })
                     }
                     placeholder="Search address or pick on map"
                     disabled={disabled || !mapsReady}
                     autoComplete="off"
+                    required={required}
+                    aria-required={required || undefined}
                     className="flex-1"
                 />
                 <Button

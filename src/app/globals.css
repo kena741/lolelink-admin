@@ -1417,7 +1417,9 @@
 }
 
 .pac-container {
-  z-index: 200 !important;
+  /* Google Places attaches this menu to <body>. Keep it above admin dialogs (z-[100]). */
+  z-index: 10000 !important;
+  max-width: calc(100vw - 1rem);
   border-radius: 0.5rem;
   border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import AdminPageHeader, { adminHeaderButtonClassName } from '@/components/AdminPageHeader';
 import { CreateJobRequestModal } from '@/components/job-requests/CreateJobRequestModal';
+import { CreateLeadJobRequestModal } from '@/components/job-requests/CreateLeadJobRequestModal';
 import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
@@ -17,6 +18,9 @@ import { AdminDataTableEmpty, AdminTableShell } from '@/components/admin/data-ta
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatBookingAmount } from '@/lib/booking-display';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
+import { useAppDispatch } from '@/store/hooks';
+import { fetchAllCustomers } from '@/features/customer/customerSlice';
+import { markAdminListFetched } from '@/lib/admin-list-cache';
 
 interface JobRequestBid {
     price?: string | null;
@@ -58,6 +62,7 @@ function formatDate(value?: string | null): string {
 }
 
 const JobRequestsPage = () => {
+    const dispatch = useAppDispatch();
     const { canWriteCustomers } = useAdminPermissions();
     const [items, setItems] = useState<JobRequestRow[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
@@ -73,6 +78,7 @@ const JobRequestsPage = () => {
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
+    const [leadJobOpen, setLeadJobOpen] = useState(false);
     const [actionBusy, setActionBusy] = useState(false);
 
     async function fetchJobRequests() {
@@ -272,15 +278,26 @@ const JobRequestsPage = () => {
                             actions={
                                 <div className="flex flex-wrap items-center gap-2">
                                     {canWriteCustomers ? (
-                                        <button
-                                            type="button"
-                                            disabled={actionBusy}
-                                            onClick={() => setCreateOpen(true)}
-                                            className={adminHeaderButtonClassName()}
-                                        >
-                                            <Plus className="h-4 w-4" />
-                                            Add job request
-                                        </button>
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy}
+                                                onClick={() => setCreateOpen(true)}
+                                                className={adminHeaderButtonClassName()}
+                                            >
+                                                <Plus className="h-4 w-4" />
+                                                Add job request
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={actionBusy}
+                                                onClick={() => setLeadJobOpen(true)}
+                                                className={adminHeaderButtonClassName()}
+                                            >
+                                                <Plus className="h-4 w-4" />
+                                                Add lead + job request
+                                            </button>
+                                        </>
                                     ) : null}
                                     {canWriteCustomers && selectedIds.length > 0 ? (
                                         <button
@@ -587,13 +604,29 @@ const JobRequestsPage = () => {
                         ) : null}
 
                         {canWriteCustomers ? (
-                            <CreateJobRequestModal
-                                open={createOpen}
-                                onClose={() => setCreateOpen(false)}
-                                onCreated={() => {
-                                    void fetchJobRequests();
-                                }}
-                            />
+                            <>
+                                <CreateJobRequestModal
+                                    open={createOpen}
+                                    onClose={() => setCreateOpen(false)}
+                                    onCreated={() => {
+                                        void fetchJobRequests();
+                                    }}
+                                />
+                                <CreateLeadJobRequestModal
+                                    open={leadJobOpen}
+                                    onClose={() => setLeadJobOpen(false)}
+                                    onLeadCreated={() => {
+                                        void dispatch(fetchAllCustomers()).then((action) => {
+                                            if (fetchAllCustomers.fulfilled.match(action)) {
+                                                markAdminListFetched('customers');
+                                            }
+                                        });
+                                    }}
+                                    onJobRequestCreated={() => {
+                                        void fetchJobRequests();
+                                    }}
+                                />
+                            </>
                         ) : null}
 
                         {bulkDeleteOpen && canWriteCustomers ? (

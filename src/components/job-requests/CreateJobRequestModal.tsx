@@ -1,13 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { adminFetch } from '@/lib/admin-api';
 import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
 import { getCustomerDisplayName } from '@/lib/customer-display';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchAllCustomers } from '@/features/customer/customerSlice';
 import { fetchCategories } from '@/features/category/categorySlice';
 import { fetchSubCategories } from '@/features/subcategory/subcategorySlice';
+import {
+    createJobRequestFromForm,
+    validateJobRequestForm,
+} from '@/lib/lead-job-request';
 
 export interface CreateJobRequestPrefill {
     customerId?: string;
@@ -125,43 +128,26 @@ export function CreateJobRequestModal({
 
     async function submit() {
         const nextCustomerId = (lockedCustomerId || customerId).trim();
-        if (!nextCustomerId) {
-            setError('Customer is required');
-            return;
-        }
-        if (!subCategoryId.trim()) {
-            setError('Subcategory is required');
-            return;
-        }
-        if (!title.trim()) {
-            setError('Title is required');
+        const jobRequestValues = {
+            customerId: nextCustomerId,
+            categoryId,
+            subCategoryId,
+            title,
+            description,
+            price,
+            openForBidding,
+        };
+        const validationError = validateJobRequestForm(jobRequestValues);
+        if (validationError) {
+            setError(validationError);
             return;
         }
 
         setBusy(true);
         setError(null);
         try {
-            const response = await adminFetch('/api/job-requests', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    customerId: nextCustomerId,
-                    categoryId: categoryId.trim() || undefined,
-                    subCategoryId: subCategoryId.trim(),
-                    title: title.trim(),
-                    description: description.trim(),
-                    price: price.trim(),
-                    openForBidding,
-                }),
-            });
-            const payload = (await response.json()) as {
-                data?: { id?: string };
-                error?: string;
-            };
-            if (!response.ok) throw new Error(payload.error || 'Failed to create job request');
-            const id = payload.data?.id;
-            if (!id) throw new Error('Job request created without id');
-            onCreated({ id });
+            const created = await createJobRequestFromForm(jobRequestValues);
+            onCreated({ id: created.id });
             onClose();
         } catch (submitError: unknown) {
             setError(submitError instanceof Error ? submitError.message : 'Failed to create job request');
