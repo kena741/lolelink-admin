@@ -749,7 +749,7 @@ function CustomersPage() {
                                                             const response = await adminFetch(`/api/admin/customers/${customerId}/note`, {
                                                                 method: 'PATCH',
                                                                 headers: { 'Content-Type': 'application/json' },
-                                                                body: JSON.stringify({ admin_note: note || null }),
+                                                                body: JSON.stringify({ adminNote: note || null }),
                                                             });
                                                             const payload = (await response.json()) as { error?: string };
                                                             if (!response.ok) throw new Error(payload.error || 'Failed to save note');

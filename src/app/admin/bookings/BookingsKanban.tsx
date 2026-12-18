@@ -351,7 +351,7 @@ function BookingCard({
                             type="button"
                             disabled={busy}
                             className={hireButtonClassName}
-                            onClick={() => void onPatch(booking.id, { hire_stage: 'upcoming' })}
+                            onClick={() => void onPatch(booking.id, { hireStage: 'upcoming' })}
                         >
                             Back
                         </button>
@@ -361,7 +361,7 @@ function BookingCard({
                             type="button"
                             disabled={busy}
                             className={hireButtonClassName}
-                            onClick={() => void onPatch(booking.id, { hire_stage: 'testing' })}
+                            onClick={() => void onPatch(booking.id, { hireStage: 'testing' })}
                         >
                             Back to testing
                         </button>
@@ -481,10 +481,10 @@ export function BookingsKanban({
             }
             try {
                 await patchBooking(booking.id, {
-                    hire_stage: 'testing',
-                    testing_started_at: startIso,
-                    testing_ends_at: endIso,
-                    ...(hireNote.trim() ? { admin_note: hireNote.trim() } : {}),
+                    hireStage: 'testing',
+                    testingStartedAt: startIso,
+                    testingEndsAt: endIso,
+                    ...(hireNote.trim() ? { adminNote: hireNote.trim() } : {}),
                 });
                 setHireAction(null);
             } catch (error: unknown) {
@@ -503,8 +503,8 @@ export function BookingsKanban({
         }
         try {
             await patchBooking(booking.id, {
-                hire_stage: 'hired',
-                admin_note: hireNote.trim(),
+                hireStage: 'hired',
+                adminNote: hireNote.trim(),
             });
             setHireAction(null);
         } catch (error: unknown) {

@@ -64,7 +64,6 @@ export function BookingClearancePanel({
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    booking_id: bookingId,
                     clearanceMeta: {
                         providerSalary: Number(salary),
                         paymentPlan: plan,

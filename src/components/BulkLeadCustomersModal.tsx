@@ -119,7 +119,16 @@ export function BulkLeadCustomersModal({ open, onClose, onCreated }: BulkLeadCus
             const response = await adminFetch('/api/admin/customers/bulk-leads', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ leads: parsed.leads }),
+                body: JSON.stringify({
+                    leads: parsed.leads.map((lead) => ({
+                        firstName: lead.first_name,
+                        lastName: lead.last_name,
+                        phone: lead.phone,
+                        signupSource: lead.signup_source,
+                        address: lead.address,
+                        adminNote: lead.admin_note,
+                    })),
+                }),
             });
             const payload = (await response.json()) as {
                 created?: unknown[];

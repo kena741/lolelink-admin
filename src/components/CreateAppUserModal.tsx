@@ -95,16 +95,25 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
             const response = await adminFetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    first_name: form.first_name.trim(),
-                    last_name: form.last_name.trim(),
-                    email: form.email.trim() || undefined,
-                    phone: form.phone.trim() || undefined,
-                    country_code: ETHIOPIA_COUNTRY_CODE,
-                    password: isLead ? undefined : form.password.trim() || undefined,
-                    admin_note: form.admin_note.trim() || undefined,
-                    ...(allowLead ? { create_auth: createAuth } : {}),
-                }),
+                body: JSON.stringify(
+                    kind === 'customer'
+                        ? {
+                              firstName: form.first_name.trim(),
+                              lastName: form.last_name.trim(),
+                              email: form.email.trim() || undefined,
+                              phone: form.phone.trim() || undefined,
+                              countryCode: ETHIOPIA_COUNTRY_CODE,
+                              password: isLead ? undefined : form.password.trim() || undefined,
+                          }
+                        : {
+                              firstName: form.first_name.trim(),
+                              lastName: form.last_name.trim(),
+                              email: form.email.trim() || undefined,
+                              phoneNumber: form.phone.trim() || undefined,
+                              countryCode: ETHIOPIA_COUNTRY_CODE,
+                              password: isLead ? undefined : form.password.trim() || undefined,
+                          }
+                ),
             });
             if (!response.ok) throw new Error(await readFetchError(response.clone()));
             const payload = (await response.json().catch(() => ({}))) as {
@@ -112,14 +121,13 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                 id?: string;
                 temporaryPassword?: string;
                 temporary_password?: string;
-                create_auth?: boolean;
                 error?: string;
                 sms?: { sent?: boolean; error?: string; recipient?: string | null };
             };
             const id = payload.data?.id ?? payload.id ?? '';
             payload.temporaryPassword = payload.temporaryPassword ?? payload.temporary_password;
 
-            if (payload.create_auth === false || (isLead && !payload.temporaryPassword)) {
+            if (isLead && !payload.temporaryPassword) {
                 setCreatedId(id);
                 setCreatedPassword(null);
                 setSmsNote('Lead saved — no login until you create Auth later.');

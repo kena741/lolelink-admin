@@ -2,7 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import { logClientAdminActivity } from "@/lib/record-admin-activity";
 import { buildChangeMetadata } from "@/lib/activity-log-changes";
 import { adminFetch } from '@/lib/admin-api';
-import { normalizeServiceImageUrls } from '@/lib/media-url';
+import { normalizeServiceImageUrls, toServiceImageItems } from '@/lib/media-url';
 
 export interface Provider {
     id: string;
@@ -547,12 +547,13 @@ export const createService = createAsyncThunk<
 >(
     "provider/createService",
     async ({ provider_id, values }, { rejectWithValue }) => {
-        const serviceImage =
+        const serviceImage = toServiceImageItems(
             typeof values.serviceImage === "string"
                 ? [values.serviceImage]
                 : Array.isArray(values.serviceImage)
                   ? values.serviceImage
-                  : [];
+                  : []
+        );
         const res = await adminFetch("/api/admin/services", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -599,8 +600,12 @@ export const updateService = createAsyncThunk<
     "provider/updateService",
     async ({ id, values }, { rejectWithValue }) => {
         const base = { ...values } as Record<string, unknown>;
-        if (typeof values.serviceImage === "string") {
-            base.serviceImage = [values.serviceImage];
+        if (values.serviceImage != null) {
+            base.serviceImage = toServiceImageItems(
+                typeof values.serviceImage === "string"
+                    ? [values.serviceImage]
+                    : normalizeServiceImageUrls(values.serviceImage)
+            );
         }
         const res = await adminFetch(`/api/admin/services/${encodeURIComponent(id)}`, {
             method: "PATCH",

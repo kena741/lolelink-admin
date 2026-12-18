@@ -593,7 +593,7 @@ const BookingsPage = () => {
         const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ booking_id: id, provider_id: providerId }),
+            body: JSON.stringify({ providerId }),
         });
         if (!res.ok) throw new Error(await readFetchError(res));
         await dispatch(fetchBookingById(id));
@@ -604,7 +604,7 @@ const BookingsPage = () => {
         const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ booking_id: id, customer_id: customerId }),
+            body: JSON.stringify({ customerId }),
         });
         if (!res.ok) throw new Error(await readFetchError(res));
         await dispatch(fetchBookingById(id));

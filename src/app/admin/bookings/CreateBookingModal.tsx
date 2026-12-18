@@ -973,7 +973,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
 
             const paymentRequestPayload = {
                 bookingId: booking.id,
-                phone_number: chapaPhoneNormalized ?? undefined,
+                phoneNumber: chapaPhoneNormalized ?? undefined,
             };
             const payment = await dispatch(initiateBookingPayment(paymentRequestPayload)).unwrap();
             const bookingRecord = booking as unknown as Record<string, unknown>;
@@ -1040,7 +1040,7 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
             const payment = await dispatch(
                 initiateBookingPayment({
                     bookingId: createdBookingId,
-                    phone_number: chapaPhoneNormalized ?? undefined,
+                    phoneNumber: chapaPhoneNormalized ?? undefined,
                 })
             ).unwrap();
             if (!payment.checkout_url) {

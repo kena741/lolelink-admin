@@ -397,10 +397,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    booking_id: bookingId,
-                    provider_id: nextProviderId,
-                }),
+                body: JSON.stringify({ providerId: nextProviderId }),
             });
             const payload = (await response.json()) as {
                 error?: string;
@@ -443,10 +440,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    booking_id: bookingId,
-                    handyman_id: nextHandymanId,
-                }),
+                body: JSON.stringify({ handymanId: nextHandymanId }),
             });
             const payload = (await response.json()) as {
                 error?: string;
@@ -512,12 +506,11 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            booking_id: createdId,
                             clearanceMeta: {
                                 providerSalary: salary,
                                 paymentPlan,
                             },
-                            handyman_id: resolvedHandymanId || null,
+                            handymanId: resolvedHandymanId || null,
                             providerMySelf: !resolvedHandymanId,
                         }),
                     }
@@ -1242,7 +1235,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                             method: 'PATCH',
                                                             headers: { 'Content-Type': 'application/json' },
                                                             body: JSON.stringify({
-                                                                admin_note: followUp || null,
+                                                                adminNote: followUp || null,
                                                             }),
                                                         }
                                                     );

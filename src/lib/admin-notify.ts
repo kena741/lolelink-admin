@@ -63,7 +63,6 @@ export async function sendAdminProviderNotify(params: {
                 title,
                 body,
                 route: params.route,
-                type: params.type ?? 'general',
             }),
         });
         const data = (await response.json()) as AdminNotifyResult;
@@ -104,7 +103,6 @@ export async function sendAdminCustomerNotify(params: {
                 title,
                 body,
                 route: params.route,
-                type: params.type ?? 'general',
             }),
         });
         const data = (await response.json()) as AdminNotifyResult;

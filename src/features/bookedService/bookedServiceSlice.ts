@@ -298,14 +298,14 @@ export const createBooking = createAsyncThunk<
 
 export const initiateBookingPayment = createAsyncThunk<
     InitBookingPaymentResponse,
-    { bookingId: string; phone_number?: string },
+    { bookingId: string; phoneNumber?: string },
     { rejectValue: string }
->('bookedService/initiateBookingPayment', async ({ bookingId, phone_number }, { rejectWithValue }) => {
+>('bookedService/initiateBookingPayment', async ({ bookingId, phoneNumber }, { rejectWithValue }) => {
     try {
         const response = await adminFetch('/api/admin/bookings/payment', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ bookingId, phone_number }),
+            body: JSON.stringify({ bookingId, phoneNumber }),
         });
 
         if (!response.ok) {

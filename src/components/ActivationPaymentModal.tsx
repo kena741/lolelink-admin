@@ -235,7 +235,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
             const rawResponse = await adminFetch('/api/provider/activate-payment/reconcile', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ providerId, receiptRef: ref, confirm: false }),
+                body: JSON.stringify({ providerId, txRef: ref, feeAmount: selectedPrice }),
             });
             const rawData = (await rawResponse.json()) as ReconcilePreview & { error?: string; status?: string };
             addDebugLog(`reconcile lookup (${rawResponse.status})`, rawData);
@@ -265,7 +265,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
             const rawResponse = await adminFetch('/api/provider/activate-payment/reconcile', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ providerId, receiptRef: ref, confirm: true }),
+                body: JSON.stringify({ providerId, txRef: ref, feeAmount: selectedPrice }),
             });
             const rawData = (await rawResponse.json()) as ReconcilePreview & {
                 error?: string;

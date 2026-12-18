@@ -264,9 +264,7 @@ export const updateService = createAsyncThunk<ServiceModel, UpdateServiceArgs, {
             const fields: (keyof ServiceModel)[] = [
                 'serviceName',
                 'address',
-                'categoryModel',
                 'categoryId',
-                'subCategoryModel',
                 'subCategoryId',
                 'description',
                 'price',

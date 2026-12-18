@@ -396,10 +396,7 @@ export function ProviderServiceHistory({
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    booking_id: bookingId,
-                    customer_id: nextCustomerId,
-                }),
+                body: JSON.stringify({ customerId: nextCustomerId }),
             });
             const payload = (await response.json()) as {
                 error?: string;
@@ -436,10 +433,7 @@ export function ProviderServiceHistory({
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    booking_id: bookingId,
-                    handyman_id: nextHandymanId,
-                }),
+                body: JSON.stringify({ handymanId: nextHandymanId }),
             });
             const payload = (await response.json()) as {
                 error?: string;
@@ -519,13 +513,12 @@ export function ProviderServiceHistory({
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            booking_id: createdId,
                             clearanceMeta: {
                                 providerSalary: salary,
                                 paymentPlan,
                             },
-                            admin_note: note.trim() || null,
-                            handyman_id: resolvedHandymanId || null,
+                            adminNote: note.trim() || null,
+                            handymanId: resolvedHandymanId || null,
                             providerMySelf: !resolvedHandymanId,
                         }),
                     }
@@ -1253,7 +1246,7 @@ export function ProviderServiceHistory({
                                                         method: 'PATCH',
                                                         headers: { 'Content-Type': 'application/json' },
                                                         body: JSON.stringify({
-                                                            admin_note: followUp || null,
+                                                            adminNote: followUp || null,
                                                         }),
                                                     }
                                                 );

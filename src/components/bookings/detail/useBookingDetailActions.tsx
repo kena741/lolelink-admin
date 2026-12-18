@@ -260,7 +260,7 @@ export function useBookingDetailActions({
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}/note`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ admin_note: note || null }),
+                body: JSON.stringify({ adminNote: note || null }),
             });
             const payload = (await response.json()) as {
                 error?: string;
@@ -286,7 +286,7 @@ export function useBookingDetailActions({
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ booking_id: id, provider_id: providerId }),
+                body: JSON.stringify({ providerId }),
             });
             const payload = (await response.json()) as { error?: string; detail?: string };
             if (!response.ok) {
@@ -302,7 +302,7 @@ export function useBookingDetailActions({
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ booking_id: id, customer_id: customerId }),
+                body: JSON.stringify({ customerId }),
             });
             const payload = (await response.json()) as { error?: string; detail?: string };
             if (!response.ok) {

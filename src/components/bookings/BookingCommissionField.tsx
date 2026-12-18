@@ -36,10 +36,7 @@ export function BookingCommissionField({
             const res = await adminFetch(actorPath, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    booking_id: bookingId,
-                    adminCommission: next,
-                }),
+                body: JSON.stringify({ adminCommission: next }),
             });
             const payload = (await res.json().catch(() => null)) as {
                 data?: { adminCommission?: number | null };
