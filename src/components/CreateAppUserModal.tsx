@@ -107,15 +107,17 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                 }),
             });
             if (!response.ok) throw new Error(await readFetchError(response.clone()));
-            const payload = (await response.json()) as {
+            const payload = (await response.json().catch(() => ({}))) as {
                 data?: { id?: string };
+                id?: string;
                 temporaryPassword?: string;
+                temporary_password?: string;
                 create_auth?: boolean;
                 error?: string;
                 sms?: { sent?: boolean; error?: string; recipient?: string | null };
             };
-            const id = payload.data?.id;
-            if (!id) throw new Error('Create succeeded but id was not returned');
+            const id = payload.data?.id ?? payload.id ?? '';
+            payload.temporaryPassword = payload.temporaryPassword ?? payload.temporary_password;
 
             if (payload.create_auth === false || (isLead && !payload.temporaryPassword)) {
                 setCreatedId(id);
@@ -124,10 +126,10 @@ export function CreateAppUserModal({ open, kind, onClose, onCreated }: CreateApp
                 return;
             }
 
-            const temporaryPassword = payload.temporaryPassword;
-            if (!temporaryPassword) throw new Error('Create succeeded but password was not returned');
-            setCreatedId(id);
-            setCreatedPassword(temporaryPassword);
+            // 2xx means the account exists; fall back to the password we generated and sent.
+            const temporaryPassword = payload.temporaryPassword || form.password.trim();
+            setCreatedId(id || 'created');
+            setCreatedPassword(temporaryPassword || null);
             if (payload.sms?.sent) {
                 setSmsNote(`Login SMS sent to ${payload.sms.recipient || 'phone'}.`);
             } else {

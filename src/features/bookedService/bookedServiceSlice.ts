@@ -28,6 +28,11 @@ function mapBookingDetailToBookedService(item: BookingDetailResponseItem): Booke
         bookingAddress: item.bookingAddress,
         adminCommission: item.adminCommission ?? null,
         admin_note: item.adminNote ?? null,
+        hire_stage: item.hireStage ?? null,
+        testing_started_at: item.testingStartedAt ?? null,
+        testing_ends_at: item.testingEndsAt ?? null,
+        hire_cancelled_from: item.hireCancelledFrom ?? null,
+        needs_discussion: item.needsDiscussion ?? null,
         is_archived: item.isArchived ?? null,
         createdAt: item.createdAt,
     };
@@ -90,6 +95,11 @@ export interface BookedService {
     is_archived?: boolean | null;
     archive_note?: string | null;
     admin_note?: string | null;
+    hire_stage?: string | null;
+    testing_started_at?: string | null;
+    testing_ends_at?: string | null;
+    hire_cancelled_from?: string | null;
+    needs_discussion?: boolean | null;
     currentPeriodStart?: string | null;
     currentPeriodEnd?: string | null;
     nextCycleDue?: boolean | null;

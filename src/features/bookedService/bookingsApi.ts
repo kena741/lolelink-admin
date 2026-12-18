@@ -26,6 +26,11 @@ export interface BookingDetailResponseItem {
 	bookingAddress?: unknown;
 	adminCommission?: string | number | null;
 	adminNote?: string | null;
+	hireStage?: string | null;
+	testingStartedAt?: string | null;
+	testingEndsAt?: string | null;
+	hireCancelledFrom?: string | null;
+	needsDiscussion?: boolean | null;
 	isArchived?: boolean | null;
 	createdAt?: string;
 }

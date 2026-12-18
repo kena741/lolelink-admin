@@ -77,9 +77,25 @@ function normalizeCustomerApiRow(row: Record<string, unknown>): Customer {
     };
 }
 
+type CustomerMutationPayload = {
+    error?: string;
+    message?: string;
+    detail?: unknown;
+    archived_at?: string | null;
+    archivedAt?: string | null;
+    data?: { archived_at?: string | null; archivedAt?: string | null } | null;
+};
+
+function mutationErrorMessage(payload: CustomerMutationPayload | null, status: number, fallback: string): string {
+    if (typeof payload?.error === 'string' && payload.error) return payload.error;
+    if (typeof payload?.message === 'string' && payload.message) return payload.message;
+    if (typeof payload?.detail === 'string' && payload.detail) return payload.detail;
+    return `${fallback} (${status})`;
+}
+
 async function readCustomerError(res: Response): Promise<string> {
-    const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
-    return payload?.error || payload?.detail || `Request failed (${res.status})`;
+    const payload = (await res.json().catch(() => null)) as CustomerMutationPayload | null;
+    return mutationErrorMessage(payload, res.status, 'Request failed');
 }
 
 export const addCustomer = createAsyncThunk(
@@ -207,11 +223,17 @@ export const archiveCustomer = createAsyncThunk<
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "archive" }),
         });
-        const result = (await res.json()) as { archived_at?: string; error?: string };
-        if (!res.ok || !result.archived_at) {
-            return rejectWithValue(result.error || "Failed to archive customer");
+        const result = (await res.json().catch(() => null)) as CustomerMutationPayload | null;
+        if (!res.ok) {
+            return rejectWithValue(mutationErrorMessage(result, res.status, "Failed to archive customer"));
         }
-        return { customerId, archived_at: result.archived_at };
+        const archivedAt =
+            result?.archived_at ??
+            result?.archivedAt ??
+            result?.data?.archived_at ??
+            result?.data?.archivedAt ??
+            new Date().toISOString();
+        return { customerId, archived_at: archivedAt };
     } catch {
         return rejectWithValue("Network error while archiving customer");
     }
@@ -228,8 +250,10 @@ export const restoreCustomer = createAsyncThunk<
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "restore" }),
         });
-        const result = (await res.json()) as { error?: string };
-        if (!res.ok) return rejectWithValue(result.error || "Failed to restore customer");
+        const result = (await res.json().catch(() => null)) as CustomerMutationPayload | null;
+        if (!res.ok) {
+            return rejectWithValue(mutationErrorMessage(result, res.status, "Failed to restore customer"));
+        }
         return { customerId };
     } catch {
         return rejectWithValue("Network error while restoring customer");
@@ -243,8 +267,10 @@ export const deleteCustomer = createAsyncThunk<string, string, { rejectValue: st
             const res = await adminFetch(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
                 method: "DELETE",
             });
-            const result = (await res.json()) as { error?: string };
-            if (!res.ok) return rejectWithValue(result.error || "Failed to delete customer");
+            const result = (await res.json().catch(() => null)) as CustomerMutationPayload | null;
+            if (!res.ok) {
+                return rejectWithValue(mutationErrorMessage(result, res.status, "Failed to delete customer"));
+            }
             return customerId;
         } catch {
             return rejectWithValue("Network error while deleting customer");

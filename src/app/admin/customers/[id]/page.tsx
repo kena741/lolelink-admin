@@ -175,13 +175,24 @@ export default function CustomerDetailPage() {
             const response = await adminFetch(`/api/admin/customers/${customerId}`);
             const payload = (await response.json()) as {
                 customer?: CustomerDetail;
+                data?: CustomerDetail | { customer?: CustomerDetail; stats?: CustomerStats };
                 stats?: CustomerStats;
                 error?: string;
             };
             if (!response.ok) {
                 throw new Error(payload.error || 'Failed to load customer');
             }
-            setCustomer(payload.customer ?? null);
+            const nested = payload.data as { customer?: CustomerDetail; stats?: CustomerStats } | undefined;
+            const resolvedCustomer =
+                payload.customer ??
+                nested?.customer ??
+                (payload.data && 'id' in payload.data ? (payload.data as CustomerDetail) : null);
+            const resolvedStats = payload.stats ?? nested?.stats ?? null;
+            setCustomer(resolvedCustomer ?? null);
+            if (resolvedStats) {
+                setStats(resolvedStats);
+                return;
+            }
             setStats(payload.stats ?? null);
         } catch (loadError: unknown) {
             setError(loadError instanceof Error ? loadError.message : 'Failed to load customer');
@@ -1029,7 +1040,13 @@ export default function CustomerDetailPage() {
                     customerName={displayName}
                     onClose={() => setRegisterOpen(false)}
                     onRegistered={({ userId }) => {
-                        setCustomer((prev) => (prev ? { ...prev, user_id: userId, login_type: 'email' } : prev));
+                        if (userId) {
+                            setCustomer((prev) =>
+                                prev ? { ...prev, user_id: userId, login_type: 'email' } : prev
+                            );
+                        } else {
+                            void loadCustomer();
+                        }
                     }}
                 />
             ) : null}

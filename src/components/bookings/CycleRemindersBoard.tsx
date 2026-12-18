@@ -86,8 +86,18 @@ export function CycleRemindersBoard({
             const payload = (await res.json().catch(() => null)) as {
                 data?: ReminderRow[];
                 error?: string;
+                message?: string;
             } | null;
-            if (!res.ok) throw new Error(payload?.error || 'Failed to load reminders');
+            if (!res.ok) {
+                // Backend matches /bookings/cycle-reminders against /bookings/{booking_id} (422 UUID error)
+                // until the static route is registered before the dynamic one.
+                if (res.status === 422 || res.status === 404 || res.status === 405) {
+                    throw new Error(
+                        'Reminders are not available yet: the backend must register GET /admin/bookings/cycle-reminders before /admin/bookings/{booking_id}.'
+                    );
+                }
+                throw new Error(payload?.error || payload?.message || 'Failed to load reminders');
+            }
             setRows(payload?.data ?? []);
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : 'Failed to load reminders');
@@ -119,8 +129,11 @@ export function CycleRemindersBoard({
                     }),
                 }
             );
-            const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-            if (!res.ok) throw new Error(payload?.error || 'Send failed');
+            const payload = (await res.json().catch(() => null)) as {
+                error?: string;
+                message?: string;
+            } | null;
+            if (!res.ok) throw new Error(payload?.error || payload?.message || 'Send failed');
             await load();
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : 'Send failed');

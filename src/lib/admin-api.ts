@@ -43,6 +43,82 @@ export function rewriteAdminApiUrl(input: string): string {
 	return input;
 }
 
+function errorTextFromPayload(payload: Record<string, unknown>): string | null {
+	if (typeof payload.error === 'string' && payload.error) return payload.error;
+	if (typeof payload.message === 'string' && payload.message) return payload.message;
+	if (typeof payload.detail === 'string' && payload.detail) return payload.detail;
+	if (Array.isArray(payload.detail)) {
+		const parts = payload.detail
+			.map((item) => {
+				if (typeof item === 'string') return item;
+				if (item && typeof item === 'object' && 'msg' in item) {
+					return String((item as { msg?: unknown }).msg ?? '');
+				}
+				return '';
+			})
+			.filter(Boolean);
+		if (parts.length > 0) return parts.join('; ');
+	}
+	return null;
+}
+
+/**
+ * Make backend responses safe for callers that do `await res.json()` and read `payload.error`:
+ * - empty/204 bodies become `{}` (no "Unexpected end of JSON input" false failures)
+ * - error bodies that use `message` / `detail` also expose `error`
+ * Non-JSON responses (CSV, files) are returned untouched.
+ */
+async function normalizeAdminResponse(response: Response): Promise<Response> {
+	const jsonHeaders = () => {
+		const headers = new Headers(response.headers);
+		headers.delete('content-length');
+		headers.delete('content-encoding');
+		headers.set('content-type', 'application/json');
+		return headers;
+	};
+
+	if (response.status === 204 || response.status === 205) {
+		return new Response('{}', { status: 200, statusText: 'OK', headers: jsonHeaders() });
+	}
+
+	const contentType = response.headers.get('content-type') ?? '';
+	const looksJson = contentType.includes('json');
+	if (!looksJson && response.ok && contentType !== '') return response;
+
+	let text: string;
+	try {
+		text = await response.clone().text();
+	} catch {
+		return response;
+	}
+
+	if (!text.trim()) {
+		return new Response('{}', {
+			status: response.status,
+			statusText: response.statusText,
+			headers: jsonHeaders(),
+		});
+	}
+
+	if (response.ok || !looksJson) return response;
+
+	try {
+		const parsed = JSON.parse(text) as unknown;
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return response;
+		const record = parsed as Record<string, unknown>;
+		if (typeof record.error === 'string' && record.error) return response;
+		const message = errorTextFromPayload(record);
+		if (!message) return response;
+		return new Response(JSON.stringify({ ...record, error: message }), {
+			status: response.status,
+			statusText: response.statusText,
+			headers: jsonHeaders(),
+		});
+	} catch {
+		return response;
+	}
+}
+
 export interface AdminFetchInit extends RequestInit {
 	/** Disable the 401 → refresh → retry cycle (auth endpoints). */
 	skipAuthRefresh?: boolean;
@@ -69,6 +145,8 @@ export async function adminFetch(input: string, init?: AdminFetchInit): Promise<
 			response = await fetch(url, { ...rest, headers: retryHeaders });
 		}
 	}
+
+	response = await normalizeAdminResponse(response);
 
 	if (!response.ok) {
 		const message = await readFetchError(response.clone());

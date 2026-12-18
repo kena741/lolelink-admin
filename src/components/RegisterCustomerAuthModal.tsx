@@ -66,17 +66,26 @@ export function RegisterCustomerAuthModal({
             });
             // Backend errors can arrive as { message, details } or { error }.
             if (!response.ok) throw new Error(await readFetchError(response));
-            const payload = (await response.json()) as {
-                data?: { user_id?: string | null };
+            const payload = (await response.json().catch(() => ({}))) as {
+                data?: { user_id?: string | null; userId?: string | null };
+                user_id?: string | null;
+                userId?: string | null;
                 temporaryPassword?: string;
+                temporary_password?: string;
                 sms?: { sent?: boolean; error?: string; recipient?: string | null };
             };
 
-            const userId = payload.data?.user_id?.trim();
-            const password = payload.temporaryPassword || generatedPassword;
-            if (!userId) {
-                throw new Error('Register succeeded but the new user id was not returned');
-            }
+            // The request succeeded (2xx), so the customer IS registered. A different response
+            // shape must not be reported as a failure (a retry would only hit "already registered").
+            const userId = (
+                payload.data?.user_id ??
+                payload.data?.userId ??
+                payload.user_id ??
+                payload.userId ??
+                ''
+            ).trim();
+            const password =
+                payload.temporaryPassword || payload.temporary_password || generatedPassword;
 
             setTemporaryPassword(password);
             onRegistered({ userId, temporaryPassword: password });

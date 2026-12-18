@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useAppDispatch, useAppSelector } from "../../../store/hooks";
 import { fetchAllBookings, fetchBookingById, clearSingle, deleteBooking, verifyBookingPayment, updateBookingStatus, recollectBookingPayment, settleBookingPayment, setBookingAdminNote, getBookingCustomerDisplayName, getBookingProviderDisplayName } from "../../../features/bookedService/bookedServiceSlice";
 import type { BookingSettlementPayload } from "./BookingSettlementPanel";
-import { LayoutGrid, List, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Bell, LayoutGrid, List, Plus, RefreshCw, Search, X } from "lucide-react";
 import AdminPageHeader, { adminHeaderButtonClassName } from "@/components/AdminPageHeader";
 import { adminFetch } from '@/lib/admin-api';
 import { readFetchError } from '@/lib/gcp-api-error';
@@ -18,6 +18,7 @@ import { CreateBookingModal } from "./CreateBookingModal";
 import { BookingDetailModal } from "./BookingDetailModal";
 import { BookingsTable } from "./BookingsTable";
 import { BookingsKanban } from "./BookingsKanban";
+import { CycleRemindersBoard } from "@/components/bookings/CycleRemindersBoard";
 import { useIsLocalhost } from "@/hooks/use-is-localhost";
 import { useAdminPermissions } from "@/hooks/use-admin-permissions";
 import {
@@ -335,6 +336,7 @@ const BookingsPage = () => {
     const [unpaidOnly, setUnpaidOnly] = useState(false);
     const [nextCycleDueOnly, setNextCycleDueOnly] = useState(false);
     const [showArchived, setShowArchived] = useState(false);
+    const [remindersOpen, setRemindersOpen] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -820,6 +822,15 @@ const BookingsPage = () => {
                                     )}
                                     <button
                                         type="button"
+                                        aria-pressed={remindersOpen}
+                                        onClick={() => setRemindersOpen((value) => !value)}
+                                        className={adminHeaderButtonClassName()}
+                                    >
+                                        <Bell className="h-4 w-4" />
+                                        Reminders
+                                    </button>
+                                    <button
+                                        type="button"
                                         onClick={onRefresh}
                                         className={adminHeaderButtonClassName()}
                                         disabled={loading}
@@ -832,6 +843,15 @@ const BookingsPage = () => {
                         />
 
                         {error ? <AdminErrorAlert message={error} /> : null}
+
+                        {remindersOpen ? (
+                            <section
+                                aria-label="Booking reminders"
+                                className="mb-4 rounded-xl border border-border bg-card p-4"
+                            >
+                                <CycleRemindersBoard />
+                            </section>
+                        ) : null}
 
                         <section
                             aria-label="Booking queue filters"
@@ -1016,6 +1036,7 @@ const BookingsPage = () => {
                                 onDelete={(id) => void handleDeleteBooking(id)}
                                 onDebug={setDebugBookingId}
                                 onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+                                onRefresh={onRefresh}
                             />
                         ) : (
                             <>
