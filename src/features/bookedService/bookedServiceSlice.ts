@@ -5,6 +5,7 @@ import { BOOKING_PAYMENT_STATUS, resolveBookingPaymentStatus, type BookedService
 import { getSupabase } from '@/lib/supabaseClient';
 import { adminFetch } from '@/lib/admin-api';
 import { readAuthUserId } from '@/lib/wallet-transaction-user';
+import { fetchAllSupabaseRows } from '@/lib/supabase-pagination';
 
 export interface BookedService {
     id: string;
@@ -339,15 +340,19 @@ export const fetchProviderBookings = createAsyncThunk<
     async ({ statuses, includeArchived = false } = {}, { rejectWithValue }) => {
         try {
             // Fetch across all providers (no provider_id filter)
-            let query = getSupabase().from('booked_service').select('*');
-            if (!includeArchived) {
-                query = query.or('is_archived.is.null,is_archived.eq.false');
-            }
-            if (statuses && statuses.length) {
-                query = query.in('status', statuses);
-            }
-            const { data, error } = await query.order('createdAt', { ascending: false });
-            if (error) throw error;
+            const { data, error } = await fetchAllSupabaseRows<BookedServiceRow>(() => {
+                let query = getSupabase().from('booked_service').select('*');
+                if (!includeArchived) {
+                    query = query.or('is_archived.is.null,is_archived.eq.false');
+                }
+                if (statuses && statuses.length) {
+                    query = query.in('status', statuses);
+                }
+                return query
+                    .order('createdAt', { ascending: false })
+                    .order('id', { ascending: false });
+            });
+            if (error) throw new Error(error.message);
             return enrichBookings(normalizeRows(data as BookedServiceRow[]));
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch bookings';
@@ -364,16 +369,20 @@ export const fetchAllBookings = createAsyncThunk<
     'bookedService/fetchAllBookings',
     async (args, { rejectWithValue }) => {
         try {
-            let query = getSupabase().from('booked_service').select('*');
-            if (!args?.includeArchived) {
-                query = query.or('is_archived.is.null,is_archived.eq.false');
-            }
-            const statuses = args?.statuses;
-            if (statuses && statuses.length) {
-                query = query.in('status', statuses);
-            }
-            const { data, error } = await query.order('createdAt', { ascending: false });
-            if (error) throw error;
+            const { data, error } = await fetchAllSupabaseRows<BookedServiceRow>(() => {
+                let query = getSupabase().from('booked_service').select('*');
+                if (!args?.includeArchived) {
+                    query = query.or('is_archived.is.null,is_archived.eq.false');
+                }
+                const statuses = args?.statuses;
+                if (statuses && statuses.length) {
+                    query = query.in('status', statuses);
+                }
+                return query
+                    .order('createdAt', { ascending: false })
+                    .order('id', { ascending: false });
+            });
+            if (error) throw new Error(error.message);
             return enrichBookings(normalizeRows(data as BookedServiceRow[]));
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch bookings';

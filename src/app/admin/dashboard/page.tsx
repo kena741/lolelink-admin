@@ -1,9 +1,10 @@
 "use client";
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { legacyAdminFetch, reportGcpApiError } from "@/lib/gcp-api-error";
+import { reportGcpApiError } from "@/lib/gcp-api-error";
 import { GCP_NO_SUPABASE } from "@/lib/gcp-branch";
 import { adminFetch } from "@/lib/admin-api";
+import { fetchAllSupabaseRows } from "@/lib/supabase-pagination";
 import { getSupabase } from "@/lib/supabaseClient";
 import {
 	fetchProviders,
@@ -46,6 +47,7 @@ import {
 	type WalletTransactionMetricRow,
 } from "@/lib/wallet-transaction-metrics";
 import {
+	getDashboardRangeWindow,
 	isDateInDashboardRange,
 	type DashboardRange,
 } from "@/lib/dashboard-range";
@@ -354,13 +356,16 @@ function buildTimeSeriesChart<T>(
 			: countItemsInRange(items, start, end, resolveDate);
 
 	if (range === "today") {
-		const tomorrow = addDays(today, 1);
-		return [{ label: "Today", value: aggregate(today, tomorrow) }];
+		const window = getDashboardRangeWindow("today", now);
+		if (!window) return [];
+		return [{ label: "Today", value: aggregate(window.start, window.end) }];
 	}
 
 	if (range === "7d") {
+		const window = getDashboardRangeWindow("7d", now);
+		if (!window) return [];
 		return Array.from({ length: 7 }, (_, index) => {
-			const start = addDays(today, index - 6);
+			const start = addDays(window.start, index);
 			const end = addDays(start, 1);
 			return {
 				label: start.toLocaleDateString("en-US", { weekday: "short" }),
@@ -370,9 +375,11 @@ function buildTimeSeriesChart<T>(
 	}
 
 	if (range === "30d") {
+		const window = getDashboardRangeWindow("30d", now);
+		if (!window) return [];
 		return Array.from({ length: 6 }, (_, index) => {
-			const start = addDays(today, -30 + index * 5);
-			const end = addDays(start, 5);
+			const start = addDays(window.start, index * 5);
+			const end = index === 5 ? window.end : addDays(start, 5);
 			return {
 				label: start.toLocaleDateString("en-US", {
 					month: "short",
@@ -599,27 +606,28 @@ function DashboardContent() {
 				{ data: bookings, error: bookingsError },
 				{ data: customerRows, error: customerError },
 				{ data: jobRequestRows, error: jobRequestError },
-				analyticsResult,
 			] = await Promise.all([
 				fetchWalletRowsForDashboard(),
-				getSupabase()
-					.from("booked_service")
-					.select("*")
-					.or("is_archived.is.null,is_archived.eq.false")
-					.order("createdAt", { ascending: false }),
-				getSupabase().from("customer").select("created_at"),
-				getSupabase()
-					.from("job_request")
-					.select("id, createdAt, is_paid, price, title, status"),
-				legacyAdminFetch(`/api/admin/dashboard/analytics?range=${dashboardRange}`)
-					.then(async (response) => {
-						if (!response.ok) return null;
-						const payload = (await response.json()) as {
-							data?: { revenueBreakdown?: DashboardRevenueBreakdown };
-						};
-						return payload.data?.revenueBreakdown ?? null;
-					})
-					.catch(() => null),
+				fetchAllSupabaseRows<BookedServiceRow>(() =>
+					getSupabase()
+						.from("booked_service")
+						.select("*")
+						.or("is_archived.is.null,is_archived.eq.false")
+						.order("createdAt", { ascending: false })
+						.order("id", { ascending: false }),
+				),
+				fetchAllSupabaseRows<CustomerLiteRow>(() =>
+					getSupabase()
+						.from("customer")
+						.select("id, created_at")
+						.order("id", { ascending: true }),
+				),
+				fetchAllSupabaseRows<JobRequestLiteRow>(() =>
+					getSupabase()
+						.from("job_request")
+						.select("id, createdAt, is_paid, price, title, status")
+						.order("id", { ascending: true }),
+				),
 			]);
 
 			if (bookingsError) reportGcpApiError(bookingsError.message || GCP_NO_SUPABASE);
@@ -680,13 +688,11 @@ function DashboardContent() {
 				normalizedProviders,
 				dashboardRange,
 			);
-			const walletOnlyRevenueBreakdown =
-				analyticsResult ??
-				computeDashboardRevenueBreakdown({
-					walletRows: rangedWalletRows,
-					bookings: [],
-					jobRequests: rangedJobRequests,
-				});
+			const walletOnlyRevenueBreakdown = computeDashboardRevenueBreakdown({
+				walletRows: rangedWalletRows,
+				bookings: [],
+				jobRequests: rangedJobRequests,
+			});
 			setAnalytics((prev) => ({
 				...prev,
 				totalCredit: rangedWalletRows.length,
@@ -708,8 +714,6 @@ function DashboardContent() {
 			}));
 
 			if (!bookingsError && bookings) {
-				setBookingCount(bookings.length);
-
 				const bookingRows = normalizeBookingRows(
 					bookings as BookedServiceRow[],
 				);
@@ -718,6 +722,7 @@ function DashboardContent() {
 					if (!createdAt) return false;
 					return isDateInRange(createdAt.toISOString());
 				});
+				setBookingCount(rangedBookingRows.length);
 				const rangedCompletedPaidBookings = rangedBookingRows.filter(
 					(booking) => {
 						return (
@@ -805,13 +810,11 @@ function DashboardContent() {
 					bookingsByStatus[status] = (bookingsByStatus[status] || 0) + 1;
 				});
 
-				const revenueBreakdown =
-					analyticsResult ??
-					computeDashboardRevenueBreakdown({
-						walletRows: rangedWalletRows,
-						bookings: rangedBookingRows,
-						jobRequests: rangedJobRequests,
-					});
+				const revenueBreakdown = computeDashboardRevenueBreakdown({
+					walletRows: rangedWalletRows,
+					bookings: rangedBookingRows,
+					jobRequests: rangedJobRequests,
+				});
 				setRevenueSourceData({
 					walletRows: rangedWalletRows,
 					bookings: rangedBookingRows,
@@ -856,11 +859,13 @@ function DashboardContent() {
 			const {
 				data: withdrawalRows,
 				error: withdrawalError,
-			} = await getSupabase()
-				.from("withdrawal_history")
-				.select("id, providerId, paymentStatus, adminNote, paymentDate, createdDate")
-				.order("createdDate", { ascending: false })
-				.limit(100);
+			} = await fetchAllSupabaseRows<WithdrawalRow>(() =>
+				getSupabase()
+					.from("withdrawal_history")
+					.select("id, providerId, paymentStatus, adminNote, paymentDate, createdDate")
+					.order("createdDate", { ascending: false })
+					.order("id", { ascending: false }),
+			);
 
 			if (withdrawalError) {
 				reportGcpApiError(withdrawalError.message || GCP_NO_SUPABASE);

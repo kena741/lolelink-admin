@@ -7,54 +7,55 @@ import {
     type DashboardJobRequestRow,
     type DashboardWalletRow,
 } from '@/lib/dashboard-revenue-metrics';
-
-type DashboardRange = 'today' | '7d' | '30d' | 'all';
-
-function parseRange(value: string | null): DashboardRange {
-    if (value === 'today' || value === '7d' || value === '30d' || value === 'all') return value;
-    return '30d';
-}
-
-function isDateInRange(range: DashboardRange, value?: string | null): boolean {
-    if (range === 'all') return true;
-    if (!value) return false;
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return false;
-    const now = new Date();
-    if (range === 'today') {
-        return (
-            date.getFullYear() === now.getFullYear() &&
-            date.getMonth() === now.getMonth() &&
-            date.getDate() === now.getDate()
-        );
-    }
-    const days = range === '7d' ? 7 : 30;
-    const from = new Date();
-    from.setDate(now.getDate() - days);
-    return date >= from;
-}
+import {
+    isDateInDashboardRange,
+    parseDashboardRange,
+} from '@/lib/dashboard-range';
+import { fetchAllSupabaseRows } from '@/lib/supabase-pagination';
 
 export async function GET(request: Request) {
     const auth = await requireAdminSession(request);
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
     const url = new URL(request.url);
-    const range = parseRange(url.searchParams.get('range'));
+    const range = parseDashboardRange(url.searchParams.get('range')) ?? '30d';
     const supabaseAdmin = getSupabaseAdminFromRequest(request);
 
-    const [{ data: walletRows }, { data: bookings }, { data: jobRequests }] = await Promise.all([
-        supabaseAdmin.from('wallet_transaction').select('*'),
-        supabaseAdmin.from('booked_service').select('*').or('is_archived.is.null,is_archived.eq.false'),
-        supabaseAdmin.from('job_request').select('id, createdAt, is_paid, price, title, status'),
-    ]);
+    const [{ data: walletRows, error: walletError }, { data: bookings, error: bookingsError }, { data: jobRequests, error: jobRequestsError }] =
+        await Promise.all([
+            fetchAllSupabaseRows<DashboardWalletRow>(() =>
+                supabaseAdmin
+                    .from('wallet_transaction')
+                    .select('*')
+                    .order('id', { ascending: true })
+            ),
+            fetchAllSupabaseRows<DashboardBookingCommissionRow>(() =>
+                supabaseAdmin
+                    .from('booked_service')
+                    .select('*')
+                    .or('is_archived.is.null,is_archived.eq.false')
+                    .order('id', { ascending: true })
+            ),
+            fetchAllSupabaseRows<DashboardJobRequestRow>(() =>
+                supabaseAdmin
+                    .from('job_request')
+                    .select('id, createdAt, is_paid, price, title, status')
+                    .order('id', { ascending: true })
+            ),
+        ]);
 
-    const rangedWalletRows = ((walletRows ?? []) as DashboardWalletRow[]).filter((row) =>
-        isDateInRange(range, row.createdDate ?? null)
+    const queryError = walletError ?? bookingsError ?? jobRequestsError;
+    if (queryError) {
+        return NextResponse.json({ error: queryError.message }, { status: 500 });
+    }
+
+    const rangedWalletRows = (walletRows ?? []).filter((row) =>
+        isDateInDashboardRange(row.createdDate ?? null, range)
     );
-    const rangedBookings = ((bookings ?? []) as DashboardBookingCommissionRow[]).filter((row) =>
-        isDateInRange(range, row.createdAt ?? null)
+    const rangedBookings = (bookings ?? []).filter((row) =>
+        isDateInDashboardRange(row.createdAt ?? null, range)
     );
-    const rangedJobRequests = ((jobRequests ?? []) as DashboardJobRequestRow[]).filter((row) =>
-        isDateInRange(range, row.createdAt ?? null)
+    const rangedJobRequests = (jobRequests ?? []).filter((row) =>
+        isDateInDashboardRange(row.createdAt ?? null, range)
     );
 
     const revenueBreakdown = computeDashboardRevenueBreakdown({

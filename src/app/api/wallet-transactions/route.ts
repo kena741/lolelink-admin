@@ -21,6 +21,7 @@ import {
     readAuthUserId,
 } from '@/lib/wallet-transaction-user';
 import { requireAdminPermission } from '@/lib/admin-auth';
+import { fetchAllSupabaseRows } from '@/lib/supabase-pagination';
 
 export const runtime = 'nodejs';
 
@@ -76,10 +77,13 @@ export async function GET(request: Request) {
 
     const supabaseAdmin = getSupabaseAdminFromRequest(request);
     try {
-        const { data, error } = await supabaseAdmin
-            .from('wallet_transaction')
-            .select('*')
-            .order('createdDate', { ascending: false });
+        const { data, error } = await fetchAllSupabaseRows<WalletTransactionRow>(() =>
+            supabaseAdmin
+                .from('wallet_transaction')
+                .select('*')
+                .order('createdDate', { ascending: false })
+                .order('id', { ascending: false })
+        );
 
         if (error) {
             return NextResponse.json({ error: error.message }, { status: 500 });

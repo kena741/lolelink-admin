@@ -329,7 +329,7 @@ const BookingsPage = () => {
     const [flaggedOnly, setFlaggedOnly] = useState(false);
     const [unpaidOnly, setUnpaidOnly] = useState(false);
     const [nextCycleDueOnly, setNextCycleDueOnly] = useState(false);
-    const [showArchived, setShowArchived] = useState(true);
+    const [showArchived, setShowArchived] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -372,8 +372,13 @@ const BookingsPage = () => {
     );
 
     useEffect(() => {
-        reloadBookings(false);
-    }, [reloadBookings]);
+        // Always fetch for the active archive mode so toggling/remounting never
+        // shows rows from the other mode due to the short list cache.
+        const key = `bookings:arch=${showArchived ? '1' : '0'}`;
+        void dispatch(fetchAllBookings({ includeArchived: showArchived })).then((action) => {
+            if (fetchAllBookings.fulfilled.match(action)) markAdminListFetched(key);
+        });
+    }, [dispatch, showArchived]);
 
     useEffect(() => {
         if (!toast) return;
@@ -717,7 +722,7 @@ const BookingsPage = () => {
         flaggedOnly ||
         unpaidOnly ||
         nextCycleDueOnly ||
-        !showArchived;
+        showArchived;
 
     function clearFilters() {
         setQuery('');
@@ -726,7 +731,7 @@ const BookingsPage = () => {
         setFlaggedOnly(false);
         setUnpaidOnly(false);
         setNextCycleDueOnly(false);
-        setShowArchived(true);
+        setShowArchived(false);
     }
 
     function applyQueueFocus(focus: QueueFocus) {

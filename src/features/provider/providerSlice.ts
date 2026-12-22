@@ -3,6 +3,7 @@ import { getSupabase } from "@/lib/supabaseClient";
 import { logClientAdminActivity } from "@/lib/record-admin-activity";
 import { buildChangeMetadata } from "@/lib/activity-log-changes";
 import { adminFetch } from '@/lib/admin-api';
+import { fetchAllSupabaseRows } from '@/lib/supabase-pagination';
 
 export interface Provider {
     id: string;
@@ -121,7 +122,9 @@ type ProviderRow = Omit<Provider, 'createdAt'> & { created_at?: string; createdA
 export const fetchProviders = createAsyncThunk(
     "provider/fetchProviders",
     async (_, { rejectWithValue }) => {
-        const { data, error } = await getSupabase().from("provider").select("*");
+        const { data, error } = await fetchAllSupabaseRows<ProviderRow>(() =>
+            getSupabase().from("provider").select("*").order("id", { ascending: true })
+        );
         if (error) return rejectWithValue(error.message);
         // Normalize snake_case -> camelCase for createdAt
         const normalized: Provider[] = ((data as ProviderRow[] | null) ?? []).map((p) => {
