@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { adminFetch } from '@/lib/admin-api';
+import { SUPPORTS_BOOKING_REASSIGNMENT } from '@/lib/gcp-branch';
 import {
     CheckCircle2,
     ExternalLink,
@@ -391,6 +392,9 @@ export function ProviderServiceHistory({
 
     async function assignCustomer(bookingId: string, nextCustomerId: string) {
         if (!nextCustomerId) return;
+        if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+            throw new Error('Changing the booking customer is not supported by the staging backend yet.');
+        }
         setAssigningBookingId(bookingId);
         try {
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
@@ -427,6 +431,9 @@ export function ProviderServiceHistory({
     }
 
     async function assignHandyman(bookingId: string, nextValue: string) {
+        if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+            throw new Error('Changing the booking handyman is not supported by the staging backend yet.');
+        }
         setAssigningBookingId(bookingId);
         try {
             const nextHandymanId = await resolveWorkerSelection(nextValue);
@@ -481,7 +488,6 @@ export function ProviderServiceHistory({
         setFormError(null);
         setSuccessMessage(null);
         try {
-            const resolvedHandymanId = await resolveHandymanIdForSubmit();
             const salary = Number(providerSalary);
             const response = await adminFetch('/api/admin/bookings', {
                 method: 'POST',
@@ -518,8 +524,6 @@ export function ProviderServiceHistory({
                                 paymentPlan,
                             },
                             adminNote: note.trim() || null,
-                            handymanId: resolvedHandymanId || null,
-                            providerMySelf: !resolvedHandymanId,
                         }),
                     }
                 );
@@ -720,6 +724,8 @@ export function ProviderServiceHistory({
                                 onSalaryChange={setProviderSalary}
                                 onPaymentPlanChange={setPaymentPlan}
                             />
+                            {SUPPORTS_BOOKING_REASSIGNMENT ? (
+                                <>
                             <div className="sm:col-span-2">
                                 <SearchSelect
                                     id={`${formId}-handyman`}
@@ -767,6 +773,8 @@ export function ProviderServiceHistory({
                                         />
                                     </div>
                                 </div>
+                            ) : null}
+                                </>
                             ) : null}
                             <div className="sm:col-span-2">
                                 <Label htmlFor={`${formId}-note`}>Note (optional)</Label>
@@ -998,7 +1006,7 @@ export function ProviderServiceHistory({
                                         </div>
                                     </td>
                                     <td className="min-w-[180px] px-3 py-2.5 text-sm text-gray-700">
-                                        {canWriteBookings ? (
+                                        {canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? (
                                             <div className="flex items-center gap-1.5">
                                                 <SearchSelect
                                                     id={`${formId}-customer-${item.id}`}
@@ -1049,7 +1057,7 @@ export function ProviderServiceHistory({
                                         )}
                                     </td>
                                     <td className="min-w-[180px] px-3 py-2.5">
-                                        {canWriteBookings ? (
+                                        {canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? (
                                             <SearchSelect
                                                 id={`${formId}-assign-${item.id}`}
                                                 label="Worker"

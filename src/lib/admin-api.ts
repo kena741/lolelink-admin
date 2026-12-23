@@ -5,6 +5,17 @@ import { readFetchError, reportGcpApiError } from '@/lib/gcp-api-error';
 const EXACT_REWRITES: Record<string, string> = {
 	'/api/admin/chapa/balance': '/api/v1/admin/finance/chapa-balance',
 	'/api/admin/customers/admin-booker': '/api/v1/admin/customers/resolve-booker',
+	'/api/payout/requests': '/api/v1/admin/finance/payouts',
+	'/api/payout/review': '/api/v1/admin/finance/payouts/review',
+	'/api/payout/complete': '/api/v1/admin/finance/payouts/complete',
+	'/api/payout/chapa-transfer': '/api/v1/admin/finance/payouts/chapa-transfer',
+	'/api/payout/chapa-verify-transfer':
+		'/api/v1/admin/finance/payouts/chapa-verify-transfer',
+	'/api/payout/provider-payment-methods':
+		'/api/v1/admin/finance/provider-payment-methods',
+	'/api/payout/provider-wallet-analysis':
+		'/api/v1/admin/finance/provider-wallet-analysis',
+	'/api/payout/export-audit': '/api/v1/admin/finance/export-audit',
 	'/api/contact-messages': '/api/v1/admin/contact-messages',
 	'/api/sms/send': '/api/v1/admin/sms/send',
 	'/api/wallet-transactions': '/api/v1/admin/finance/wallet-transactions',
@@ -16,7 +27,6 @@ const EXACT_REWRITES: Record<string, string> = {
 /** Longest-prefix first. */
 const PREFIX_REWRITES: Array<[string, string]> = [
 	['/api/provider/activate-payment', '/api/v1/admin/activate-payment'],
-	['/api/payout/', '/api/v1/admin/payout/'],
 	['/api/admin/', '/api/v1/admin/'],
 	['/api/blog-posts/', '/api/v1/admin/blog-posts/'],
 	['/api/banners/', '/api/v1/admin/banners/'],

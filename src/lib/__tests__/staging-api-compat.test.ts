@@ -28,8 +28,8 @@ describe('staging API compatibility fixes', () => {
 		vi.stubGlobal('fetch', fetchMock);
 
 		const csvRes = await GET(
-			new Request('http://localhost:3000/api/v1/admin/payout/export-audit'),
-			{ params: Promise.resolve({ path: ['admin', 'payout', 'export-audit'] }) },
+			new Request('http://localhost:3000/api/v1/admin/finance/export-audit'),
+			{ params: Promise.resolve({ path: ['admin', 'finance', 'export-audit'] }) },
 		);
 		expect(csvRes.status).toBe(200);
 		expect(csvRes.headers.get('Content-Type')).toContain('text/csv');

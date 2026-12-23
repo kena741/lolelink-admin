@@ -5,6 +5,7 @@ import {
     DetailToastView,
     useBookingDetailActions,
 } from '@/components/bookings/detail/useBookingDetailActions';
+import { SUPPORTS_BOOKING_REASSIGNMENT } from '@/lib/gcp-branch';
 
 interface AdminBookingDetailHostProps {
     bookingId: string | null;
@@ -47,8 +48,12 @@ export function AdminBookingDetailHost({
                 onUpdateStatus={canWriteBookings ? detail.handleUpdateStatus : undefined}
                 updatingStatus={detail.updatingStatus}
                 onSaveFollowUp={canWriteBookings ? detail.handleSaveFollowUp : undefined}
-                onChangeProvider={canWriteBookings ? detail.handleChangeProvider : undefined}
-                onChangeCustomer={canWriteBookings ? detail.handleChangeCustomer : undefined}
+                onChangeProvider={
+                    canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? detail.handleChangeProvider : undefined
+                }
+                onChangeCustomer={
+                    canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? detail.handleChangeCustomer : undefined
+                }
             />
             <DetailToastView toast={detail.toast} />
         </>

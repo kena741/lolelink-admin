@@ -6,3 +6,6 @@ export const GCP_NO_SUPABASE =
 
 export const GCP_API_NOT_READY =
 	'This action is not available on the GCP backend yet.';
+
+/** Staging admin schema has no booking relation fields for provider/customer/handyman changes. */
+export const SUPPORTS_BOOKING_REASSIGNMENT = false;

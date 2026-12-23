@@ -31,21 +31,11 @@ interface DebugLog {
 }
 
 interface ReconcilePreview {
-    email_matches?: boolean;
-    tier_amount?: number;
-    service_tier_max?: number;
-    wallet_credit?: string;
-    payment?: {
-        tx_ref?: string;
-        reference?: string | null;
-        trans_id?: string | null;
-        amount?: number;
-        charge?: number;
-        email?: string | null;
-        status?: string;
-        created_at?: string | null;
-        source?: string;
-    };
+    status?: string;
+    tx_ref?: string;
+    amount?: number;
+    currency?: string;
+    raw_status?: string;
 }
 
 export function ActivationPaymentModal({ open, onClose, providerId, providerName }: ActivationPaymentModalProps) {
@@ -230,23 +220,25 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
         setError(null);
         setSuccessMessage(null);
         setReconcilePreview(null);
-        addDebugLog('reconcile lookup', { providerId, receiptRef: ref, status: 'calling...' });
+        addDebugLog('reconcile lookup', { providerId, txRef: ref, status: 'calling...' });
         try {
-            const rawResponse = await adminFetch('/api/provider/activate-payment/reconcile', {
+            // Read-only Chapa verification. Does not change provider state.
+            const rawResponse = await adminFetch('/api/v1/payments/chapa/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ providerId, txRef: ref, feeAmount: selectedPrice }),
+                body: JSON.stringify({ txRef: ref, purpose: 'gateway' }),
             });
-            const rawData = (await rawResponse.json()) as ReconcilePreview & { error?: string; status?: string };
+            const rawData = (await rawResponse.json()) as ReconcilePreview & { error?: string; detail?: string };
             addDebugLog(`reconcile lookup (${rawResponse.status})`, rawData);
             if (!rawResponse.ok) {
-                setError(rawData.error || `API returned ${rawResponse.status}`);
+                setError(rawData.error || rawData.detail || `API returned ${rawResponse.status}`);
+                return;
+            }
+            if (rawData.status !== 'success') {
+                setError('Payment is not confirmed by Chapa yet');
                 return;
             }
             setReconcilePreview(rawData);
-            if (rawData.email_matches === false) {
-                setError('Chapa payer email does not match this provider. Confirm you have the right receipt.');
-            }
         } catch (err: unknown) {
             addDebugLog('reconcile lookup ERROR', err);
             setError(typeof err === 'string' ? err : 'Lookup failed');
@@ -256,11 +248,11 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
     };
 
     const handleReconcileConfirm = async () => {
-        const ref = receiptRef.trim();
+        const ref = (reconcilePreview?.tx_ref || receiptRef).trim();
         if (!ref || !reconcilePreview) return;
         setLoading(true);
         setError(null);
-        addDebugLog('reconcile confirm', { providerId, receiptRef: ref, status: 'calling...' });
+        addDebugLog('reconcile confirm', { providerId, txRef: ref, status: 'calling...' });
         try {
             const rawResponse = await adminFetch('/api/provider/activate-payment/reconcile', {
                 method: 'POST',
@@ -331,7 +323,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
                     <>Manually confirm that <span className="font-semibold text-card-foreground">{providerName}</span> has paid the activation fee.</>
                 )}
                 {view === 'reconcile' && (
-                    <>Paste Telebirr / Chapa receipt ref (e.g. <span className="font-mono">DJR2CU06OA</span>) to look up and activate <span className="font-semibold text-card-foreground">{providerName}</span>.</>
+                    <>Paste a Chapa transaction reference to verify the payment. Nothing activates until you confirm.</>
                 )}
             </DialogDescription>
 
@@ -471,57 +463,27 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
                             disabled={loading}
                         />
                     </div>
-                    {reconcilePreview?.payment && (
+                    {reconcilePreview && (
                         <div className="rounded-md border border-border bg-muted/40 p-3 text-sm space-y-1.5">
                             <div className="flex justify-between gap-2">
                                 <span className="text-muted-foreground">Amount</span>
                                 <span className="font-medium">
-                                    ETB {reconcilePreview.payment.amount}
-                                    {typeof reconcilePreview.payment.charge === 'number'
-                                        ? ` (fee ${reconcilePreview.payment.charge})`
-                                        : ''}
+                                    {reconcilePreview.currency || 'ETB'} {reconcilePreview.amount}
                                 </span>
                             </div>
                             <div className="flex justify-between gap-2">
-                                <span className="text-muted-foreground">Wallet credit</span>
-                                <span className="font-medium">ETB {reconcilePreview.wallet_credit}</span>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                                <span className="text-muted-foreground">Tier</span>
-                                <span className="font-medium">
-                                    ETB {reconcilePreview.tier_amount} · max {reconcilePreview.service_tier_max}
+                                <span className="text-muted-foreground">Chapa status</span>
+                                <span className="font-semibold text-emerald-700">
+                                    {reconcilePreview.raw_status || reconcilePreview.status}
                                 </span>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                                <span className="text-muted-foreground">Payer email</span>
-                                <span className="font-medium break-all">{reconcilePreview.payment.email || '—'}</span>
                             </div>
                             <div className="flex justify-between gap-2">
                                 <span className="text-muted-foreground">tx_ref</span>
-                                <span className="font-mono text-xs break-all">{reconcilePreview.payment.tx_ref}</span>
+                                <span className="font-mono text-xs break-all">{reconcilePreview.tx_ref}</span>
                             </div>
-                            {(reconcilePreview.payment.trans_id || reconcilePreview.payment.reference) && (
-                                <div className="flex justify-between gap-2">
-                                    <span className="text-muted-foreground">Refs</span>
-                                    <span className="font-mono text-xs break-all text-right">
-                                        {[reconcilePreview.payment.trans_id, reconcilePreview.payment.reference]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                    </span>
-                                </div>
-                            )}
-                            <div className="flex justify-between gap-2">
-                                <span className="text-muted-foreground">Email match</span>
-                                <span
-                                    className={
-                                        reconcilePreview.email_matches
-                                            ? 'font-semibold text-emerald-700'
-                                            : 'font-semibold text-red-700'
-                                    }
-                                >
-                                    {reconcilePreview.email_matches ? 'Yes' : 'No'}
-                                </span>
-                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Not activated yet. Confirm to activate this provider.
+                            </p>
                         </div>
                     )}
                 </div>
@@ -598,7 +560,7 @@ export function ActivationPaymentModal({ open, onClose, providerId, providerName
                     ) : (
                         <Button
                             onClick={() => void handleReconcileConfirm()}
-                            disabled={loading || reconcilePreview.email_matches === false}
+                            disabled={loading || !reconcilePreview.tx_ref}
                         >
                             {loading ? 'Activating…' : 'Confirm & activate'}
                         </Button>

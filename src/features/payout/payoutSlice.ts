@@ -2,6 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { formatWithdrawalAmountEtb } from '@/lib/payout-activity-log';
 import { adminFetch } from '@/lib/admin-api';
+import { enrichPayoutRequests, type GetJson } from '@/lib/payout-request-enrich';
 
 export interface PayoutRequest {
     id: string;
@@ -237,6 +238,27 @@ const normalizeRows = (
         bankDetails: bankMap[normalizeProviderId(row.providerId)] || null,
     }));
 
+const getJsonOrNull: GetJson = async (path) => {
+    try {
+        const response = await adminFetch(path);
+        return response.ok ? await response.json() : null;
+    } catch {
+        return null;
+    }
+};
+
+/** Approve/reject/complete return the bare row: keep the name and bank details already loaded. */
+function mergeUpdated(current: PayoutRequest, next: PayoutRequest): PayoutRequest {
+    const bank = Object.fromEntries(
+        Object.entries(next.bankDetails ?? {}).filter(([, value]) => Boolean(value))
+    );
+    return {
+        ...next,
+        provider_name: next.provider_name || current.provider_name,
+        bankDetails: { ...current.bankDetails, ...bank },
+    };
+}
+
 function mapWithdrawalApiRow(row: Record<string, unknown>): PayoutRequest {
     const providerId = normalizeProviderId(String(row.providerId ?? row.provider_id ?? ''));
     return {
@@ -282,7 +304,12 @@ function mapWithdrawalApiRow(row: Record<string, unknown>): PayoutRequest {
                   ? row.payment_date
                   : undefined,
         bankDetails: {
-            bankName: typeof row.bankName === 'string' ? row.bankName : undefined,
+            bankName:
+                typeof row.bankName === 'string' && row.bankName.trim()
+                    ? row.bankName
+                    : row.paymentMethodId === 'telebirr'
+                      ? 'Telebirr'
+                      : undefined,
             accountNumber: typeof row.accountNumber === 'string' ? row.accountNumber : undefined,
             holderName: typeof row.holderName === 'string' ? row.holderName : undefined,
             swiftCode: typeof row.swiftCode === 'string' ? row.swiftCode : undefined,
@@ -308,7 +335,10 @@ export const fetchPayoutRequests = createAsyncThunk<
             if (!response.ok) {
                 throw new Error(payload.error || payload.detail || 'Failed to fetch payout requests');
             }
-            return (payload.data ?? []).map(mapWithdrawalApiRow);
+            return await enrichPayoutRequests(
+                (payload.data ?? []).map(mapWithdrawalApiRow),
+                getJsonOrNull
+            );
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to fetch payout requests';
             return rejectWithValue(msg);
@@ -612,7 +642,7 @@ const payoutSlice = createSlice({
                 state.loading = false;
                 const index = state.requests.findIndex(req => req.id === action.payload.id);
                 if (index !== -1) {
-                    state.requests[index] = action.payload;
+                    state.requests[index] = mergeUpdated(state.requests[index], action.payload);
                 }
             })
             .addCase(approvePayoutRequest.rejected, (state, action) => {
@@ -627,7 +657,7 @@ const payoutSlice = createSlice({
                 state.loading = false;
                 const index = state.requests.findIndex(req => req.id === action.payload.id);
                 if (index !== -1) {
-                    state.requests[index] = action.payload;
+                    state.requests[index] = mergeUpdated(state.requests[index], action.payload);
                 }
             })
             .addCase(rejectPayoutRequest.rejected, (state, action) => {
@@ -642,7 +672,7 @@ const payoutSlice = createSlice({
                 state.loading = false;
                 const index = state.requests.findIndex(req => req.id === action.payload.id);
                 if (index !== -1) {
-                    state.requests[index] = action.payload;
+                    state.requests[index] = mergeUpdated(state.requests[index], action.payload);
                 }
             })
             .addCase(completePayoutRequest.rejected, (state, action) => {

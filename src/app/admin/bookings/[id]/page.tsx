@@ -8,6 +8,7 @@ import {
     DetailToastView,
     useBookingDetailActions,
 } from '@/components/bookings/detail/useBookingDetailActions';
+import { SUPPORTS_BOOKING_REASSIGNMENT } from '@/lib/gcp-branch';
 
 /** Full-page booking detail. Same content as the drawer, laid out as a page. */
 export default function BookingDetailPage() {
@@ -42,8 +43,12 @@ export default function BookingDetailPage() {
                 onUpdateStatus={canWriteBookings ? detail.handleUpdateStatus : undefined}
                 updatingStatus={detail.updatingStatus}
                 onSaveFollowUp={canWriteBookings ? detail.handleSaveFollowUp : undefined}
-                onChangeProvider={canWriteBookings ? detail.handleChangeProvider : undefined}
-                onChangeCustomer={canWriteBookings ? detail.handleChangeCustomer : undefined}
+                onChangeProvider={
+                    canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? detail.handleChangeProvider : undefined
+                }
+                onChangeCustomer={
+                    canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? detail.handleChangeCustomer : undefined
+                }
             />
             <DetailToastView toast={detail.toast} />
         </AdminShell>

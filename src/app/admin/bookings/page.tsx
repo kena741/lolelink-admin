@@ -7,6 +7,7 @@ import { Bell, LayoutGrid, List, Plus, RefreshCw, Search, X } from "lucide-react
 import AdminPageHeader, { adminHeaderButtonClassName } from "@/components/AdminPageHeader";
 import { adminFetch } from '@/lib/admin-api';
 import { readFetchError } from '@/lib/gcp-api-error';
+import { SUPPORTS_BOOKING_REASSIGNMENT } from '@/lib/gcp-branch';
 import {
     AdminErrorAlert,
     AdminShell,
@@ -590,6 +591,9 @@ const BookingsPage = () => {
     };
 
     const handleChangeProvider = async (id: string, providerId: string) => {
+        if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+            throw new Error('Changing the booking provider is not supported by the staging backend yet.');
+        }
         const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -601,6 +605,9 @@ const BookingsPage = () => {
     };
 
     const handleChangeCustomer = async (id: string, customerId: string) => {
+        if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+            throw new Error('Changing the booking customer is not supported by the staging backend yet.');
+        }
         const res = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -1082,8 +1089,12 @@ const BookingsPage = () => {
                     onUpdateStatus={canWriteBookings ? handleUpdateBookingStatus : undefined}
                     updatingStatus={updatingStatus}
                     onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
-                    onChangeProvider={canWriteBookings ? handleChangeProvider : undefined}
-                    onChangeCustomer={canWriteBookings ? handleChangeCustomer : undefined}
+                    onChangeProvider={
+                        canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? handleChangeProvider : undefined
+                    }
+                    onChangeCustomer={
+                        canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? handleChangeCustomer : undefined
+                    }
                 />
                 {isLocalhost && (
                     <BookingDebugModal

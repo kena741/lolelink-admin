@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { adminFetch } from '@/lib/admin-api';
+import { SUPPORTS_BOOKING_REASSIGNMENT } from '@/lib/gcp-branch';
 import { BookingClearancePanel } from '@/components/bookings/BookingClearancePanel';
 import { ClearancePlanFields } from '@/components/bookings/ClearancePlanFields';
 import { BookingCommissionField } from '@/components/bookings/BookingCommissionField';
@@ -392,6 +393,9 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
 
     async function assignProvider(bookingId: string, nextProviderId: string) {
         if (!nextProviderId) return;
+        if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+            throw new Error('Changing the booking provider is not supported by the staging backend yet.');
+        }
         setAssigningBookingId(bookingId);
         try {
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
@@ -434,6 +438,9 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     }
 
     async function assignHandyman(bookingId: string, nextValue: string, targetProviderId: string) {
+        if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+            throw new Error('Changing the booking handyman is not supported by the staging backend yet.');
+        }
         setAssigningBookingId(bookingId);
         try {
             const nextHandymanId = await resolveWorkerSelection(nextValue, targetProviderId);
@@ -475,7 +482,6 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setSubmitting(true);
         setFormError(null);
         try {
-            const resolvedHandymanId = await resolveHandymanIdForSubmit();
             const salary = Number(providerSalary);
             const response = await adminFetch('/api/admin/bookings', {
                 method: 'POST',
@@ -510,8 +516,6 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                 providerSalary: salary,
                                 paymentPlan,
                             },
-                            handymanId: resolvedHandymanId || null,
-                            providerMySelf: !resolvedHandymanId,
                         }),
                     }
                 );
@@ -700,6 +704,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                 onSalaryChange={setProviderSalary}
                                 onPaymentPlanChange={setPaymentPlan}
                             />
+                            {SUPPORTS_BOOKING_REASSIGNMENT ? (
+                                <>
                             <div className="sm:col-span-2">
                                 <SearchSelect
                                     id={`${formId}-handyman`}
@@ -753,6 +759,8 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                         />
                                     </div>
                                 </div>
+                            ) : null}
+                                </>
                             ) : null}
                             <div className="sm:col-span-2">
                                 <Label htmlFor={`${formId}-note`}>Note (optional)</Label>
@@ -1011,7 +1019,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                             </div>
                                         </td>
                                         <td className="min-w-[180px] px-3 py-2.5 text-sm text-gray-700">
-                                            {canWriteBookings ? (
+                                            {canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT ? (
                                                 <div className="flex items-center gap-1.5">
                                                     <SearchSelect
                                                         id={`${formId}-provider-${item.id}`}
@@ -1065,7 +1073,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                             )}
                                         </td>
                                         <td className="min-w-[180px] px-3 py-2.5">
-                                            {canWriteBookings && item.providerId ? (
+                                            {canWriteBookings && SUPPORTS_BOOKING_REASSIGNMENT && item.providerId ? (
                                                 <SearchSelect
                                                     id={`${formId}-assign-${item.id}`}
                                                     label="Worker"

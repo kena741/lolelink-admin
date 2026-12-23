@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { BookingSettlementPayload } from '@/app/admin/bookings/BookingSettlementPanel';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 import { adminFetch } from '@/lib/admin-api';
+import { SUPPORTS_BOOKING_REASSIGNMENT } from '@/lib/gcp-branch';
 import type { BookedServiceStatus } from '@/lib/booking-status';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
@@ -283,6 +284,9 @@ export function useBookingDetailActions({
 
     const handleChangeProvider = useCallback(
         async (id: string, providerId: string) => {
+            if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+                throw new Error('Changing the booking provider is not supported by the staging backend yet.');
+            }
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
@@ -299,6 +303,9 @@ export function useBookingDetailActions({
 
     const handleChangeCustomer = useCallback(
         async (id: string, customerId: string) => {
+            if (!SUPPORTS_BOOKING_REASSIGNMENT) {
+                throw new Error('Changing the booking customer is not supported by the staging backend yet.');
+            }
             const response = await adminFetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
