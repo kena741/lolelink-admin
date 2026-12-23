@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderAddressPicker } from '@/components/ProviderAddressPicker';
+import { loadGoogleMapsPlaces } from '@/lib/google-maps-loader';
 import type { ProviderAddressValue } from '@/lib/provider-location';
 
 vi.mock('@/lib/google-maps-loader', () => ({
@@ -30,12 +31,16 @@ class FakeAutocomplete {
     }
 }
 
-function Harness() {
-    const [value, setValue] = useState<ProviderAddressValue>({
+function Harness({
+    initialValue = {
         address: '',
         latitude: null,
         longitude: null,
-    });
+    },
+}: {
+    initialValue?: ProviderAddressValue;
+}) {
+    const [value, setValue] = useState<ProviderAddressValue>(initialValue);
     return (
         <>
             <ProviderAddressPicker id="test-address" value={value} onChange={setValue} required />
@@ -109,6 +114,31 @@ describe('ProviderAddressPicker', () => {
             address: 'Bole, Addis Ababa, Ethiopia (edited)',
             latitude: null,
             longitude: null,
+        });
+    });
+
+    it('allows address editing when Google Maps is unavailable', async () => {
+        vi.mocked(loadGoogleMapsPlaces).mockRejectedValueOnce(
+            new Error('Missing NEXT_PUBLIC_GOOGLE_MAPS_API_KEY')
+        );
+        render(
+            <Harness
+                initialValue={{
+                    address: 'Existing address',
+                    latitude: 9.01,
+                    longitude: 38.78,
+                }}
+            />
+        );
+
+        const input = screen.getByLabelText(/Address/i) as HTMLInputElement;
+        await waitFor(() => expect(input).not.toBeDisabled());
+
+        fireEvent.change(input, { target: { value: 'Edited address' } });
+        expect(JSON.parse(screen.getByTestId('address-value').textContent ?? '')).toEqual({
+            address: 'Edited address',
+            latitude: 9.01,
+            longitude: 38.78,
         });
     });
 });

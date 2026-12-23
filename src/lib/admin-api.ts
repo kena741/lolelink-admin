@@ -1,6 +1,7 @@
 import { getAdminAccessToken } from '@/lib/auth/adminTokenStore';
 import { GCP_NO_SUPABASE, IS_GCP_BRANCH } from '@/lib/gcp-branch';
 import { readFetchError, reportGcpApiError } from '@/lib/gcp-api-error';
+import { getSupabase } from '@/lib/supabaseClient';
 
 /** Exact FE path → Cloud Run admin path (under /api/v1). */
 const EXACT_REWRITES: Record<string, string> = {
@@ -62,7 +63,12 @@ export async function adminFetch(input: string, init?: RequestInit): Promise<Res
 			headers.set('Authorization', `Bearer ${token}`);
 		}
 	}
-	const response = await fetch(url, { ...init, headers, credentials: 'include' });
+	const request = () => fetch(url, { ...init, headers, credentials: 'include' });
+	let response = await request();
+	if (response.status === 401 && !IS_GCP_BRANCH) {
+		const { error } = await getSupabase().auth.refreshSession();
+		if (!error) response = await request();
+	}
 	if (!response.ok && IS_GCP_BRANCH) {
 		const message = await readFetchError(response.clone());
 		reportGcpApiError(message);

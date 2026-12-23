@@ -216,12 +216,12 @@ export function ProviderAddressPicker({
                     onChange={(e) =>
                         onChange({
                             address: e.target.value,
-                            latitude: null,
-                            longitude: null,
+                            latitude: mapsError ? value.latitude : null,
+                            longitude: mapsError ? value.longitude : null,
                         })
                     }
                     placeholder="Search address or pick on map"
-                    disabled={disabled || !mapsReady}
+                    disabled={disabled || (!mapsReady && !mapsError)}
                     autoComplete="off"
                     required={required}
                     aria-required={required || undefined}
