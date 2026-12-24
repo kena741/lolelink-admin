@@ -6,3 +6,6 @@ export const GCP_NO_SUPABASE =
 
 export const GCP_API_NOT_READY =
 	'This action is not available on the GCP backend yet.';
+
+/** Main Supabase-backed admin supports booking provider/customer reassignment. */
+export const SUPPORTS_BOOKING_REASSIGNMENT = true;
