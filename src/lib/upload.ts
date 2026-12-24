@@ -3,6 +3,13 @@ import { adminFetch } from '@/lib/admin-api';
 
 const UPLOAD_BUCKET = 'zemen_services';
 
+export interface UploadedStorageFile {
+    url: string;
+    filename: string;
+    path?: string | null;
+    bucket?: string | null;
+}
+
 export async function deleteStorageFilesFromUrls(urls: string[]): Promise<void> {
     for (const url of urls) {
         if (!url?.trim()) continue;
@@ -20,7 +27,10 @@ export async function deleteStorageFilesFromUrls(urls: string[]): Promise<void> 
     }
 }
 
-export async function uploadFilesToSupabase(files: File[], folderPath: string): Promise<string[]> {
+export async function uploadFilesToAdminStorage(
+    files: File[],
+    folderPath: string
+): Promise<UploadedStorageFile[]> {
     if (files.length === 0) return [];
 
     const form = new FormData();
@@ -40,8 +50,17 @@ export async function uploadFilesToSupabase(files: File[], folderPath: string): 
         const payload = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
         throw new Error(payload?.error || payload?.detail || `Upload failed (${res.status})`);
     }
-    const payload = (await res.json()) as { urls?: string[] };
-    const urls = payload.urls ?? [];
-    if (urls.length === 0) throw new Error('Upload returned no URLs');
-    return urls;
+    const payload = (await res.json()) as {
+        files?: UploadedStorageFile[];
+        urls?: string[];
+    };
+    const uploaded =
+        payload.files ??
+        (payload.urls ?? []).map((url) => ({ url, filename: '' }));
+    if (uploaded.length === 0) throw new Error('Upload returned no files');
+    return uploaded;
+}
+
+export async function uploadFilesToSupabase(files: File[], folderPath: string): Promise<string[]> {
+    return (await uploadFilesToAdminStorage(files, folderPath)).map((file) => file.url);
 }

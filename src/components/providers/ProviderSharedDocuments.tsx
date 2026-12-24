@@ -10,6 +10,8 @@ import {
     ADMIN_DOCUMENT_CATEGORY_LABELS,
     type AdminDocument,
     type DocumentDelivery,
+    normalizeAdminDocument,
+    normalizeDocumentDelivery,
 } from '@/lib/admin-documents/types';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 
@@ -53,11 +55,11 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
 
             const documentsPayload = (await documentsRes.json()) as {
                 error?: string;
-                documents?: AdminDocument[];
+                documents?: Record<string, unknown>[];
             };
             const deliveriesPayload = (await deliveriesRes.json()) as {
                 error?: string;
-                deliveries?: DocumentDelivery[];
+                deliveries?: Record<string, unknown>[];
             };
 
             if (!documentsRes.ok) {
@@ -67,10 +69,11 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                 throw new Error(deliveriesPayload.error ?? 'Failed to load deliveries');
             }
 
-            setDocuments(documentsPayload.documents ?? []);
-            setDeliveries(deliveriesPayload.deliveries ?? []);
+            const loadedDocuments = (documentsPayload.documents ?? []).map(normalizeAdminDocument);
+            setDocuments(loadedDocuments);
+            setDeliveries((deliveriesPayload.deliveries ?? []).map(normalizeDocumentDelivery));
             setSelectedDocumentId(
-                (current) => current || documentsPayload.documents?.[0]?.id || ''
+                (current) => current || loadedDocuments[0]?.id || ''
             );
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to load shared documents');
@@ -105,14 +108,16 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
             );
             const payload = (await res.json()) as {
                 error?: string;
-                push?: { skipped?: string; error?: string; ok?: boolean };
+                push?: { sent?: boolean; skipped?: string; error?: string };
             };
             if (!res.ok) throw new Error(payload.error ?? 'Send failed');
 
-            if (payload.push && 'skipped' in payload.push && payload.push.skipped) {
+            if (payload.push?.skipped) {
                 setMessage(`Document recorded. Push not sent: ${payload.push.skipped}`);
-            } else if (payload.push && 'error' in payload.push && payload.push.error) {
+            } else if (payload.push?.error) {
                 setMessage(`Document sent, but push failed: ${payload.push.error}`);
+            } else if (payload.push?.sent === false) {
+                setMessage('Document recorded, but the provider notification was not sent.');
             } else {
                 setMessage('Document sent and provider notified.');
             }

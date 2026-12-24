@@ -300,16 +300,16 @@
 - **Expected Response**: `Provider[]` / `ProviderSchema` (`type/provider.ts`)
 - **Side Effects**: None
 
-### Admin Operation: `Providers - Get provider by id (client)`
-- **Call Type**: `Supabase Table Query`
-- **Target Route / Resource**: `provider`
+### Admin Operation: `Providers - Get provider by id`
+- **Call Type**: `REST HTTP` (staging API)
+- **Target Route / Resource**: `GET /api/v1/admin/providers/{provider_id}`
 - **Required Admin Permission**: `providers:read`
-- **Source Code Location**: `src/features/provider/providerSlice.ts:141-150`
+- **Source Code Location**: `src/features/provider/providerSlice.ts`; `/admin/providers/[id]`
 - **UI Screen / Component**: `/admin/providers/[id]`
-- **HTTP Method / SQL Action**: `SELECT *` `.eq('id', id).single()`
-- **Request Parameters / Payload**: `id: string`
-- **Filters & Clauses Applied**: `.eq('id', id)`
-- **Expected Response**: `Provider`
+- **HTTP Method / SQL Action**: `GET`
+- **Request Parameters / Payload**: path `provider_id` (UUID)
+- **Filters & Clauses Applied**: backend lookup by provider ID
+- **Expected Response**: `{ data: ProviderItemResponse }` (camelCase fields normalized by the client)
 - **Side Effects**: None
 
 ### Admin Operation: `Providers - Count services by provider (client)`
@@ -485,15 +485,15 @@
 - **Side Effects**: None
 
 ### Admin Operation: `Providers - List document deliveries`
-- **Call Type**: `REST HTTP`
-- **Target Route / Resource**: `GET /api/admin/providers/[id]/document-deliveries`
+- **Call Type**: `REST HTTP` (staging API)
+- **Target Route / Resource**: `GET /api/v1/admin/providers/{provider_id}/document-deliveries`
 - **Required Admin Permission**: `providers:read`
-- **Source Code Location**: `src/app/api/admin/providers/[id]/document-deliveries/route.ts:38-87`; `ProviderSharedDocuments.tsx`
+- **Source Code Location**: `ProviderSharedDocuments.tsx`
 - **UI Screen / Component**: `ProviderSharedDocuments`
-- **HTTP Method / SQL Action**: `SELECT` + join `admin_documents`
-- **Request Parameters / Payload**: path `id`
-- **Filters & Clauses Applied**: `recipient_type='provider'`, `recipient_id=providerId`; ORDER `sent_at` DESC
-- **Expected Response**: `{ deliveries: Array<{ id; document_id; recipient_type; recipient_id; sent_by; sent_at; acknowledged_at; document_title; document_category; file_name }> }`
+- **HTTP Method / SQL Action**: `GET`
+- **Request Parameters / Payload**: path `provider_id`
+- **Filters & Clauses Applied**: backend filters by provider ID
+- **Expected Response**: `{ deliveries: DocumentDeliveryItemResponse[] }` (camelCase fields normalized by the client)
 - **Side Effects**: None
 
 ### Admin Operation: `Providers - Send document delivery`
@@ -1474,28 +1474,28 @@
 - **Side Effects**: activity logs
 
 ### Admin Operation: `Internal Documents - List library`
-- **Call Type**: `REST HTTP` + `Storage` signed URL
-- **Target Route / Resource**: `GET /api/admin/internal-documents` → `admin_documents` + bucket `admin-documents`
-- **Required Admin Permission**: `documents:read` (preview URLs only if `*` or `super_admin`)
-- **Source Code Location**: `internal-documents/route.ts:24-59`; `internal-documents/page.tsx`; `ProviderSharedDocuments.tsx`
+- **Call Type**: `REST HTTP` (staging API)
+- **Target Route / Resource**: `GET /api/v1/admin/internal-documents`
+- **Required Admin Permission**: `documents:read`
+- **Source Code Location**: `src/app/admin/internal-documents/page.tsx`; `ProviderSharedDocuments.tsx`
 - **UI Screen / Component**: `/admin/internal-documents`; provider shared-docs panel
-- **HTTP Method / SQL Action**: `SELECT` ORDER `created_at` DESC; optional `createSignedUrl(..., 3600)`
+- **HTTP Method / SQL Action**: `GET`
 - **Request Parameters / Payload**: none
-- **Filters & Clauses Applied**: none; `preview_url` gated by role
-- **Expected Response**: `{ documents: Array<AdminDocument & { preview_url: string | null }> }`
-- **Side Effects**: none (signed URLs ephemeral)
+- **Filters & Clauses Applied**: none
+- **Expected Response**: `{ documents: AdminInternalDocumentResponseItem[] }` (camelCase fields normalized by the client)
+- **Side Effects**: none
 
 ### Admin Operation: `Internal Documents - Upload PDF`
-- **Call Type**: `REST HTTP` + `Storage`
-- **Target Route / Resource**: `POST /api/admin/internal-documents` → storage `admin-documents` + `admin_documents`
+- **Call Type**: `REST HTTP` + Google Cloud Storage (staging API)
+- **Target Route / Resource**: `POST /api/v1/admin/storage/upload-batch`, then `POST /api/v1/admin/internal-documents`
 - **Required Admin Permission**: `documents:write`
-- **Source Code Location**: `internal-documents/route.ts:61-126`; `src/lib/admin-documents/storage.ts:20-48`
+- **Source Code Location**: `src/app/admin/internal-documents/page.tsx`; `src/lib/upload.ts`
 - **UI Screen / Component**: `/admin/internal-documents`
-- **HTTP Method / SQL Action**: multipart POST / `storage.upload` + `INSERT`
-- **Request Parameters / Payload**: `FormData`: `title: string`, `category: 'agreement'|'policy'|'other'`, `file: File` (PDF, ≤10MB)
-- **Filters & Clauses Applied**: PDF mime only; max `ADMIN_DOCUMENT_MAX_BYTES`; category default `other`
-- **Expected Response**: `{ document: AdminDocument & { preview_url: string | null } }`
-- **Side Effects**: storage object at `library/{uuid}.pdf`; activity log; `uploaded_by` = auth user id
+- **HTTP Method / SQL Action**: multipart file upload followed by JSON document registration
+- **Request Parameters / Payload**: upload `files: File` to folder `internal-documents`, bucket `zemen_services`; register `{ title, category, fileName, storagePath, mimeType }`
+- **Filters & Clauses Applied**: PDF mime only; max 10 MB per file; category is `agreement`, `policy`, or `other`
+- **Expected Response**: `{ document: AdminInternalDocumentResponseItem }`
+- **Side Effects**: stores the file in GCS and creates the internal document record
 
 ### Admin Operation: `Internal Documents - Get by id`
 - **Call Type**: `REST HTTP` + `Storage`

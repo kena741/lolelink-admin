@@ -7,6 +7,7 @@ import { normalizeServiceImageUrls, toServiceImageItems } from '@/lib/media-url'
 export interface Provider {
     id: string;
     user_id?: string;
+    userId?: string;
     name?: string;
     firstName?: string;
     lastName?: string;
@@ -39,6 +40,7 @@ export interface Provider {
     socialLinks?: Record<string, unknown> | null;
     createdAt?: string;
     updateAt?: string;
+    updatedAt?: string;
     password?: string;
     profileImage?: string; // camelCase variant
     profile_image?: string; // snake_case variant
@@ -59,10 +61,15 @@ export interface Provider {
     verified_subcategory_ids?: string[];
     verifiedSubcategoryIds?: string[];
     archived_at?: string | null;
+    archivedAt?: string | null;
     provider_type?: string | null;
+    providerType?: string;
     company_verification_status?: string | null;
+    companyVerificationStatus?: string;
     company_license_url?: string | null;
+    companyLicenseUrl?: string;
     company_rejection_reason?: string | null;
+    companyRejectionReason?: string;
     admin_note?: string | null;
     signupSource?: string | null;
     referred_by?: string | null;
@@ -74,6 +81,7 @@ export interface ProviderState {
     error: string | null;
     selected: Provider | null;
     selectedLoading: boolean;
+    selectedError: string | null;
     services: Service[];
     servicesLoading: boolean;
     servicesError: string | null;
@@ -116,71 +124,102 @@ const initialState: ProviderState = {
     error: null,
     selected: null,
     selectedLoading: false,
+    selectedError: null,
     services: [],
     servicesLoading: false,
     servicesError: null,
     serviceCounts: {},
 };
 
-// Shape returned by Supabase (snake_case) with minimal typing
-type ProviderRow = Omit<Provider, 'createdAt'> & { created_at?: string; createdAt?: string };
+function stringValue(...values: unknown[]): string | undefined {
+    return values.find((value): value is string => typeof value === 'string');
+}
 
 function normalizeProviderApiRow(row: Record<string, unknown>): Provider {
-    const archived_at =
-        (typeof row.archived_at === "string" ? row.archived_at : null)
-        ?? (typeof row.archivedAt === "string" ? row.archivedAt : null);
-    // API returns camelCase; most consumers read snake_case — populate both.
+    if (typeof row.id !== 'string' || !row.id) {
+        throw new Error('Invalid provider response: missing id');
+    }
+
+    const archivedAt = stringValue(row.archivedAt, row.archived_at) ?? null;
     const activationPaid = Boolean(row.activationPaid ?? row.activation_paid);
-    const activationPaidAt =
-        typeof row.activationPaidAt === "string" ? row.activationPaidAt
-        : typeof row.activation_paid_at === "string" ? row.activation_paid_at
-        : null;
-    const activationTxRef =
-        typeof row.activationTxRef === "string" ? row.activationTxRef
-        : typeof row.activation_tx_ref === "string" ? row.activation_tx_ref
-        : null;
+    const activationPaidAt = stringValue(row.activationPaidAt, row.activation_paid_at) ?? null;
+    const activationTxRef = stringValue(row.activationTxRef, row.activation_tx_ref) ?? null;
     const serviceTierMax =
         typeof row.serviceTierMax === "number" ? row.serviceTierMax
         : typeof row.service_tier_max === "number" ? row.service_tier_max
         : undefined;
-    const serviceTierPaidAt =
-        typeof row.serviceTierPaidAt === "string" ? row.serviceTierPaidAt
-        : typeof row.service_tier_paid_at === "string" ? row.service_tier_paid_at
-        : null;
-    const serviceTierTxRef =
-        typeof row.serviceTierTxRef === "string" ? row.serviceTierTxRef
-        : typeof row.service_tier_tx_ref === "string" ? row.service_tier_tx_ref
-        : null;
-    const providerType =
-        typeof row.providerType === "string" ? row.providerType
-        : typeof row.provider_type === "string" ? row.provider_type
-        : undefined;
+    const serviceTierPaidAt = stringValue(row.serviceTierPaidAt, row.service_tier_paid_at) ?? null;
+    const serviceTierTxRef = stringValue(row.serviceTierTxRef, row.service_tier_tx_ref) ?? null;
+    const providerType = stringValue(row.providerType, row.provider_type);
+    const userId = stringValue(row.userId, row.user_id);
+    const updatedAt = stringValue(row.updatedAt, row.updateAt, row.updated_at);
+    const firstName = stringValue(row.firstName, row.first_name);
+    const lastName = stringValue(row.lastName, row.last_name);
+    const phoneNumber = stringValue(row.phoneNumber, row.phone);
+    const countryCode = stringValue(row.countryCode, row.country_code);
+    const profileImage = stringValue(row.profileImage, row.profile_image, row.avatar_url);
+    const banner = stringValue(row.banner, row.bannerImage);
+    const companyVerificationStatus = stringValue(
+        row.companyVerificationStatus,
+        row.company_verification_status
+    );
+    const companyLicenseUrl = stringValue(row.companyLicenseUrl, row.company_license_url);
+    const companyRejectionReason = stringValue(
+        row.companyRejectionReason,
+        row.company_rejection_reason
+    );
     const verifiedSubcategoryIds = Array.isArray(row.verifiedSubcategoryIds)
-        ? (row.verifiedSubcategoryIds as string[])
+        ? row.verifiedSubcategoryIds.filter((value): value is string => typeof value === 'string')
         : Array.isArray(row.verified_subcategory_ids)
-            ? (row.verified_subcategory_ids as string[])
+            ? row.verified_subcategory_ids.filter((value): value is string => typeof value === 'string')
             : undefined;
     return {
-        id: String(row.id),
-        user_id: typeof row.userId === "string" ? row.userId : typeof row.user_id === "string" ? row.user_id : undefined,
-        firstName: typeof row.firstName === "string" ? row.firstName : typeof row.first_name === "string" ? row.first_name : undefined,
-        lastName: typeof row.lastName === "string" ? row.lastName : typeof row.last_name === "string" ? row.last_name : undefined,
-        first_name: typeof row.firstName === "string" ? row.firstName : typeof row.first_name === "string" ? row.first_name : undefined,
-        last_name: typeof row.lastName === "string" ? row.lastName : typeof row.last_name === "string" ? row.last_name : undefined,
-        email: typeof row.email === "string" ? row.email : undefined,
-        userName: typeof row.userName === "string" ? row.userName : undefined,
-        phoneNumber: typeof row.phoneNumber === "string" ? row.phoneNumber : undefined,
-        profileImage: typeof row.profileImage === "string" ? row.profileImage : undefined,
-        banner: typeof row.banner === "string" ? row.banner : undefined,
-        address: typeof row.address === "string" ? row.address : undefined,
-        country: typeof row.country === "string" ? row.country : undefined,
-        countryCode: typeof row.countryCode === "string" ? row.countryCode : undefined,
-        country_code: typeof row.countryCode === "string" ? row.countryCode : undefined,
-        currency: typeof row.currency === "string" ? row.currency : undefined,
-        location: row.location && typeof row.location === "object" ? (row.location as Record<string, unknown>) : null,
-        slug: typeof row.slug === "string" ? row.slug : undefined,
-        walletAmount: typeof row.walletAmount === "string" ? row.walletAmount : undefined,
+        id: row.id,
+        user_id: userId,
+        userId,
+        name: stringValue(row.name),
+        firstName,
+        lastName,
+        first_name: firstName,
+        last_name: lastName,
+        email: stringValue(row.email),
+        userName: stringValue(row.userName, row.user_name),
+        phone: phoneNumber,
+        phoneNumber,
+        bannerImage: banner,
+        companyName: stringValue(row.companyName, row.company_name),
+        industry: stringValue(row.industry),
+        companySize: stringValue(row.companySize, row.company_size),
+        headquarters: stringValue(row.headquarters),
+        founded: stringValue(row.founded),
+        address: stringValue(row.address),
+        country: stringValue(row.country),
+        countryCode,
+        country_code: countryCode,
+        currency: stringValue(row.currency),
+        location:
+            row.location && typeof row.location === 'object' && !Array.isArray(row.location)
+                ? (row.location as Record<string, unknown>)
+                : null,
+        profileBio: stringValue(row.profileBio, row.profile_bio),
+        slug: stringValue(row.slug),
+        userType: stringValue(row.userType, row.user_type),
+        walletAmount: stringValue(row.walletAmount, row.wallet_amount),
         active: row.active !== false,
+        fcmToken: stringValue(row.fcmToken, row.fcm_token),
+        professionId: stringValue(row.professionId, row.profession_id),
+        categoryId: stringValue(row.categoryId, row.category_id),
+        socialLinks:
+            row.socialLinks && typeof row.socialLinks === 'object' && !Array.isArray(row.socialLinks)
+                ? (row.socialLinks as Record<string, unknown>)
+                : null,
+        createdAt: stringValue(row.createdAt, row.created_at),
+        updateAt: updatedAt,
+        updatedAt,
+        profileImage,
+        profile_image: profileImage,
+        avatar_url: profileImage,
+        banner,
         activationPaid,
         activation_paid: activationPaid,
         activationPaidAt,
@@ -189,7 +228,12 @@ function normalizeProviderApiRow(row: Record<string, unknown>): Provider {
         activation_tx_ref: activationTxRef,
         providerType,
         provider_type: providerType,
-        companyVerificationStatus: typeof row.companyVerificationStatus === "string" ? row.companyVerificationStatus : undefined,
+        companyVerificationStatus,
+        company_verification_status: companyVerificationStatus,
+        companyLicenseUrl,
+        company_license_url: companyLicenseUrl,
+        companyRejectionReason,
+        company_rejection_reason: companyRejectionReason,
         serviceTierMax,
         service_tier_max: serviceTierMax,
         serviceTierPaidAt,
@@ -198,11 +242,12 @@ function normalizeProviderApiRow(row: Record<string, unknown>): Provider {
         service_tier_tx_ref: serviceTierTxRef,
         verifiedSubcategoryIds,
         verified_subcategory_ids: verifiedSubcategoryIds,
-        admin_note: typeof row.adminNote === "string" ? row.adminNote : typeof row.admin_note === "string" ? row.admin_note : undefined,
-        createdAt: typeof row.createdAt === "string" ? row.createdAt : typeof row.created_at === "string" ? row.created_at : undefined,
-        archived_at,
-        archivedAt: archived_at,
-    } as Provider;
+        admin_note: stringValue(row.adminNote, row.admin_note),
+        signupSource: stringValue(row.signupSource, row.signup_source),
+        referred_by: stringValue(row.referredBy, row.referred_by),
+        archived_at: archivedAt,
+        archivedAt,
+    };
 }
 
 async function readProviderError(res: Response): Promise<string> {
@@ -226,7 +271,7 @@ export const fetchProviderById = createAsyncThunk<Provider, string, { rejectValu
         const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(id)}`);
         if (!res.ok) return rejectWithValue(await readProviderError(res));
         const payload = (await res.json()) as { data?: Record<string, unknown> };
-        if (!payload.data) return rejectWithValue("Provider not found");
+        if (!payload.data) return rejectWithValue('Provider response did not include provider details');
         return normalizeProviderApiRow(payload.data);
     }
 );
@@ -633,6 +678,7 @@ const providerSlice = createSlice({
     reducers: {
         clearSelected(state) {
             state.selected = null;
+            state.selectedError = null;
         },
         clearServices(state) {
             state.services = [];
@@ -656,15 +702,16 @@ const providerSlice = createSlice({
             .addCase(fetchProviderById.pending, (state) => {
                 state.selectedLoading = true;
                 state.selected = null;
-                state.error = null;
+                state.selectedError = null;
             })
             .addCase(fetchProviderById.fulfilled, (state, action: PayloadAction<Provider>) => {
                 state.selectedLoading = false;
                 state.selected = action.payload;
+                state.selectedError = null;
             })
             .addCase(fetchProviderById.rejected, (state, action) => {
                 state.selectedLoading = false;
-                state.error = (action.payload as string) || 'Failed to load provider';
+                state.selectedError = (action.payload as string) || 'Failed to load provider';
             })
             .addCase(fetchProviderServices.pending, (state) => {
                 // Keep existing cards visible while refetching (e.g. show-archived toggle)

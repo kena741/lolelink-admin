@@ -97,7 +97,7 @@ export default function ProviderDetailPage() {
     const {
         selected: provider,
         selectedLoading,
-        error,
+        selectedError,
         services,
         servicesLoading,
         providers,
@@ -584,8 +584,8 @@ export default function ProviderDetailPage() {
                             Loading provider…
                         </div>
                     )}
-                    {error && (
-                        <div className="mx-auto min-w-0 w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 text-red-600">{error}</div>
+                    {selectedError && (
+                        <div className="mx-auto min-w-0 w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 text-red-600">{selectedError}</div>
                     )}
                     {provider && (
                         <div className="mx-auto min-w-0 w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">

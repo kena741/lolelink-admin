@@ -10,13 +10,15 @@ import {
     ADMIN_DOCUMENT_CATEGORY_LABELS,
     type AdminDocument,
     type AdminDocumentCategory,
+    normalizeAdminDocument,
 } from '@/lib/admin-documents/types';
 import { ADMIN_DOCUMENT_MAX_BYTES, adminDocumentMaxSizeLabel } from '@/lib/admin-documents/storage';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
+import { deleteStorageFilesFromUrls, uploadFilesToAdminStorage } from '@/lib/upload';
 import AdminPageHeader from '@/components/AdminPageHeader';
 import { AdminShell } from '@/components/admin/admin-layout';
 
-type AdminDocumentRow = AdminDocument & { preview_url?: string | null };
+type AdminDocumentRow = AdminDocument;
 
 const CATEGORY_OPTIONS: { value: AdminDocumentCategory; label: string }[] = [
     { value: 'agreement', label: ADMIN_DOCUMENT_CATEGORY_LABELS.agreement },
@@ -56,10 +58,10 @@ export default function InternalDocumentsPage() {
             const res = await adminFetch('/api/admin/internal-documents');
             const payload = (await res.json()) as {
                 error?: string;
-                documents?: AdminDocumentRow[];
+                documents?: Record<string, unknown>[];
             };
             if (!res.ok) throw new Error(payload.error ?? 'Failed to load documents');
-            setDocuments(payload.documents ?? []);
+            setDocuments((payload.documents ?? []).map(normalizeAdminDocument));
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to load documents');
             setDocuments([]);
@@ -84,17 +86,27 @@ export default function InternalDocumentsPage() {
         setError(null);
         setMessage(null);
         try {
-            const formData = new FormData();
-            formData.set('title', title.trim());
-            formData.set('category', category);
-            formData.set('file', file);
+            const [uploadedFile] = await uploadFilesToAdminStorage([file], 'internal-documents');
+            if (!uploadedFile?.path) {
+                throw new Error('Upload did not return a storage path.');
+            }
 
             const res = await adminFetch('/api/admin/internal-documents', {
                 method: 'POST',
-                body: formData,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: title.trim(),
+                    category,
+                    fileName: file.name,
+                    storagePath: uploadedFile.path,
+                    mimeType: file.type,
+                }),
             });
             const payload = (await res.json()) as { error?: string };
-            if (!res.ok) throw new Error(payload.error ?? 'Upload failed');
+            if (!res.ok) {
+                await deleteStorageFilesFromUrls([uploadedFile.url]);
+                throw new Error(payload.error ?? 'Upload failed');
+            }
 
             setTitle('');
             setCategory('agreement');
