@@ -25,9 +25,20 @@ import type { AdminStatusTone } from '@/lib/admin-status-badge';
 
 export function getPayoutStatusLabel(
     paymentStatus: string,
-    hasChapaTransferStarted: boolean
+    hasChapaTransferStarted: boolean,
+    options?: {
+        isTelebirr?: boolean;
+        isTelebirrUnknown?: boolean;
+        isTelebirrWalletRestored?: boolean;
+    }
 ): { label: string; tone: AdminStatusTone } {
     const normalized = paymentStatus.trim().toLowerCase();
+    if (options?.isTelebirr && normalized === 'pending' && options.isTelebirrUnknown) {
+        return { label: 'Payout unknown', tone: 'warning' };
+    }
+    if (options?.isTelebirr && normalized === 'pending' && options.isTelebirrWalletRestored) {
+        return { label: 'Wallet restored', tone: 'warning' };
+    }
     if (normalized === 'approved' && hasChapaTransferStarted) {
         return { label: 'Awaiting transfer', tone: 'pending' };
     }

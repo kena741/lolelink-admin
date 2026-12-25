@@ -24,6 +24,63 @@ describe('payout-missing-payment-method', () => {
         ).toBe(true);
     });
 
+    it('accepts Telebirr phone number without holder name', () => {
+        expect(
+            hasUsablePayoutPaymentMethod({
+                paymentMethodId: 'telebirr',
+                bankName: 'Telebirr',
+                accountNumber: '251911223344',
+                holderName: null,
+            })
+        ).toBe(true);
+        expect(
+            hasUsablePayoutPaymentMethod({
+                paymentMethodId: 'telebirr',
+                bankName: 'Telebirr',
+                accountNumber: '',
+                holderName: null,
+            })
+        ).toBe(false);
+        expect(
+            isMissingPaymentMethodPayout('pending', {
+                paymentMethodId: 'telebirr',
+                bankName: 'Telebirr',
+                accountNumber: '251911223344',
+                holderName: null,
+            })
+        ).toBe(false);
+        expect(
+            isMissingPaymentMethodPayout('pending', {
+                paymentMethodId: 'telebirr',
+                bankName: 'Telebirr',
+                accountNumber: null,
+                holderName: null,
+            })
+        ).toBe(true);
+    });
+
+    it('honors explicit raw-row Telebirr classification over fallback bank name', () => {
+        // Legacy Chapa row inheriting provider fallback bankName "Telebirr" must
+        // still require holder + account like any other Chapa withdrawal.
+        expect(
+            hasUsablePayoutPaymentMethod({
+                isTelebirr: false,
+                bankName: 'Telebirr',
+                accountNumber: '0912345678',
+                holderName: null,
+            })
+        ).toBe(false);
+        // Explicit Telebirr classification does not require holder name.
+        expect(
+            hasUsablePayoutPaymentMethod({
+                isTelebirr: true,
+                bankName: 'CBE',
+                accountNumber: '251911223344',
+                holderName: null,
+            })
+        ).toBe(true);
+    });
+
     it('only flags pending/approved without usable method', () => {
         expect(isMissingPaymentMethodPayout('pending', null)).toBe(true);
         expect(isMissingPaymentMethodPayout('approved', {})).toBe(true);

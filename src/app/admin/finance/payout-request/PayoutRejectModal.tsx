@@ -8,6 +8,7 @@ interface PayoutRejectModalProps {
     open: boolean;
     providerName: string;
     amountLabel: string;
+    isTelebirr?: boolean;
     isProcessing?: boolean;
     onClose: () => void;
     onConfirm: (rejectionReason: string) => void;
@@ -17,6 +18,7 @@ export function PayoutRejectModal({
     open,
     providerName,
     amountLabel,
+    isTelebirr = false,
     isProcessing = false,
     onClose,
     onConfirm,
@@ -44,6 +46,12 @@ export function PayoutRejectModal({
             </DialogHeader>
 
             <DialogBody className="space-y-3 px-5 py-4">
+                {isTelebirr ? (
+                    <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-950">
+                        Confirm in Telebirr that this payout was not sent. Rejecting restores the debited amount to
+                        the provider wallet when it is still held.
+                    </p>
+                ) : null}
                 <label className="block text-sm font-medium text-gray-900" htmlFor="payout-rejection-reason">
                     Rejection reason
                 </label>

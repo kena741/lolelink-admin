@@ -48,10 +48,12 @@ import {
 	isDateInDashboardRange,
 	type DashboardRange,
 } from "@/lib/dashboard-range";
+import { isMissingPaymentMethodPayout } from "@/lib/payout-missing-payment-method";
 import {
-	isMissingPaymentMethodPayout,
-	type PayoutPaymentMethodDetails,
-} from "@/lib/payout-missing-payment-method";
+	isTelebirrWithdrawal,
+	toPayoutBankDetails,
+	type PayoutBankDetails,
+} from "@/lib/payout-telebirr";
 import { DashboardBarChart } from "@/components/admin/dashboard-bar-chart";
 import {
 	DashboardLineChart,
@@ -145,6 +147,14 @@ interface WithdrawalRow {
 	id: string;
 	providerId?: string | null;
 	paymentStatus?: string | null;
+	paymentMethodId?: string | null;
+	bankName?: string | null;
+	bankCode?: string | null;
+	accountNumber?: string | null;
+	holderName?: string | null;
+	swiftCode?: string | null;
+	branchCity?: string | null;
+	branchCountry?: string | null;
 	adminNote?: string | null;
 	paymentDate?: string | null;
 	createdDate?: string | null;
@@ -894,10 +904,7 @@ function DashboardContent() {
 					),
 				];
 
-				const methodsByProviderId: Record<
-					string,
-					PayoutPaymentMethodDetails | null
-				> = {};
+				const methodsByProviderId: Record<string, PayoutBankDetails | null> = {};
 				if (providerIds.length > 0) {
 					try {
 						const response = await adminFetch("/api/payout/provider-payment-methods",
@@ -908,7 +915,7 @@ function DashboardContent() {
 							},
 						);
 						const payload = (await response.json()) as {
-							data?: Record<string, PayoutPaymentMethodDetails | null>;
+							data?: Record<string, PayoutBankDetails | null>;
 						};
 						if (response.ok && payload.data) {
 							Object.assign(methodsByProviderId, payload.data);
@@ -958,10 +965,12 @@ function DashboardContent() {
 					const dateRef = row.paymentDate || row.createdDate;
 					if (!isDateInRange(dateRef)) return false;
 					const providerId = (row.providerId || "").trim();
-					return isMissingPaymentMethodPayout(
-						row.paymentStatus,
-						providerId ? methodsByProviderId[providerId] ?? null : null,
-					);
+					const fallback = providerId ? methodsByProviderId[providerId] ?? null : null;
+					return isMissingPaymentMethodPayout(row.paymentStatus, {
+						...(toPayoutBankDetails(row, fallback) ?? {}),
+						paymentMethodId: row.paymentMethodId ?? null,
+						isTelebirr: isTelebirrWithdrawal(row),
+					});
 				}).length;
 
 				const payoutCompletedToday = withdrawals.filter((row) => {

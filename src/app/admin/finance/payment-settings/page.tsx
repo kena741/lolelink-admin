@@ -20,6 +20,19 @@ interface ChapaFormValues {
     secretKey: string;
 }
 
+interface TelebirrFormValues {
+    name: string;
+    enable: boolean;
+    environment: string;
+    fabricAppId: string;
+    appSecret: string;
+    merchantAppId: string;
+    merchantCode: string;
+    privateKey: string;
+    baseUrl: string;
+    webBaseUrl: string;
+}
+
 interface ToastState {
     message: string;
     variant: 'success' | 'error';
@@ -34,6 +47,7 @@ const PaymentSettingsPage = () => {
     const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>({});
     const [toast, setToast] = useState<ToastState | null>(null);
     const [isSecretVisible, setIsSecretVisible] = useState(false);
+    const [isTelebirrSecretVisible, setIsTelebirrSecretVisible] = useState(false);
 
     const chapaValues: ChapaFormValues = {
         name: String(paymentSettings.chapa?.name || 'Chapa'),
@@ -43,6 +57,27 @@ const PaymentSettingsPage = () => {
         publicKey: String(paymentSettings.chapa?.publicKey || ''),
         secretKey: String(paymentSettings.chapa?.secretKey || ''),
     };
+
+    const telebirrValues: TelebirrFormValues = {
+        name: String(paymentSettings.telebirr?.name || 'Telebirr'),
+        // Matches zemen-web: Telebirr is enabled unless explicitly disabled.
+        enable: paymentSettings.telebirr?.enable !== false,
+        environment: String(paymentSettings.telebirr?.environment || 'production'),
+        fabricAppId: String(paymentSettings.telebirr?.fabricAppId || ''),
+        appSecret: String(paymentSettings.telebirr?.appSecret || ''),
+        merchantAppId: String(paymentSettings.telebirr?.merchantAppId || ''),
+        merchantCode: String(paymentSettings.telebirr?.merchantCode || ''),
+        privateKey: String(paymentSettings.telebirr?.privateKey || ''),
+        baseUrl: String(paymentSettings.telebirr?.baseUrl || ''),
+        webBaseUrl: String(paymentSettings.telebirr?.webBaseUrl || ''),
+    };
+    const telebirrEnvironmentOptions = ['production', 'test'];
+    if (
+        telebirrValues.environment &&
+        !telebirrEnvironmentOptions.includes(telebirrValues.environment)
+    ) {
+        telebirrEnvironmentOptions.push(telebirrValues.environment);
+    }
 
     useEffect(() => {
         dispatch(fetchSettings()).catch((err) => {
@@ -70,7 +105,7 @@ const PaymentSettingsPage = () => {
         setPaymentSettings(prev => ({
             ...prev,
             [provider]: {
-                ...prev[provider],
+                ...(prev[provider] ?? {}),
                 [key]: value,
             },
         }));
@@ -78,6 +113,10 @@ const PaymentSettingsPage = () => {
 
     const updateChapaField = (key: keyof ChapaFormValues, value: string | boolean) => {
         updatePaymentSetting('chapa', key, value);
+    };
+
+    const updateTelebirrField = (key: keyof TelebirrFormValues, value: string | boolean) => {
+        updatePaymentSetting('telebirr', key, value);
     };
 
     const handleSave = async () => {
@@ -280,48 +319,148 @@ const PaymentSettingsPage = () => {
 
                             {/* Telebirr */}
                             <div className="rounded-2xl bg-white/80 backdrop-blur-xl border border-white/20 shadow-xl p-6">
-                                <h3 className="text-lg font-bold text-gray-900 mb-4">Telebirr</h3>
+                                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                                    <h3 className="text-lg font-bold text-gray-900">Telebirr</h3>
+                                    <label className="flex items-center gap-2 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={telebirrValues.enable}
+                                            onChange={(e) => updateTelebirrField('enable', e.target.checked)}
+                                            className="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
+                                        />
+                                        <span className="text-sm font-medium text-gray-700">Enable</span>
+                                    </label>
+                                </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-700 mb-2">Name</label>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-name">
+                                            Name
+                                        </label>
                                         <input
+                                            id="telebirr-name"
                                             type="text"
-                                            value={paymentSettings.telebirr?.name || ''}
-                                            onChange={(e) => updatePaymentSetting('telebirr', 'name', e.target.value)}
+                                            value={telebirrValues.name}
+                                            onChange={(e) => updateTelebirrField('name', e.target.value)}
                                             className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
                                         />
                                     </div>
-                                    <div className="flex items-end gap-6">
-                                        <label className="flex items-center gap-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={Boolean(paymentSettings.telebirr?.enable)}
-                                                onChange={(e) => updatePaymentSetting('telebirr', 'enable', e.target.checked)}
-                                                className="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
-                                            />
-                                            <span className="text-sm font-medium text-gray-700">Enable</span>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-environment">
+                                            Environment
                                         </label>
-                                        <label className="flex items-center gap-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={Boolean(paymentSettings.telebirr?.isSandbox)}
-                                                onChange={(e) => updatePaymentSetting('telebirr', 'isSandbox', e.target.checked)}
-                                                className="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
-                                            />
-                                            <span className="text-sm font-medium text-gray-700">Sandbox</span>
-                                        </label>
+                                        <select
+                                            id="telebirr-environment"
+                                            value={telebirrValues.environment}
+                                            onChange={(e) => updateTelebirrField('environment', e.target.value)}
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        >
+                                            {telebirrEnvironmentOptions.map((option) => (
+                                                <option key={option} value={option}>
+                                                    {option}
+                                                </option>
+                                            ))}
+                                        </select>
                                     </div>
-                                    {paymentSettings.telebirr && Object.keys(paymentSettings.telebirr).filter(k => k !== 'name' && k !== 'enable' && k !== 'isSandbox').map((key) => (
-                                        <div key={key}>
-                                            <label className="block text-sm font-medium text-gray-700 mb-2 capitalize">{key}</label>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-fabric-app-id">
+                                            Fabric App ID
+                                        </label>
+                                        <input
+                                            id="telebirr-fabric-app-id"
+                                            type="text"
+                                            value={telebirrValues.fabricAppId}
+                                            onChange={(e) => updateTelebirrField('fabricAppId', e.target.value)}
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-app-secret">
+                                            App Secret
+                                        </label>
+                                        <div className="relative">
                                             <input
-                                                type="text"
-                                                value={String(paymentSettings.telebirr?.[key] || '')}
-                                                onChange={(e) => updatePaymentSetting('telebirr', key, e.target.value)}
-                                                className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                                id="telebirr-app-secret"
+                                                type={isTelebirrSecretVisible ? 'text' : 'password'}
+                                                value={telebirrValues.appSecret}
+                                                onChange={(e) => updateTelebirrField('appSecret', e.target.value)}
+                                                autoComplete="off"
+                                                className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 pr-10 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
                                             />
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsTelebirrSecretVisible((prev) => !prev)}
+                                                className="absolute inset-y-0 right-2 inline-flex items-center text-gray-500 hover:text-gray-700"
+                                                aria-label={isTelebirrSecretVisible ? 'Hide Telebirr secrets' : 'Show Telebirr secrets'}
+                                            >
+                                                {isTelebirrSecretVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                            </button>
                                         </div>
-                                    ))}
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-merchant-app-id">
+                                            Merchant App ID
+                                        </label>
+                                        <input
+                                            id="telebirr-merchant-app-id"
+                                            type="text"
+                                            value={telebirrValues.merchantAppId}
+                                            onChange={(e) => updateTelebirrField('merchantAppId', e.target.value)}
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-merchant-code">
+                                            Merchant Code
+                                        </label>
+                                        <input
+                                            id="telebirr-merchant-code"
+                                            type="text"
+                                            value={telebirrValues.merchantCode}
+                                            onChange={(e) => updateTelebirrField('merchantCode', e.target.value)}
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        />
+                                    </div>
+                                    <div className="md:col-span-2">
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-private-key">
+                                            Private Key
+                                        </label>
+                                        <textarea
+                                            id="telebirr-private-key"
+                                            value={telebirrValues.privateKey}
+                                            onChange={(e) => updateTelebirrField('privateKey', e.target.value)}
+                                            rows={4}
+                                            spellCheck={false}
+                                            autoComplete="off"
+                                            placeholder="PEM key or base64 DER key"
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 font-mono text-xs text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-base-url">
+                                            Base URL
+                                        </label>
+                                        <input
+                                            id="telebirr-base-url"
+                                            type="url"
+                                            value={telebirrValues.baseUrl}
+                                            onChange={(e) => updateTelebirrField('baseUrl', e.target.value)}
+                                            placeholder="Leave blank for environment default"
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2" htmlFor="telebirr-web-base-url">
+                                            Web Base URL
+                                        </label>
+                                        <input
+                                            id="telebirr-web-base-url"
+                                            type="url"
+                                            value={telebirrValues.webBaseUrl}
+                                            onChange={(e) => updateTelebirrField('webBaseUrl', e.target.value)}
+                                            placeholder="Leave blank for environment default"
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        />
+                                    </div>
                                 </div>
                             </div>
 

@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { adminFetch } from '@/lib/admin-api';
+import { normalizeTelebirrSettings, type TelebirrSettings } from '@/lib/telebirr-settings';
 
 export interface AppSettings {
     appColor?: string;
@@ -31,7 +32,7 @@ export interface PolicySettings {
 
 export interface PaymentSettings {
     chapa?: { name: string; enable: boolean; isActive?: boolean | number; [key: string]: string | boolean | number | undefined };
-    telebirr?: { name: string; enable?: boolean; isSandbox?: boolean; annld?: string; [key: string]: string | boolean | number | undefined };
+    telebirr?: TelebirrSettings;
     wallet?: { name: string; enable?: boolean; [key: string]: string | boolean | number | undefined };
     flutterWave?: { name: string; isActive?: boolean; isSandBox?: boolean; publicKey?: string; [key: string]: string | boolean | number | undefined };
 }
@@ -205,18 +206,8 @@ function toFlutterWaveSettings(value: unknown): PaymentSettings['flutterWave'] |
 }
 
 export function toTelebirrSettings(value: unknown): PaymentSettings['telebirr'] | undefined {
-    const objectValue = parseObjectValue(value);
-    if (Object.keys(objectValue).length === 0)
-        return undefined;
-    const name = typeof objectValue.name === 'string' && objectValue.name.trim().length > 0
-        ? objectValue.name
-        : 'Telebirr';
-    return {
-        ...objectValue,
-        name,
-        enable: coerceBoolean(objectValue.enable),
-        isSandbox: coerceBoolean(objectValue.isSandbox),
-    };
+    return normalizeTelebirrSettings(value);
+}
 }
 
 function toWalletSettings(value: unknown): PaymentSettings['wallet'] | undefined {

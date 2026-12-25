@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { createHash } from 'crypto';
 import {
     ensureAdminBookerWalletFloor,
     isAdminBookerBooking,
 } from '@/lib/admin-booker-customer';
+import { refundTelebirrBookingPayments } from '@/lib/booking-telebirr-refund';
 import { BOOKING_PAYMENT_STATUS } from '@/lib/booking-status';
 import {
     customerBookingFundsHeld,
@@ -457,16 +459,40 @@ export function rejectRefundNote(bookingId: string): string {
     return `Order #${bookingId.slice(0, 6)} reject refund`;
 }
 
+/** Stable UUID so a second refund attempt hits the ledger primary key. */
+function claimUuid(seed: string): string {
+    const h = createHash('sha256').update(seed).digest('hex');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+function isDuplicateTxError(error: { code?: string | null; message?: string | null }): boolean {
+    return (
+        error.code === '23505' ||
+        String(error.message ?? '')
+            .toLowerCase()
+            .includes('duplicate')
+    );
+}
+
 /**
- * Credits customer wallet for held booking payment when admin rejects.
- * Idempotent when no net held amount remains.
+ * Refunds a held booking payment when admin rejects. Telebirr payments are
+ * refunded through the gateway first; any remainder is credited to the
+ * customer wallet. A `booking-refund:{id}` ledger row claims the refund before
+ * moving money so concurrent retries cannot refund twice.
  */
 export async function refundCustomerForRejectedBooking(
     admin: SupabaseClient,
     bookingId: string
 ): Promise<
-    | { ok: true; skipped: true; reason: 'nothing_to_refund' | 'no_customer' }
-    | { ok: true; skipped: false; amount: number; walletAmount: number }
+    | { ok: true; skipped: true; reason: 'nothing_to_refund' | 'no_customer' | 'already_refunded' }
+    | {
+          ok: true;
+          skipped: false;
+          amount: number;
+          walletAmount: number;
+          method: 'wallet' | 'telebirr' | 'none';
+          telebirrRefunded: number;
+      }
     | { ok: false; error: string; status: number }
 > {
     const id = bookingId.trim();
@@ -484,6 +510,19 @@ export async function refundCustomerForRejectedBooking(
     const booking = bookingRaw as BookingRow & { paymentType?: string | null };
     const customerId = (booking.customer_id ?? '').trim();
     if (!customerId) return { ok: true, skipped: true, reason: 'no_customer' };
+
+    const claimTransactionId = `booking-refund:${id}`;
+    const { data: existingClaimRows, error: claimLookupError } = await admin
+        .from('wallet_transaction')
+        .select('id')
+        .eq('transactionId', claimTransactionId)
+        .eq('type', 'customer')
+        .eq('isCredit', true)
+        .limit(1);
+    if (claimLookupError) return { ok: false, error: claimLookupError.message, status: 500 };
+    if ((existingClaimRows ?? []).length > 0) {
+        return { ok: true, skipped: true, reason: 'already_refunded' };
+    }
 
     const authUser = await resolveCustomerAuthUserId(admin, customerId);
     if (!authUser.ok) {
@@ -520,17 +559,20 @@ export async function refundCustomerForRejectedBooking(
     if (!customerRaw) return { ok: false, error: 'Customer not found', status: 404 };
 
     const currentWallet = parseAmount((customerRaw as { wallet_amount?: string | number }).wallet_amount);
-    const nextWallet = Math.round((currentWallet + refundAmount) * 100) / 100;
     const now = new Date().toISOString();
-    const paymentType = (booking.paymentType ?? 'wallet').toString();
+    const paymentType = (booking.paymentType ?? 'wallet').toString().trim() || 'wallet';
+    const note = rejectRefundNote(id);
+    const claimId = claimUuid(claimTransactionId);
 
-    const { error: insertError } = await admin.from('wallet_transaction').insert({
+    // Claim the refund before any gateway refund or wallet credit.
+    const { error: claimInsertError } = await admin.from('wallet_transaction').insert({
+        id: claimId,
         amount: refundAmount.toFixed(2),
         createdDate: now,
         isCredit: true,
-        note: rejectRefundNote(id),
+        note: `${note} (refund processing)`,
         paymentType,
-        transactionId: id,
+        transactionId: claimTransactionId,
         type: 'customer',
         ...walletTransactionProfileColumns({
             type: 'customer',
@@ -538,17 +580,102 @@ export async function refundCustomerForRejectedBooking(
             customerId,
         }),
     });
+    if (claimInsertError) {
+        if (isDuplicateTxError(claimInsertError)) {
+            return { ok: true, skipped: true, reason: 'already_refunded' };
+        }
+        return { ok: false, error: claimInsertError.message, status: 500 };
+    }
 
-    if (insertError) return { ok: false, error: insertError.message, status: 500 };
+    let telebirrRefunded = 0;
+    try {
+        const gateway = await refundTelebirrBookingPayments({
+            admin,
+            bookingId: id,
+            amount: refundAmount,
+            reason: note,
+        });
+        telebirrRefunded = gateway.refunded;
+        if (
+            gateway.error &&
+            telebirrRefunded <= 0 &&
+            gateway.error !== 'No Telebirr payment reference'
+        ) {
+            console.warn('Telebirr refund failed; crediting customer wallet', {
+                bookingId: id,
+                error: gateway.error,
+            });
+        }
+    } catch (error: unknown) {
+        console.warn('Telebirr refund failed; crediting customer wallet', {
+            bookingId: id,
+            error: error instanceof Error ? error.message : String(error),
+        });
+    }
 
-    const { error: walletUpdateError } = await admin
-        .from('customer')
-        .update({ wallet_amount: nextWallet.toFixed(2) })
-        .eq('id', customerId);
+    const walletCredit = Math.max(0, Math.round((refundAmount - telebirrRefunded) * 100) / 100);
+    const method: 'wallet' | 'telebirr' | 'none' =
+        walletCredit > 0 ? 'wallet' : telebirrRefunded > 0 ? 'telebirr' : 'none';
+    let nextWallet = currentWallet;
 
-    if (walletUpdateError) return { ok: false, error: walletUpdateError.message, status: 500 };
+    if (walletCredit > 0) {
+        nextWallet = Math.round((currentWallet + walletCredit) * 100) / 100;
+        const { error: walletUpdateError } = await admin
+            .from('customer')
+            .update({ wallet_amount: nextWallet.toFixed(2) })
+            .eq('id', customerId);
 
-    return { ok: true, skipped: false, amount: refundAmount, walletAmount: nextWallet };
+        if (walletUpdateError) {
+            if (telebirrRefunded <= 0) {
+                // Release the claim so a later request can retry the wallet credit.
+                await admin.from('wallet_transaction').delete().eq('id', claimId);
+            } else {
+                await admin
+                    .from('wallet_transaction')
+                    .update({
+                        amount: telebirrRefunded.toFixed(2),
+                        paymentType: 'telebirr',
+                        note: `${note} (Telebirr part refunded; wallet credit failed: ${walletUpdateError.message})`,
+                    })
+                    .eq('id', claimId);
+            }
+            return {
+                ok: false,
+                error: 'Refund recorded but wallet update failed. Contact support.',
+                status: 500,
+            };
+        }
+    }
+
+    const ledgerNote =
+        telebirrRefunded > 0 && walletCredit <= 0
+            ? `${note} (refunded to Telebirr)`
+            : telebirrRefunded > 0
+              ? `${note} (${telebirrRefunded.toFixed(2)} ETB to Telebirr, ${walletCredit.toFixed(2)} ETB to wallet)`
+              : note;
+    const { error: ledgerUpdateError } = await admin
+        .from('wallet_transaction')
+        .update({
+            amount: (walletCredit > 0 ? walletCredit : refundAmount).toFixed(2),
+            paymentType: telebirrRefunded > 0 && walletCredit <= 0 ? 'telebirr' : paymentType,
+            note: ledgerNote,
+        })
+        .eq('id', claimId);
+    if (ledgerUpdateError) {
+        console.error('Booking refund ledger note update failed', {
+            bookingId: id,
+            error: ledgerUpdateError.message,
+        });
+    }
+
+    return {
+        ok: true,
+        skipped: false,
+        amount: refundAmount,
+        walletAmount: nextWallet,
+        method,
+        telebirrRefunded,
+    };
 }
 
 interface ProviderRow {

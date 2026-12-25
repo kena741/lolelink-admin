@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireAdminPermission } from '@/lib/admin-auth';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
+import { isTelebirrWithdrawal } from '@/lib/payout-telebirr';
 import { deductProviderWalletForWithdrawal } from '@/lib/withdrawal-wallet-side-effects';
 import { logAdminActivity } from '@/lib/admin-activity-log';
 import {
@@ -140,11 +141,21 @@ export async function POST(request: Request) {
 
         const { data: withdrawal, error: withdrawalError } = await supabaseAdmin
             .from('withdrawal_history')
-            .select('id, providerId, amount, adminNote, paymentStatus')
+            .select('id, providerId, amount, adminNote, paymentStatus, paymentMethodId, bankName')
             .eq('id', withdrawalId)
             .maybeSingle();
         if (withdrawalError || !withdrawal)
             return NextResponse.json({ error: 'Withdrawal request not found' }, { status: 404 });
+
+        if (isTelebirrWithdrawal(withdrawal as { paymentMethodId?: string | null; bankName?: string | null })) {
+            return NextResponse.json(
+                {
+                    error:
+                        'Telebirr withdrawals cannot be verified through Chapa. Confirm the Telebirr payout from the payout request instead.',
+                },
+                { status: 400 }
+            );
+        }
 
         const adminNote = normalizeText((withdrawal as { adminNote?: string | null }).adminNote || '');
         const reference = extractReference(adminNote);

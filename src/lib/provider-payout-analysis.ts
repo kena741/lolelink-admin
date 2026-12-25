@@ -124,7 +124,11 @@ function isJobPayoutCredit(note: string): boolean {
 }
 
 function isWithdrawalDebit(note: string): boolean {
-    return note.toLowerCase().includes('withdrawal payout');
+    const normalized = note.trim().toLowerCase();
+    return (
+        normalized.includes('withdrawal payout') ||
+        /^telebirr payout\b/.test(normalized)
+    );
 }
 
 function isDeclineFeeDebit(note: string): boolean {
@@ -186,12 +190,12 @@ function resolveRisk(
         if (hasError) {
             return {
                 risk: 'review',
-                riskLabel: 'Transfer submitted — verify with Chapa to complete payout',
+                riskLabel: 'Transfer submitted — verify the transfer to complete payout',
             };
         }
         return {
             risk: 'review',
-            riskLabel: 'Transfer submitted — awaiting Chapa confirmation',
+            riskLabel: 'Transfer submitted — awaiting confirmation',
         };
     }
 
@@ -221,7 +225,7 @@ function resolveReviewMode(
     if (normalized === 'completed' || normalized === 'rejected') {
         return 'historical';
     }
-    if (normalized === 'approved' && hasTransferStarted) {
+    if ((normalized === 'approved' || normalized === 'pending') && hasTransferStarted) {
         return 'transfer_pending';
     }
     return 'active';
@@ -465,7 +469,7 @@ export function analyzeProviderPayoutWallet(input: {
             id: 'request-exceeds-defensible',
             severity: 'info',
             label: 'Request exceeded defensible balance when transfer was sent',
-            detail: `You approved ETB ${requestedWithdrawalAmount.toFixed(2)} even though defensible balance was ETB ${defensibleBalance.toFixed(2)}. Verify the Chapa transfer to finish.`,
+            detail: `You approved ETB ${requestedWithdrawalAmount.toFixed(2)} even though defensible balance was ETB ${defensibleBalance.toFixed(2)}. Verify the transfer to finish.`,
             amount: requestedWithdrawalAmount,
         });
     }

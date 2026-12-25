@@ -32,6 +32,10 @@ interface PayoutWalletAnalysisSheetProps {
     paymentDate?: string | null;
     rejectionReason?: string | null;
     hasChapaTransferStarted?: boolean;
+    isTelebirr?: boolean;
+    isTelebirrUnknown?: boolean;
+    isTelebirrWalletRestored?: boolean;
+    isTelebirrNeedsRestore?: boolean;
     isProcessing?: boolean;
     onApprove?: () => void;
     onReject?: () => void;
@@ -126,6 +130,10 @@ export function PayoutWalletAnalysisSheet({
     paymentDate,
     rejectionReason,
     hasChapaTransferStarted = false,
+    isTelebirr = false,
+    isTelebirrUnknown = false,
+    isTelebirrWalletRestored = false,
+    isTelebirrNeedsRestore = false,
     isProcessing = false,
     onApprove,
     onReject,
@@ -135,10 +143,22 @@ export function PayoutWalletAnalysisSheet({
     const risk = analysis ? riskStyles(analysis.risk) : null;
     const RiskIcon = risk?.icon ?? Loader2;
     const normalizedStatus = (paymentStatus || '').trim().toLowerCase();
-    const statusDisplay = getPayoutStatusLabel(normalizedStatus, hasChapaTransferStarted);
-    const showPendingActions = normalizedStatus === 'pending' && onApprove && onReject;
-    const showSendAction = normalizedStatus === 'approved' && !hasChapaTransferStarted && onSend;
-    const showVerifyAction = normalizedStatus === 'approved' && hasChapaTransferStarted && onVerifyTransfer;
+    const statusDisplay = getPayoutStatusLabel(normalizedStatus, hasChapaTransferStarted, {
+        isTelebirr,
+        isTelebirrUnknown,
+        isTelebirrWalletRestored,
+    });
+    const showRestoreAction =
+        isTelebirr && normalizedStatus === 'rejected' && isTelebirrNeedsRestore && Boolean(onReject);
+    const showResolutionActions =
+        ((normalizedStatus === 'pending' || (isTelebirr && normalizedStatus === 'approved')) &&
+            onApprove &&
+            onReject) ||
+        showRestoreAction;
+    const showSendAction =
+        normalizedStatus === 'approved' && !isTelebirr && !hasChapaTransferStarted && onSend;
+    const showVerifyAction =
+        normalizedStatus === 'approved' && !isTelebirr && hasChapaTransferStarted && onVerifyTransfer;
     const requiresRiskReview =
         analysis?.reviewMode === 'active' && (analysis.risk === 'high' || analysis.risk === 'review');
     const isHistoricalRequest = normalizedStatus === 'completed' || normalizedStatus === 'rejected';
@@ -192,9 +212,34 @@ export function PayoutWalletAnalysisSheet({
                                     This payout has been completed. The wallet snapshot below is for audit only — you do not need to approve or send again.
                                 </p>
                             ) : null}
-                            {normalizedStatus === 'approved' && hasChapaTransferStarted ? (
+                            {normalizedStatus === 'approved' && hasChapaTransferStarted && !isTelebirr ? (
                                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
                                     Chapa transfer was already submitted for this request. Use verify transfer to mark it completed and debit the provider wallet.
+                                </p>
+                            ) : null}
+                            {isTelebirr && isTelebirrUnknown ? (
+                                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+                                    Telebirr payout result is unknown. Check Telebirr for the payout order before confirming paid. If it was not sent, reject this request to restore the provider wallet.
+                                </p>
+                            ) : null}
+                            {isTelebirr &&
+                            isTelebirrWalletRestored &&
+                            (normalizedStatus === 'pending' || normalizedStatus === 'approved') ? (
+                                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+                                    Telebirr payout failed and the provider wallet was already restored. Reject this request to clean up the stale debit ledger; do not confirm paid.
+                                </p>
+                            ) : null}
+                            {showRestoreAction ? (
+                                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+                                    This rejected Telebirr payout may still hold the provider&apos;s debited funds. Restore the wallet to return the held amount to the provider.
+                                </p>
+                            ) : null}
+                            {isTelebirr &&
+                            !isTelebirrUnknown &&
+                            !isTelebirrWalletRestored &&
+                            (normalizedStatus === 'pending' || normalizedStatus === 'approved') ? (
+                                <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-950">
+                                    Telebirr payouts are sent from the provider app. Confirm paid only after verifying the transfer in Telebirr; reject if it was not sent.
                                 </p>
                             ) : null}
                             {normalizedStatus === 'rejected' && rejectionReason?.trim() ? (
@@ -205,6 +250,8 @@ export function PayoutWalletAnalysisSheet({
                             ) : null}
                             {bankDetails ? (
                                 <BankSummary bankDetails={bankDetails} />
+                            ) : isTelebirr ? (
+                                <p className="text-sm text-rose-700">No Telebirr phone number on this payout request.</p>
                             ) : (
                                 <p className="text-sm text-rose-700">No bank details on this payout request.</p>
                             )}
@@ -353,7 +400,7 @@ export function PayoutWalletAnalysisSheet({
                     </div>
                 )}
             </SheetBody>
-            {showPendingActions ? (
+            {showResolutionActions ? (
                 <SheetFooter className="justify-end gap-2">
                     <button
                         type="button"
@@ -362,17 +409,19 @@ export function PayoutWalletAnalysisSheet({
                         className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-destructive/40 bg-white px-4 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-                        Reject
+                        {showRestoreAction ? 'Restore wallet' : 'Reject'}
                     </button>
-                    <button
-                        type="button"
-                        onClick={onApprove}
-                        disabled={isProcessing}
-                        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-primary bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                        {requiresRiskReview ? 'Review & allow' : 'Allow'}
-                    </button>
+                    {!isTelebirrWalletRestored && !showRestoreAction ? (
+                        <button
+                            type="button"
+                            onClick={onApprove}
+                            disabled={isProcessing}
+                            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-primary bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                            {isTelebirr ? 'Confirm paid' : requiresRiskReview ? 'Review & allow' : 'Allow'}
+                        </button>
+                    ) : null}
                 </SheetFooter>
             ) : null}
             {showSendAction ? (

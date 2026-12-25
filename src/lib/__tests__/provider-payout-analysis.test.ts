@@ -317,4 +317,79 @@ describe('analyzeProviderPayoutWallet', () => {
         expect(analysis.planMinimumRetainedBalance).toBeNull();
         expect(analysis.findings.some((item) => item.id === 'request-breaches-plan-floor')).toBe(false);
     });
+
+    it('classifies Telebirr payout debits as withdrawals, not other debits', () => {
+        const analysis = analyzeProviderPayoutWallet({
+            providerId: 'provider-1',
+            providerName: 'Telebirr Provider',
+            providerEmail: 'telebirr@example.com',
+            providerUserId: 'provider-1',
+            storedWalletAmount: 0,
+            walletTransactions: [
+                {
+                    id: '1',
+                    amount: '100',
+                    isCredit: true,
+                    note: 'Service listing plan activation (Chapa, net after fee)',
+                    paymentType: 'chapa',
+                    transactionId: 'activation-1',
+                    createdDate: '2026-07-01T08:00:00Z',
+                },
+                {
+                    id: '2',
+                    amount: '100',
+                    isCredit: false,
+                    note: 'Telebirr payout (6b1f7a1e-3c55-4f09-9a0c-77f8e5a1c222)',
+                    paymentType: 'telebirr',
+                    transactionId: 'withdrawal:6b1f7a1e-3c55-4f09-9a0c-77f8e5a1c222',
+                    createdDate: '2026-07-02T08:00:00Z',
+                },
+            ],
+            bookings: [],
+            customers: [],
+            customerWalletCredits: [],
+        });
+
+        expect(analysis.breakdown.withdrawals).toBe(100);
+        expect(analysis.breakdown.otherDebits).toBe(0);
+        expect(analysis.transactions.find((tx) => tx.id === '2')?.category).toBe('withdrawal');
+    });
+
+    it('treats pending Telebirr payout with unknown result as transfer_pending', () => {
+        const analysis = analyzeProviderPayoutWallet({
+            providerId: 'provider-1',
+            providerName: 'Unknown Telebirr',
+            providerEmail: 'unknown@example.com',
+            providerUserId: 'provider-1',
+            storedWalletAmount: 0,
+            requestedWithdrawalAmount: 100,
+            withdrawalStatus: 'pending',
+            hasTransferStarted: true,
+            walletTransactions: [
+                {
+                    id: '1',
+                    amount: '100',
+                    isCredit: true,
+                    note: 'Service listing plan activation (Chapa, net after fee)',
+                    paymentType: 'chapa',
+                    transactionId: 'activation-1',
+                    createdDate: '2026-07-01T08:00:00Z',
+                },
+                {
+                    id: '2',
+                    amount: '100',
+                    isCredit: false,
+                    note: 'Telebirr payout (6b1f7a1e-3c55-4f09-9a0c-77f8e5a1c222)',
+                    paymentType: 'telebirr',
+                    transactionId: 'withdrawal:6b1f7a1e-3c55-4f09-9a0c-77f8e5a1c222',
+                    createdDate: '2026-07-02T08:00:00Z',
+                },
+            ],
+            bookings: [],
+            customers: [],
+            customerWalletCredits: [],
+        });
+
+        expect(analysis.reviewMode).toBe('transfer_pending');
+    });
 });

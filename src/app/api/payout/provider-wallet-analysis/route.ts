@@ -11,12 +11,14 @@ import { readAuthUserId } from '@/lib/wallet-transaction-user';
 
 export const runtime = 'nodejs';
 
-function hasChapaTransferStarted(adminNote: string): boolean {
-    const note = adminNote.toLowerCase();
+function hasTransferStarted(adminNote: string): boolean {
+    const note = adminNote.trim().toLowerCase();
     return (
         note.includes('chapa transfer sent.')
         || note.includes('chapa transfer reference:')
         || note.includes('reference=')
+        || note.includes('payout result unknown')
+        || note.startsWith('telebirr payout')
     );
 }
 
@@ -141,7 +143,9 @@ export async function GET(request: Request) {
             supabaseAdmin
                 .from('wallet_transaction')
                 .select('id, amount, isCredit, note, paymentType, transactionId, createdDate')
-                .eq('userId', providerAuthUserId)
+                // Provider-app rows use the provider profile id for userId while
+                // admin-created rows use the provider auth user id.
+                .in('userId', [...new Set([providerAuthUserId, providerId])])
                 .order('createdDate', { ascending: false }),
             supabaseAdmin
                 .from('booked_service')
@@ -189,7 +193,7 @@ export async function GET(request: Request) {
                 typeof (withdrawal as { paymentStatus?: string }).paymentStatus === 'string'
                     ? (withdrawal as { paymentStatus: string }).paymentStatus
                     : null;
-            transferStarted = hasChapaTransferStarted(
+            transferStarted = hasTransferStarted(
                 typeof (withdrawal as { adminNote?: string | null }).adminNote === 'string'
                     ? (withdrawal as { adminNote: string }).adminNote
                     : ''

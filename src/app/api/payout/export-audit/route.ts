@@ -4,6 +4,7 @@ import {
     parseDashboardRange,
 } from '@/lib/dashboard-range';
 import { isMissingPaymentMethodPayout } from '@/lib/payout-missing-payment-method';
+import { isTelebirrWithdrawal, toPayoutBankDetails } from '@/lib/payout-telebirr';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 import { requireAdminPermission } from '@/lib/admin-auth';
 
@@ -14,6 +15,12 @@ interface WithdrawalRow {
     providerId?: string | null;
     amount?: string | null;
     paymentStatus?: string | null;
+    paymentMethodId?: string | null;
+    bankName?: string | null;
+    bankCode?: string | null;
+    accountNumber?: string | null;
+    holderName?: string | null;
+    swiftCode?: string | null;
     note?: string | null;
     adminNote?: string | null;
     createdDate?: string | null;
@@ -80,7 +87,9 @@ export async function GET(request: Request) {
 
         const { data, error } = await supabaseAdmin
             .from('withdrawal_history')
-            .select('id, providerId, amount, paymentStatus, note, adminNote, createdDate, paymentDate')
+            .select(
+                'id, providerId, amount, paymentStatus, paymentMethodId, bankName, bankCode, accountNumber, holderName, swiftCode, note, adminNote, createdDate, paymentDate'
+            )
             .order('createdDate', { ascending: false });
         if (error)
             return NextResponse.json({ error: error.message || 'Failed to load payout audit' }, { status: 500 });
@@ -126,6 +135,17 @@ export async function GET(request: Request) {
             });
         }
 
+        const resolveRowMethod = (row: WithdrawalRow) => {
+            const providerId = normalizeText(row.providerId);
+            const fallback = providerId ? methodsByProviderId[providerId] ?? null : null;
+            const destination = toPayoutBankDetails(row, fallback);
+            return {
+                paymentMethodId: row.paymentMethodId ?? null,
+                isTelebirr: isTelebirrWithdrawal(row),
+                ...(destination ?? {}),
+            };
+        };
+
         const filteredRows = rows.filter((row) => {
             const status = normalizeText(row.paymentStatus).toLowerCase();
             const note = normalizeText(row.adminNote).toLowerCase();
@@ -137,13 +157,7 @@ export async function GET(request: Request) {
             if (segment === 'failed_rejected')
                 return status === 'rejected' && inRange;
             if (segment === 'missing_payment_method') {
-                const providerId = normalizeText(row.providerId);
-                return (
-                    isMissingPaymentMethodPayout(
-                        row.paymentStatus,
-                        providerId ? methodsByProviderId[providerId] ?? null : null
-                    ) && inRange
-                );
+                return isMissingPaymentMethodPayout(row.paymentStatus, resolveRowMethod(row)) && inRange;
             }
             if (segment === 'completed_today')
                 return status === 'completed' && isToday(row.paymentDate);
@@ -155,6 +169,7 @@ export async function GET(request: Request) {
             'provider_id',
             'amount',
             'payment_status',
+            'payment_method',
             'created_date',
             'payment_date',
             'note',
@@ -162,18 +177,22 @@ export async function GET(request: Request) {
         ];
         const lines = [
             header.map(toCsvField).join(','),
-            ...filteredRows.map((row) =>
-                [
+            ...filteredRows.map((row) => {
+                // Classify from the withdrawal row itself; provider fallback bank
+                // details may be Telebirr for legacy Chapa rows.
+                const paymentMethod = isTelebirrWithdrawal(row) ? 'telebirr' : 'chapa';
+                return [
                     row.id,
                     row.providerId,
                     row.amount,
                     row.paymentStatus,
+                    paymentMethod,
                     row.createdDate,
                     row.paymentDate,
                     row.note,
                     row.adminNote,
-                ].map(toCsvField).join(',')
-            ),
+                ].map(toCsvField).join(',');
+            }),
         ];
         const csv = lines.join('\n');
         const filename = `payout-audit-${segment || 'all'}-${new Date().toISOString().slice(0, 10)}.csv`;

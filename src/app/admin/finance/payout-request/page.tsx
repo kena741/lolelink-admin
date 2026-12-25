@@ -15,7 +15,7 @@ import { AdminDataTableEmpty, AdminPersonCell, AdminStatusBadge, AdminTableShell
 import { RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { fetchPayoutRequests, approvePayoutRequest, rejectPayoutRequest, sendPayoutViaChapa, PayoutRequest } from '@/features/payout/payoutSlice';
+import { fetchPayoutRequests, approvePayoutRequest, rejectPayoutRequest, completePayoutRequest, sendPayoutViaChapa, PayoutRequest } from '@/features/payout/payoutSlice';
 import type { ProviderPayoutAnalysis } from '@/lib/provider-payout-analysis';
 import { PayoutWalletAnalysisSheet } from '@/app/admin/finance/payout-request/PayoutWalletAnalysisSheet';
 import { PayoutRiskReviewModal } from '@/app/admin/finance/payout-request/PayoutRiskReviewModal';
@@ -35,6 +35,13 @@ import {
     type DashboardRange,
 } from '@/lib/dashboard-range';
 import { isMissingPaymentMethodPayout } from '@/lib/payout-missing-payment-method';
+import {
+    hasChapaTransferStartedNote,
+    isTelebirrPayoutUnknown,
+    isTelebirrRejectedNeedingRestore,
+    isTelebirrWalletAlreadyRestoredNote,
+    isTelebirrWithdrawal,
+} from '@/lib/payout-telebirr';
 import { calculateWithdrawalPayoutBreakdown } from '@/lib/withdrawal-payout';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AdminListPagination } from '@/components/admin/AdminListPagination';
@@ -233,7 +240,33 @@ function PayoutRequestPageContent() {
         await completePayoutAction(request, action);
     }
 
+    const handleConfirmTelebirrPaid = async (request: PayoutRequest) => {
+        if (!canWriteFinance) return;
+        const providerName = sanitizeDisplayText(request.provider_name, 'this provider');
+        const confirmed = window.confirm(
+            `Confirm Telebirr payout of ${formatCurrency(request.amount)} to ${providerName} was sent? This marks the request paid. If it was not sent, reject it instead so the wallet is restored.`
+        );
+        if (!confirmed) return;
+        setProcessingId(request.id);
+        try {
+            await dispatch(completePayoutRequest({ id: request.id })).unwrap();
+            dispatch(fetchPayoutRequests());
+            if (walletAnalysisRequest?.id === request.id) {
+                handleCloseWalletAnalysis();
+            }
+        } catch (err) {
+            console.error('Failed to confirm Telebirr payout:', err);
+            window.alert(err instanceof Error ? err.message : 'Failed to confirm Telebirr payout');
+        } finally {
+            setProcessingId(null);
+        }
+    };
+
     const handleApprove = async (request: PayoutRequest) => {
+        if (isTelebirrWithdrawal(request)) {
+            await handleConfirmTelebirrPaid(request);
+            return;
+        }
         await beginPayoutAction(request, 'approve');
     };
 
@@ -268,6 +301,12 @@ function PayoutRequestPageContent() {
     const handleConfirmSendWithChapa = async () => {
         if (!confirmingRequest) return;
         const request = confirmingRequest;
+        if (isTelebirrWithdrawal(request)) {
+            setConfirmingRequest(null);
+            setModalValidationError(null);
+            window.alert('Telebirr withdrawals cannot be sent via Chapa.');
+            return;
+        }
         const resolvedBankCode = (request.bankDetails?.bankCode || request.bankDetails?.swiftCode || '').trim();
         const missingFields = [
             !request.bankDetails?.holderName?.trim() ? 'Account Holder' : '',
@@ -335,6 +374,9 @@ function PayoutRequestPageContent() {
             .filter((request) => {
                 const status = (request.paymentStatus || '').toLowerCase();
                 if (status !== 'approved') return false;
+                if (isTelebirrWithdrawal(request)) {
+                    return false;
+                }
                 const note = (request.adminNote || '').toLowerCase();
                 return note.includes('reference=');
             })
@@ -415,7 +457,13 @@ function PayoutRequestPageContent() {
         if (segment === 'failed_rejected')
             return status === 'rejected' && inRange;
         if (segment === 'missing_payment_method')
-            return isMissingPaymentMethodPayout(request.paymentStatus, request.bankDetails) && inRange;
+            return (
+                isMissingPaymentMethodPayout(request.paymentStatus, {
+                    ...(request.bankDetails ?? {}),
+                    paymentMethodId: request.paymentMethodId ?? null,
+                    isTelebirr: isTelebirrWithdrawal(request),
+                }) && inRange
+            );
         if (segment === 'completed_today')
             return status === 'completed' && isToday(request.paymentDate);
 
@@ -583,10 +631,17 @@ function PayoutRequestPageContent() {
                                                 paginatedRequests.map((request) => {
                                                     const isProcessing = processingId === request.id;
                                                     const normalizedPaymentStatus = request.paymentStatus.toLowerCase();
-                                                    const hasChapaTransferStarted = Boolean(
-                                                        (request.adminNote || '').toLowerCase().includes('chapa transfer sent.') ||
-                                                        (request.adminNote || '').toLowerCase().includes('chapa transfer reference:') ||
-                                                        (request.adminNote || '').toLowerCase().includes('reference=')
+                                                    const isTelebirr = isTelebirrWithdrawal(request);
+                                                    const isTelebirrUnknown =
+                                                        isTelebirr && isTelebirrPayoutUnknown(request.adminNote);
+                                                    const isTelebirrWalletRestored =
+                                                        isTelebirr &&
+                                                        isTelebirrWalletAlreadyRestoredNote(request.adminNote);
+                                                    const isTelebirrNeedsRestore =
+                                                        isTelebirrRejectedNeedingRestore(request);
+                                                    const hasChapaTransferStarted = hasChapaTransferStartedNote(
+                                                        request.adminNote,
+                                                        request
                                                     );
                                                     const providerName = sanitizeDisplayText(
                                                         request.provider_name,
@@ -624,7 +679,12 @@ function PayoutRequestPageContent() {
                                                                 {(() => {
                                                                     const statusDisplay = getPayoutStatusLabel(
                                                                         normalizedPaymentStatus,
-                                                                        hasChapaTransferStarted
+                                                                        hasChapaTransferStarted,
+                                                                        {
+                                                                            isTelebirr,
+                                                                            isTelebirrUnknown,
+                                                                            isTelebirrWalletRestored,
+                                                                        }
                                                                     );
                                                                     return (
                                                                         <AdminStatusBadge tone={statusDisplay.tone}>
@@ -637,12 +697,16 @@ function PayoutRequestPageContent() {
                                                                 {request.bankDetails ? (
                                                                     <div className="min-w-0 text-xs leading-relaxed">
                                                                         <p className="truncate font-semibold text-gray-900">
-                                                                            {request.bankDetails.bankName || 'Bank not set'}
+                                                                            {isTelebirr
+                                                                                ? 'Telebirr'
+                                                                                : request.bankDetails.bankName || 'Bank not set'}
                                                                         </p>
                                                                         <p className="font-mono text-gray-600">
                                                                             {maskAccountNumber(request.bankDetails.accountNumber)}
                                                                         </p>
                                                                     </div>
+                                                                ) : isTelebirr ? (
+                                                                    <AdminStatusBadge tone="warning">Telebirr</AdminStatusBadge>
                                                                 ) : (
                                                                     <AdminStatusBadge tone="danger">Missing bank</AdminStatusBadge>
                                                                 )}
@@ -670,6 +734,9 @@ function PayoutRequestPageContent() {
                                                                     <PayoutRequestActions
                                                                         paymentStatus={normalizedPaymentStatus}
                                                                         hasChapaTransferStarted={hasChapaTransferStarted}
+                                                                        isTelebirr={isTelebirr}
+                                                                        isTelebirrWalletRestored={isTelebirrWalletRestored}
+                                                                        isTelebirrNeedsRestore={isTelebirrNeedsRestore}
                                                                         isProcessing={isProcessing}
                                                                         onApprove={() => handleApprove(request)}
                                                                         onReject={() => handleReject(request)}
@@ -713,17 +780,29 @@ function PayoutRequestPageContent() {
                             rejectionReason={walletAnalysisRequest?.rejectionReason}
                             hasChapaTransferStarted={
                                 walletAnalysisRequest
-                                    ? Boolean(
-                                          (walletAnalysisRequest.adminNote || '')
-                                              .toLowerCase()
-                                              .includes('chapa transfer sent.') ||
-                                              (walletAnalysisRequest.adminNote || '')
-                                                  .toLowerCase()
-                                                  .includes('chapa transfer reference:') ||
-                                              (walletAnalysisRequest.adminNote || '')
-                                                  .toLowerCase()
-                                                  .includes('reference=')
-                                      )
+                                    ? hasChapaTransferStartedNote(walletAnalysisRequest.adminNote, walletAnalysisRequest)
+                                    : false
+                            }
+                            isTelebirr={
+                                walletAnalysisRequest
+                                    ? isTelebirrWithdrawal(walletAnalysisRequest)
+                                    : false
+                            }
+                            isTelebirrUnknown={
+                                walletAnalysisRequest
+                                    ? isTelebirrWithdrawal(walletAnalysisRequest) &&
+                                      isTelebirrPayoutUnknown(walletAnalysisRequest.adminNote)
+                                    : false
+                            }
+                            isTelebirrWalletRestored={
+                                walletAnalysisRequest
+                                    ? isTelebirrWithdrawal(walletAnalysisRequest) &&
+                                      isTelebirrWalletAlreadyRestoredNote(walletAnalysisRequest.adminNote)
+                                    : false
+                            }
+                            isTelebirrNeedsRestore={
+                                walletAnalysisRequest
+                                    ? isTelebirrRejectedNeedingRestore(walletAnalysisRequest)
                                     : false
                             }
                             isProcessing={walletAnalysisRequest ? processingId === walletAnalysisRequest.id : false}
@@ -764,6 +843,7 @@ function PayoutRequestPageContent() {
                                 open
                                 providerName={sanitizeDisplayText(rejectingRequest.provider_name, 'Unknown provider')}
                                 amountLabel={formatCurrency(rejectingRequest.amount)}
+                                isTelebirr={isTelebirrWithdrawal(rejectingRequest)}
                                 isProcessing={processingId === rejectingRequest.id}
                                 onClose={() => setRejectingRequest(null)}
                                 onConfirm={(rejectionReason) => void handleConfirmReject(rejectionReason)}

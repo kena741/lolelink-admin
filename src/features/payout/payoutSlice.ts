@@ -3,6 +3,7 @@ import { logClientAdminActivity } from '@/lib/record-admin-activity';
 import { formatWithdrawalAmountEtb } from '@/lib/payout-activity-log';
 import { adminFetch } from '@/lib/admin-api';
 import { enrichPayoutRequests, type GetJson } from '@/lib/payout-request-enrich';
+import { toPayoutBankDetails, type PayoutBankDetails } from '@/lib/payout-telebirr';
 
 export interface PayoutRequest {
     id: string;
@@ -11,19 +12,14 @@ export interface PayoutRequest {
     note?: string;
     adminNote?: string;
     rejectionReason?: string;
+    paymentMethodId?: string | null;
+    /** Raw withdrawal row bankName (not the provider fallback in bankDetails). */
+    bankName?: string | null;
     amount: string | number;
     paymentStatus: 'pending' | 'approved' | 'rejected' | 'completed';
     createdDate?: string;
     paymentDate?: string;
-    bankDetails?: {
-        bankName?: string;
-        bankCode?: string;
-        accountNumber?: string;
-        holderName?: string;
-        swiftCode?: string;
-        branchCity?: string;
-        branchCountry?: string;
-    } | null;
+    bankDetails?: PayoutBankDetails | null;
 }
 
 interface PayoutRequestState {
@@ -58,6 +54,14 @@ type WithdrawalHistoryRow = {
     note?: string;
     adminNote?: string;
     rejectionReason?: string;
+    paymentMethodId?: string | null;
+    bankName?: string | null;
+    bankCode?: string | null;
+    accountNumber?: string | null;
+    holderName?: string | null;
+    swiftCode?: string | null;
+    branchCity?: string | null;
+    branchCountry?: string | null;
     amount: string;
     paymentStatus?: string;
     createdDate?: string;
@@ -224,19 +228,24 @@ const normalizeRows = (
     providerMap: Record<string, string>,
     bankMap: Record<string, PayoutRequest['bankDetails']>
 ): PayoutRequest[] =>
-    (rows ?? []).map((row) => ({
-        id: row.id,
-        providerId: normalizeProviderId(row.providerId),
-        provider_name: providerMap[normalizeProviderId(row.providerId)] || 'Unknown Provider',
-        note: row.note,
-        adminNote: row.adminNote,
-        rejectionReason: row.rejectionReason,
-        amount: row.amount,
-        paymentStatus: normalizePaymentStatus(row.paymentStatus),
-        createdDate: row.createdDate,
-        paymentDate: row.paymentDate,
-        bankDetails: bankMap[normalizeProviderId(row.providerId)] || null,
-    }));
+    (rows ?? []).map((row) => {
+        const providerId = normalizeProviderId(row.providerId);
+        return {
+            id: row.id,
+            providerId,
+            provider_name: providerMap[providerId] || 'Unknown Provider',
+            note: row.note,
+            adminNote: row.adminNote,
+            rejectionReason: row.rejectionReason,
+            paymentMethodId: row.paymentMethodId ?? null,
+            bankName: row.bankName ?? null,
+            amount: row.amount,
+            paymentStatus: normalizePaymentStatus(row.paymentStatus),
+            createdDate: row.createdDate,
+            paymentDate: row.paymentDate,
+            bankDetails: toPayoutBankDetails(row, bankMap[providerId] || null),
+        };
+    });
 
 const getJsonOrNull: GetJson = async (path) => {
     try {

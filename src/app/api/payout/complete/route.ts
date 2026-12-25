@@ -2,7 +2,15 @@ import { NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/lib/admin-auth';
 import { logAdminActivity } from '@/lib/admin-activity-log';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
-import { deductProviderWalletForWithdrawal } from '@/lib/withdrawal-wallet-side-effects';
+import {
+    isTelebirrPayoutUnknown,
+    isTelebirrWalletAlreadyRestoredNote,
+    isTelebirrWithdrawal,
+} from '@/lib/payout-telebirr';
+import {
+    deductProviderWalletForWithdrawal,
+    hasWithdrawalDebitLedger,
+} from '@/lib/withdrawal-wallet-side-effects';
 import {
     buildPayoutActivityMetadata,
     buildPayoutActivitySummary,
@@ -29,6 +37,58 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'withdrawalId is required' }, { status: 400 });
         }
 
+        const { data: existing, error: existingError } = await supabaseAdmin
+            .from('withdrawal_history')
+            .select('id, paymentStatus, adminNote, paymentMethodId, bankName')
+            .eq('id', withdrawalId)
+            .maybeSingle();
+        if (existingError) {
+            return NextResponse.json(
+                { error: existingError.message || 'Failed to load withdrawal request' },
+                { status: 500 }
+            );
+        }
+        if (!existing) {
+            return NextResponse.json({ error: 'Withdrawal request not found' }, { status: 404 });
+        }
+
+        const existingRow = existing as {
+            id: string;
+            paymentStatus?: string | null;
+            adminNote?: string | null;
+            paymentMethodId?: string | null;
+            bankName?: string | null;
+        };
+        const isTelebirr = isTelebirrWithdrawal(existingRow);
+        const currentStatus = (existingRow.paymentStatus ?? '').trim().toLowerCase();
+        if (isTelebirr && currentStatus === 'rejected') {
+            return NextResponse.json(
+                { error: 'Rejected Telebirr withdrawals cannot be marked completed.' },
+                { status: 409 }
+            );
+        }
+        if (isTelebirr && isTelebirrWalletAlreadyRestoredNote(existingRow.adminNote)) {
+            return NextResponse.json(
+                {
+                    error:
+                        'Telebirr payout failed and the provider wallet was already restored. Reject this request instead of confirming paid.',
+                },
+                { status: 409 }
+            );
+        }
+
+        let telebirrDebitExists = false;
+        if (isTelebirr) {
+            const debitLedger = await hasWithdrawalDebitLedger(supabaseAdmin, withdrawalId);
+            if (!debitLedger.ok) {
+                return NextResponse.json(
+                    { error: `Failed to check Telebirr wallet ledger: ${debitLedger.error}` },
+                    { status: 500 }
+                );
+            }
+            telebirrDebitExists = debitLedger.exists;
+        }
+
         const updateData: {
             paymentStatus: string;
             paymentDate: string;
@@ -40,13 +100,20 @@ export async function POST(request: Request) {
 
         if (body.adminNote?.trim()) {
             updateData.adminNote = body.adminNote.trim();
+        } else if (
+            isTelebirr &&
+            (!existingRow.adminNote?.trim() || isTelebirrPayoutUnknown(existingRow.adminNote))
+        ) {
+            updateData.adminNote = 'Telebirr payout confirmed by admin';
         }
 
         const { data, error } = await supabaseAdmin
             .from('withdrawal_history')
             .update(updateData)
             .eq('id', withdrawalId)
-            .select('id, providerId, amount, paymentStatus, adminNote, createdDate, paymentDate, note')
+            .select(
+                'id, providerId, amount, paymentStatus, adminNote, createdDate, paymentDate, note, paymentMethodId, bankName, bankCode, accountNumber, holderName, swiftCode'
+            )
             .single();
 
         if (error || !data) {
@@ -56,7 +123,20 @@ export async function POST(request: Request) {
             );
         }
 
-        const walletResult = await deductProviderWalletForWithdrawal(supabaseAdmin, withdrawalId);
+        let walletResult:
+            | { ok: true; skipped: true; reason: 'already_deducted' | 'zero_amount' | 'telebirr_no_wallet_debit' }
+            | { ok: true; skipped: false; amount: number; walletAmount: number }
+            | { ok: false; error: string };
+
+        if (isTelebirr) {
+            // Provider Telebirr withdrawals are debited before the gateway call.
+            // Customer Telebirr withdrawals are queued without a provider debit.
+            walletResult = telebirrDebitExists
+                ? { ok: true, skipped: true, reason: 'already_deducted' }
+                : { ok: true, skipped: true, reason: 'telebirr_no_wallet_debit' };
+        } else {
+            walletResult = await deductProviderWalletForWithdrawal(supabaseAdmin, withdrawalId);
+        }
         if (!walletResult.ok) {
             return NextResponse.json(
                 {

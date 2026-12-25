@@ -15,6 +15,11 @@ import {
     calculateWithdrawalPayoutBreakdown,
     formatWithdrawalPayoutBreakdownNote,
 } from '@/lib/withdrawal-payout';
+import {
+    hasChapaTransferStartedNote,
+    hasRowPayoutDestination,
+    isTelebirrWithdrawal,
+} from '@/lib/payout-telebirr';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
@@ -29,6 +34,12 @@ interface WithdrawalRow {
     amount: string;
     paymentStatus?: string;
     adminNote?: string | null;
+    paymentMethodId?: string | null;
+    bankName?: string | null;
+    bankCode?: string | null;
+    accountNumber?: string | null;
+    holderName?: string | null;
+    swiftCode?: string | null;
 }
 
 interface ProviderPaymentMethodRow {
@@ -212,7 +223,9 @@ export async function POST(request: Request) {
 
         const { data: withdrawalData, error: withdrawalError } = await supabaseAdmin
             .from('withdrawal_history')
-            .select('id, providerId, amount, paymentStatus, adminNote')
+            .select(
+                'id, providerId, amount, paymentStatus, adminNote, paymentMethodId, bankName, bankCode, accountNumber, holderName, swiftCode'
+            )
             .eq('id', body.withdrawalId)
             .single();
 
@@ -220,15 +233,33 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Withdrawal request not found' }, { status: 404 });
 
         const withdrawal = withdrawalData as WithdrawalRow;
+        if (isTelebirrWithdrawal(withdrawal)) {
+            return NextResponse.json(
+                {
+                    error:
+                        'Telebirr withdrawals cannot be sent via Chapa. Confirm the Telebirr payout as paid or reject it to restore the wallet.',
+                },
+                { status: 400 }
+            );
+        }
         const normalizedStatus = (withdrawal.paymentStatus ?? '').toLowerCase();
         if (!['approved', 'pending'].includes(normalizedStatus))
             return NextResponse.json(
                 { error: `Withdrawal status "${withdrawal.paymentStatus}" cannot be sent` },
                 { status: 400 }
             );
+        if (hasChapaTransferStartedNote(withdrawal.adminNote, withdrawal)) {
+            return NextResponse.json(
+                {
+                    error:
+                        'A Chapa transfer was already started for this withdrawal. Verify the existing transfer instead of sending again.',
+                },
+                { status: 409 }
+            );
+        }
 
         const paymentMethod = await getProviderDefaultPaymentMethod(supabaseAdmin, withdrawal.providerId);
-        if (!paymentMethod)
+        if (!paymentMethod && !hasRowPayoutDestination(withdrawal))
             return NextResponse.json(
                 {
                     error: `Provider payment method not found for providerId "${normalizeText(withdrawal.providerId)}". Please add a default active payment method first.`,
@@ -236,9 +267,16 @@ export async function POST(request: Request) {
                 { status: 400 }
             );
 
-        const normalizedBankName = normalizeText(paymentMethod.bankName || paymentMethod.method_name);
-        const normalizedAccountNumber = normalizeAccountNumber(normalizeText(paymentMethod.accountNumber));
-        const normalizedHolderName = normalizeText(paymentMethod.holderName);
+        // Withdrawal rows may snapshot destination details; prefer them and fall
+        // back to the provider's default method only for legacy rows.
+        const normalizedBankName =
+            normalizeText(withdrawal.bankName) ||
+            normalizeText(paymentMethod?.bankName || paymentMethod?.method_name);
+        const normalizedAccountNumber = normalizeAccountNumber(
+            normalizeText(withdrawal.accountNumber) || normalizeText(paymentMethod?.accountNumber)
+        );
+        const normalizedHolderName =
+            normalizeText(withdrawal.holderName) || normalizeText(paymentMethod?.holderName);
         const missingFields = [
             !normalizedBankName ? 'bankName/method_name' : '',
             !normalizedAccountNumber ? 'accountNumber' : '',
@@ -251,8 +289,10 @@ export async function POST(request: Request) {
             );
 
         const txRef = buildTxRef(withdrawal.id);
-        const storedBankCode = normalizeText(paymentMethod.method_code);
-        const swiftCode = normalizeText(paymentMethod.swiftCode);
+        const storedBankCode =
+            normalizeText(withdrawal.bankCode) || normalizeText(paymentMethod?.method_code);
+        const swiftCode =
+            normalizeText(withdrawal.swiftCode) || normalizeText(paymentMethod?.swiftCode);
         if (!storedBankCode && !swiftCode)
             return NextResponse.json(
                 { error: 'Provider method_code is missing. Store numeric Chapa bank id in method_code (or swiftCode as fallback).' },

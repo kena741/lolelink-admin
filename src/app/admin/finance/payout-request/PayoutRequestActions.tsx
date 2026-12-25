@@ -5,6 +5,9 @@ import { cn } from '@/lib/utils';
 interface PayoutRequestActionsProps {
     paymentStatus: string;
     hasChapaTransferStarted: boolean;
+    isTelebirr?: boolean;
+    isTelebirrWalletRestored?: boolean;
+    isTelebirrNeedsRestore?: boolean;
     isProcessing: boolean;
     onApprove: () => void;
     onReject: () => void;
@@ -34,6 +37,9 @@ function ActionButton({
 export function PayoutRequestActions({
     paymentStatus,
     hasChapaTransferStarted,
+    isTelebirr = false,
+    isTelebirrWalletRestored = false,
+    isTelebirrNeedsRestore = false,
     isProcessing,
     onApprove,
     onReject,
@@ -41,27 +47,35 @@ export function PayoutRequestActions({
     onVerifyTransfer,
 }: PayoutRequestActionsProps) {
     const normalizedStatus = paymentStatus.trim().toLowerCase();
+    const isRejectedTelebirr = isTelebirr && normalizedStatus === 'rejected';
+    const showResolutionActions =
+        normalizedStatus === 'pending' ||
+        (isTelebirr && normalizedStatus === 'approved') ||
+        (isRejectedTelebirr && isTelebirrNeedsRestore);
 
-    if (normalizedStatus === 'pending') {
+    if (showResolutionActions) {
+        const canConfirmPaid = !isTelebirrWalletRestored && !isRejectedTelebirr;
         return (
             <div className="flex items-center justify-end gap-1.5">
-                <ActionButton
-                    onClick={onApprove}
-                    disabled={isProcessing}
-                    aria-label="Approve payout"
-                    className="border border-primary bg-primary text-primary-foreground hover:bg-accent focus-visible:ring-ring"
-                >
-                    {isProcessing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                    <span>Allow</span>
-                </ActionButton>
+                {canConfirmPaid ? (
+                    <ActionButton
+                        onClick={onApprove}
+                        disabled={isProcessing}
+                        aria-label={isTelebirr ? 'Confirm Telebirr payout as paid' : 'Approve payout'}
+                        className="border border-primary bg-primary text-primary-foreground hover:bg-accent focus-visible:ring-ring"
+                    >
+                        {isProcessing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                        <span>{isTelebirr ? 'Confirm paid' : 'Allow'}</span>
+                    </ActionButton>
+                ) : null}
                 <ActionButton
                     onClick={onReject}
                     disabled={isProcessing}
-                    aria-label="Reject payout"
+                    aria-label={isRejectedTelebirr ? 'Restore Telebirr provider wallet' : 'Reject payout'}
                     className="border border-destructive/40 bg-white text-destructive hover:bg-destructive/5 focus-visible:ring-destructive"
                 >
                     <X className="h-3.5 w-3.5" />
-                    <span>Reject</span>
+                    <span>{isRejectedTelebirr ? 'Restore wallet' : 'Reject'}</span>
                 </ActionButton>
             </div>
         );
