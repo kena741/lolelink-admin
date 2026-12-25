@@ -179,25 +179,39 @@ const JobRequestsPage = () => {
         }
     }
 
-    async function confirmDelete() {
-        if (!deleteItem) return;
+    async function permanentlyDelete(ids: string[]) {
+        const targetIds = [...new Set(ids.map((value) => value.trim()).filter(Boolean))];
+        if (targetIds.length === 0) return;
         setActionBusy(true);
         setError(null);
         try {
             const response = await adminFetch('/api/job-requests', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: deleteItem.id }),
+                body: JSON.stringify(
+                    targetIds.length === 1 ? { id: targetIds[0] } : { ids: targetIds }
+                ),
             });
             const payload = (await response.json()) as { error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to delete job request');
-            setItems((prev) => prev.filter((item) => item.id !== deleteItem.id));
+            setItems((prev) => prev.filter((item) => !targetIds.includes(item.id)));
+            setSelectedIds((prev) => prev.filter((id) => !targetIds.includes(id)));
             setDeleteItem(null);
+            setBulkDeleteOpen(false);
         } catch (error: unknown) {
             setError(error instanceof Error ? error.message : 'Failed to delete job request');
         } finally {
             setActionBusy(false);
         }
+    }
+
+    async function confirmDelete() {
+        if (!deleteItem) return;
+        await permanentlyDelete([deleteItem.id]);
+    }
+
+    async function confirmBulkDelete() {
+        await permanentlyDelete(selectedIds);
     }
 
     const filteredItems = useMemo(() => {

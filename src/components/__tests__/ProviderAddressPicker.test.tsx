@@ -7,6 +7,7 @@ import type { ProviderAddressValue } from '@/lib/provider-location';
 vi.mock('@/lib/google-maps-loader', () => ({
     ADDIS_ABABA_CENTER: { lat: 9.032, lng: 38.7469 },
     ADDIS_ABABA_BOUNDS: { south: 8.83, west: 38.65, north: 9.12, east: 38.92 },
+    getGoogleMapsApiKey: vi.fn(() => 'test-maps-key'),
     loadGoogleMapsPlaces: vi.fn(() => Promise.resolve()),
 }));
 

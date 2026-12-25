@@ -117,7 +117,18 @@ describe('lead-job-request helpers', () => {
         expect(adminFetchMock).toHaveBeenCalledWith('/api/admin/customers/bulk-leads', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ leads }),
+            body: JSON.stringify({
+                leads: [
+                    {
+                        firstName: 'Nebiyat',
+                        lastName: 'Kassa',
+                        phone: '0911234567',
+                        signupSource: null,
+                        address: null,
+                        adminNote: null,
+                    },
+                ],
+            }),
         });
         expect(result.created).toHaveLength(1);
         expect(result.failed).toHaveLength(0);
