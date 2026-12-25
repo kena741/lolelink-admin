@@ -131,11 +131,6 @@ const initialState: SettingsState = {
     error: null,
 };
 
-interface AppSettingsRow {
-    id?: string;
-    data?: unknown;
-}
-
 interface LanguageRow {
     id?: string;
     code?: string;
@@ -393,65 +388,6 @@ function parseLanguageRows(rows: LanguageRow[] | null): LanguageSettings {
     return languages;
 }
 
-function buildSettingsFromRows(rows: AppSettingsRow[] | null, languageRows: LanguageRow[] | null): Settings {
-    const byId: Record<string, Record<string, unknown>> = {};
-    for (const row of rows ?? []) {
-        if (row.id)
-            byId[row.id] = parseObjectValue(row.data);
-    }
-
-    const rootSettings = byId.settings ?? {};
-    const policyRow = byId.policy ?? {};
-
-    const appSettings: AppSettings = {
-        appColor: readString(rootSettings.appColor),
-        appName: readString(rootSettings.appName),
-        appVersion: readString(rootSettings.appVersion),
-        extraCharge_GST: readBoolean(rootSettings.extraCharge_GST),
-        googleMapKey: readString(rootSettings.googleMapKey),
-        minimum_amount_deposit: readString(rootSettings.minimum_amount_deposit),
-        minimum_amount_withdraw: readString(rootSettings.minimum_amount_withdraw),
-    };
-
-    const generalSettings: GeneralSettings = {
-        notification_server_key: readString(rootSettings.notification_server_key),
-        phoneNumber: readString(rootSettings.phoneNumber),
-        radius: readString(rootSettings.radius),
-        referralAmount: readString(rootSettings.referralAmount),
-        supportEmail: readString(rootSettings.supportEmail),
-        supportURL: readString(rootSettings.supportURL),
-    };
-
-    const policySettings = mergePolicyFields(policyRow, rootSettings);
-
-    const paymentSettings = buildPaymentSettingsFromRow(byId.payment ?? {});
-
-    const statusRaw = rows?.find((r) => r.id === 'status')?.data;
-    const statusOptions = parseStatusOptions(statusRaw);
-
-    const contactUsRow = byId.contact_us ?? {};
-    const contactUs = Object.keys(contactUsRow).length > 0 ? parseContactUs(contactUsRow) : undefined;
-
-    const adminRow = byId.admin_commission ?? {};
-    const adminCommission = Object.keys(adminRow).length > 0 ? parseAdminCommission(adminRow) : undefined;
-
-    const constantRow = byId.constant ?? {};
-    const constants = Object.keys(constantRow).length > 0 ? parseConstants(constantRow) : undefined;
-    const languageSettings = parseLanguageRows(languageRows);
-
-    return {
-        appSettings,
-        generalSettings,
-        policySettings,
-        paymentSettings,
-        languageSettings,
-        ...(contactUs && Object.values(contactUs).some((v) => v !== undefined) ? { contactUs } : {}),
-        ...(adminCommission && Object.values(adminCommission).some((v) => v !== undefined) ? { adminCommission } : {}),
-        ...(statusOptions !== undefined ? { statusOptions } : {}),
-        ...(constants && Object.values(constants).some((v) => v !== undefined) ? { constants } : {}),
-    };
-}
-
 export const fetchSettings = createAsyncThunk<
     Settings,
     void,
@@ -504,28 +440,61 @@ export const fetchSettings = createAsyncThunk<
     }
 );
 
+type SectionData = Record<string, unknown> | Array<Record<string, unknown>>;
+
+async function patchSection(id: string, data: SectionData): Promise<void> {
+    const response = await adminFetch(`/api/admin/settings/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data }),
+    });
+    if (response.ok) return;
+    const payload = (await response.json().catch(() => ({}))) as { error?: string; detail?: string };
+    throw new Error(payload.error || payload.detail || `Failed to update ${id} settings`);
+}
+
 export const updateSettings = createAsyncThunk<
     Settings,
     UpdateSettingsPayload,
     { rejectValue: string }
 >(
     'settings/updateSettings',
-    async (updates, { rejectWithValue }) => {
+    async (updates, { dispatch, rejectWithValue }) => {
         try {
-            const response = await adminFetch('/api/admin/settings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(updates),
-            });
-            const payload = (await response.json()) as {
-                error?: string;
-                data?: {
-                    appRows?: AppSettingsRow[] | null;
-                    languageRows?: LanguageRow[] | null;
-                };
+            // Save one app_settings row per PATCH call; the bulk POST did not save these rows.
+            const rootPatch: Record<string, unknown> = {
+                ...(updates.appSettings ?? {}),
+                ...(updates.generalSettings ?? {}),
+                ...(updates.policySettings ?? {}),
             };
-            if (!response.ok || !payload.data) {
-                throw new Error(payload.error || 'Failed to update settings');
+            if (Object.keys(rootPatch).length > 0) await patchSection('settings', rootPatch);
+            if (updates.policySettings && Object.keys(updates.policySettings).length > 0)
+                await patchSection('policy', updates.policySettings as unknown as Record<string, unknown>);
+            if (updates.paymentSettings)
+                await patchSection('payment', updates.paymentSettings as unknown as Record<string, unknown>);
+            if (updates.contactUs && Object.keys(updates.contactUs).length > 0)
+                await patchSection('contact_us', updates.contactUs as unknown as Record<string, unknown>);
+            if (updates.adminCommission && Object.keys(updates.adminCommission).length > 0)
+                await patchSection('admin_commission', updates.adminCommission as unknown as Record<string, unknown>);
+            if (updates.statusOptions !== undefined)
+                await patchSection('status', updates.statusOptions as unknown as Array<Record<string, unknown>>);
+            if (updates.constants && Object.keys(updates.constants).length > 0)
+                await patchSection('constant', updates.constants as unknown as Record<string, unknown>);
+
+            // Languages live in their own table, so they keep the bulk POST.
+            if (updates.languageSettings !== undefined || (updates.languageDeletedIds?.length ?? 0) > 0) {
+                const response = await adminFetch('/api/admin/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        languageSettings: updates.languageSettings,
+                        languageDeletedIds: updates.languageDeletedIds,
+                    }),
+                });
+                if (!response.ok) {
+                    const payload = (await response.json().catch(() => ({}))) as { error?: string };
+                    throw new Error(payload.error || 'Failed to update languages');
+                }
             }
 
             logClientAdminActivity({
@@ -537,10 +506,7 @@ export const updateSettings = createAsyncThunk<
                 },
             });
 
-            return buildSettingsFromRows(
-                payload.data.appRows ?? null,
-                payload.data.languageRows ?? null
-            );
+            return await dispatch(fetchSettings()).unwrap();
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Failed to update settings';
             return rejectWithValue(msg);

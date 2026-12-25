@@ -34,5 +34,6 @@ describe('rewriteAdminApiUrl', () => {
 		expect(rewriteAdminApiUrl('/api/wallet-transactions')).toBe(
 			'/api/v1/admin/finance/wallet-transactions'
 		);
+		expect(rewriteAdminApiUrl('/api/admin/settings/payment')).toBe('/api/v1/admin/settings/payment');
 	});
 });
