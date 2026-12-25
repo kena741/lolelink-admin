@@ -345,11 +345,7 @@ export default function ProviderDetailPage() {
         ?? DEFAULT_RECURRING_PAYMENT_SETTINGS;
 
     const resetServiceForm = () => setServiceForm({
-<<<<<<< HEAD
-        name: '', description: '', imageUrl: '', price: '', address: '', categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: 'fixed', serviceLocationMode: 'onsite'
-=======
-        name: '', description: '', imageUrl: '', price: '', address: '', latitude: null, longitude: null, categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: '', serviceLocationMode: 'onsite'
->>>>>>> 459120d (Add "Create lead + job request" workflow and provider address picker validation)
+        name: '', description: '', imageUrl: '', price: '', address: '', latitude: null, longitude: null, categoryId: '', subCategoryId: '', discount: '', duration: '', prePayment: false, prePaymentPercent: '10', isRecurring: false, billingInterval: normalizeBillingInterval(undefined, recurringSettings.available_cycles), feature: false, status: true, active: true, type: 'fixed', serviceLocationMode: 'onsite'
     });
 
     const providerCoords = parseProviderLocation(provider?.location ?? null);

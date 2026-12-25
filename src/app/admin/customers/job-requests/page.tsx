@@ -537,9 +537,6 @@ const JobRequestsPage = () => {
                                             onClick={() => void confirmDelete()}
                                             className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                                         >
-<<<<<<< HEAD
-                                            Delete
-=======
                                             Delete permanently
                                         </button>
                                     </div>
@@ -603,7 +600,6 @@ const JobRequestsPage = () => {
                                             className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                                         >
                                             Delete permanently
->>>>>>> 459120d (Add "Create lead + job request" workflow and provider address picker validation)
                                         </button>
                                     </div>
                                 </div>

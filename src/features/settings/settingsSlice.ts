@@ -208,7 +208,6 @@ function toFlutterWaveSettings(value: unknown): PaymentSettings['flutterWave'] |
 export function toTelebirrSettings(value: unknown): PaymentSettings['telebirr'] | undefined {
     return normalizeTelebirrSettings(value);
 }
-}
 
 function toWalletSettings(value: unknown): PaymentSettings['wallet'] | undefined {
     const objectValue = parseObjectValue(value);
