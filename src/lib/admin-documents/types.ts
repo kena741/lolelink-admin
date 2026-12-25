@@ -18,9 +18,13 @@ export interface DocumentDelivery {
     document_id: string;
     recipient_type: string;
     recipient_id: string;
+    delivery_type: string;
+    status: string;
+    signed_document_url: string | null;
     sent_by: string | null;
     sent_at: string;
     acknowledged_at: string | null;
+    responded_at: string | null;
     document_title?: string | null;
     document_category?: string | null;
     file_name?: string | null;
@@ -72,9 +76,13 @@ export function normalizeDocumentDelivery(row: Record<string, unknown>): Documen
         document_id: requiredString(row, 'document id', 'documentId', 'document_id'),
         recipient_type: requiredString(row, 'recipient type', 'recipientType', 'recipient_type'),
         recipient_id: requiredString(row, 'recipient id', 'recipientId', 'recipient_id'),
+        delivery_type: readString(row, 'deliveryType', 'delivery_type') ?? 'keep_digital',
+        status: readString(row, 'status') ?? 'sent',
+        signed_document_url: readString(row, 'signedDocumentUrl', 'signed_document_url'),
         sent_by: readString(row, 'sentBy', 'sent_by'),
         sent_at: requiredString(row, 'sent date', 'sentAt', 'sent_at'),
         acknowledged_at: readString(row, 'acknowledgedAt', 'acknowledged_at'),
+        responded_at: readString(row, 'respondedAt', 'responded_at'),
         document_title: readString(row, 'documentTitle', 'document_title'),
         document_category: readString(row, 'documentCategory', 'document_category'),
         file_name: readString(row, 'fileName', 'file_name'),

@@ -38,11 +38,16 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
     const [documents, setDocuments] = useState<AdminDocument[]>([]);
     const [deliveries, setDeliveries] = useState<DocumentDelivery[]>([]);
     const [selectedDocumentId, setSelectedDocumentId] = useState('');
+    const [deliveryTypeOverride, setDeliveryTypeOverride] = useState('');
     const [note, setNote] = useState('');
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
+    const selectedDocument = documents.find((document) => document.id === selectedDocumentId);
+    const defaultDeliveryType =
+        selectedDocument?.category === 'agreement' ? 'signature_required' : 'keep_digital';
+    const deliveryType = deliveryTypeOverride || defaultDeliveryType;
 
     const loadData = useCallback(async () => {
         setLoading(true);
@@ -102,6 +107,7 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         documentId: selectedDocumentId,
+                        deliveryType,
                         note: note.trim() || undefined,
                     }),
                 }
@@ -123,6 +129,7 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
             }
 
             setNote('');
+            setDeliveryTypeOverride('');
             await loadData();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Send failed');
@@ -143,8 +150,8 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                     <div>
                         <h3 className="text-lg font-semibold text-foreground">Shared documents</h3>
                         <p className="text-sm text-muted-foreground">
-                            Send a PDF from the internal library. The provider gets a push and can
-                            acknowledge in the app.
+                            Send a PDF from the internal library. Providers can download, acknowledge,
+                            or sign and return it when required.
                         </p>
                     </div>
                 </div>
@@ -189,7 +196,10 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                             <select
                                 id="shared_document"
                                 value={selectedDocumentId}
-                                onChange={(event) => setSelectedDocumentId(event.target.value)}
+                                onChange={(event) => {
+                                    setSelectedDocumentId(event.target.value);
+                                    setDeliveryTypeOverride('');
+                                }}
                                 className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                                 disabled={documents.length === 0}
                             >
@@ -204,6 +214,21 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                                     ))
                                 )}
                             </select>
+                        </div>
+                        <div>
+                            <Label htmlFor="shared_delivery_type">Provider action</Label>
+                            <select
+                                id="shared_delivery_type"
+                                value={deliveryType}
+                                onChange={(event) => setDeliveryTypeOverride(event.target.value)}
+                                className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                            >
+                                <option value="keep_digital">Download and acknowledge</option>
+                                <option value="signature_required">Sign and return</option>
+                            </select>
+                            <p className="mt-1.5 text-xs text-muted-foreground">
+                                Agreements default to “Sign and return”; you can change this per delivery.
+                            </p>
                         </div>
                         <div className="md:col-span-2">
                             <Label htmlFor="shared_note">Push message (optional)</Label>
@@ -252,7 +277,21 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                                 </td>
                             </tr>
                         ) : (
-                            deliveries.map((delivery) => (
+                            deliveries.map((delivery) => {
+                                const isSigned =
+                                    Boolean(delivery.signed_document_url) ||
+                                    delivery.status === 'signed_uploaded';
+                                const isAcknowledged =
+                                    Boolean(delivery.acknowledged_at) ||
+                                    delivery.status === 'acknowledged';
+                                const status = isSigned
+                                    ? 'Signed copy submitted'
+                                    : isAcknowledged
+                                      ? 'Acknowledged'
+                                      : delivery.delivery_type === 'signature_required'
+                                        ? 'Awaiting signed copy'
+                                        : 'Awaiting acknowledgement';
+                                return (
                                 <tr key={delivery.id} className="border-b border-border/70">
                                     <td className="px-4 py-3">
                                         <p className="font-medium">
@@ -268,16 +307,27 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                                     <td className="px-4 py-3">
                                         <span
                                             className={
-                                                delivery.acknowledged_at
+                                                isSigned || isAcknowledged
                                                     ? 'inline-flex rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary'
                                                     : 'inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800'
                                             }
                                         >
-                                            {delivery.acknowledged_at ? 'Acknowledged' : 'Pending'}
+                                            {status}
                                         </span>
+                                        {delivery.signed_document_url ? (
+                                            <a
+                                                href={delivery.signed_document_url}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="mt-1 block text-xs font-medium text-primary underline-offset-4 hover:underline"
+                                            >
+                                                View signed copy
+                                            </a>
+                                        ) : null}
                                     </td>
                                 </tr>
-                            ))
+                                );
+                            })
                         )}
                     </tbody>
                 </table>
