@@ -20,6 +20,7 @@ import type { ProviderPayoutAnalysis } from '@/lib/provider-payout-analysis';
 import { PayoutWalletAnalysisSheet } from '@/app/admin/finance/payout-request/PayoutWalletAnalysisSheet';
 import { PayoutRiskReviewModal } from '@/app/admin/finance/payout-request/PayoutRiskReviewModal';
 import { PayoutRejectModal } from '@/app/admin/finance/payout-request/PayoutRejectModal';
+import { PayoutBankDetailsModal } from '@/app/admin/finance/payout-request/PayoutBankDetailsModal';
 import { PayoutRequestActions } from '@/app/admin/finance/payout-request/PayoutRequestActions';
 import { requiresPayoutRiskReview, type PayoutRiskReviewAction } from '@/lib/payout-risk-review';
 import {
@@ -101,6 +102,7 @@ function PayoutRequestPageContent() {
         action: PayoutRiskReviewAction;
     } | null>(null);
     const [rejectingRequest, setRejectingRequest] = useState<PayoutRequest | null>(null);
+    const [bankDetailsRequest, setBankDetailsRequest] = useState<PayoutRequest | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [statusFilter, setStatusFilter] = useState<PayoutStatusFilter>('all');
@@ -647,6 +649,14 @@ function PayoutRequestPageContent() {
                                                         request.provider_name,
                                                         'Unknown provider'
                                                     );
+                                                    const missingBank = isMissingPaymentMethodPayout(
+                                                        request.paymentStatus,
+                                                        {
+                                                            ...(request.bankDetails ?? {}),
+                                                            paymentMethodId: request.paymentMethodId ?? null,
+                                                            isTelebirr,
+                                                        }
+                                                    );
 
                                                     return (
                                                         <TableRow
@@ -722,6 +732,15 @@ function PayoutRequestPageContent() {
                                                                 onClick={(event) => event.stopPropagation()}
                                                             >
                                                                 <div className="mb-2 flex justify-end">
+                                                                    {missingBank && canWriteFinance ? (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setBankDetailsRequest(request)}
+                                                                            className="mr-2 inline-flex h-8 items-center rounded-md border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                                                        >
+                                                                            Add bank
+                                                                        </button>
+                                                                    ) : null}
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => handleOpenWalletAnalysis(request)}
@@ -764,6 +783,15 @@ function PayoutRequestPageContent() {
                             totalPages={totalPages}
                             onPageChange={setCurrentPage}
                             onPageSizeChange={setPageSize}
+                        />
+
+                        <PayoutBankDetailsModal
+                            open={bankDetailsRequest !== null}
+                            request={bankDetailsRequest}
+                            onClose={() => setBankDetailsRequest(null)}
+                            onSaved={() => {
+                                void dispatch(fetchPayoutRequests());
+                            }}
                         />
 
                         <PayoutWalletAnalysisSheet

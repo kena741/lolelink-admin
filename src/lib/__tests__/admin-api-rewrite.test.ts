@@ -18,6 +18,9 @@ describe('rewriteAdminApiUrl', () => {
 		expect(rewriteAdminApiUrl('/api/payout/provider-payment-methods')).toBe(
 			'/api/v1/admin/finance/provider-payment-methods'
 		);
+		expect(rewriteAdminApiUrl('/api/payout/provider-payment-methods-upsert')).toBe(
+			'/api/v1/admin/finance/provider-payment-methods-upsert'
+		);
 		expect(rewriteAdminApiUrl('/api/payout/provider-wallet-analysis')).toBe(
 			'/api/v1/admin/finance/provider-wallet-analysis'
 		);

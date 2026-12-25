@@ -13,6 +13,8 @@ const EXACT_REWRITES: Record<string, string> = {
 		'/api/v1/admin/finance/payouts/chapa-verify-transfer',
 	'/api/payout/provider-payment-methods':
 		'/api/v1/admin/finance/provider-payment-methods',
+	'/api/payout/provider-payment-methods-upsert':
+		'/api/v1/admin/finance/provider-payment-methods-upsert',
 	'/api/payout/provider-wallet-analysis':
 		'/api/v1/admin/finance/provider-wallet-analysis',
 	'/api/payout/export-audit': '/api/v1/admin/finance/export-audit',

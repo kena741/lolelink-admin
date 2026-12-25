@@ -166,6 +166,9 @@ export default function CustomerDetailPage() {
     const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
     const [notifyStatus, setNotifyStatus] = useState<CustomerNotifyStatus | null>(null);
     const [notifyStatusLoading, setNotifyStatusLoading] = useState(false);
+    const [tempPasswordBusy, setTempPasswordBusy] = useState(false);
+    const [tempPasswordResult, setTempPasswordResult] = useState<string | null>(null);
+    const [tempPasswordError, setTempPasswordError] = useState<string | null>(null);
 
     const loadCustomer = useCallback(async () => {
         if (!customerId) return;
@@ -419,6 +422,42 @@ export default function CustomerDetailPage() {
         setNotifyMessage(result.ok ? 'Notification sent.' : result.error ?? 'Failed to send notification');
     }
 
+    async function handleSendTemporaryPassword() {
+        const userId = customer?.user_id;
+        if (!userId) return;
+        setTempPasswordBusy(true);
+        setTempPasswordError(null);
+        setTempPasswordResult(null);
+        try {
+            const response = await adminFetch(
+                `/api/admin/users/${encodeURIComponent(userId)}/send-temporary-password`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({}),
+                }
+            );
+            const payload = (await response.json().catch(() => null)) as {
+                temporaryPassword?: string;
+                sms?: { sent?: boolean; error?: string | null; reason?: string | null };
+                error?: string;
+            } | null;
+            if (!response.ok) throw new Error(payload?.error || 'Failed to send temporary password');
+            const smsNote = payload?.sms?.sent
+                ? 'SMS sent.'
+                : `SMS not sent${payload?.sms?.error ? `: ${payload.sms.error}` : '.'}`;
+            setTempPasswordResult(
+                `${payload?.temporaryPassword ?? 'No password returned'} — ${smsNote}`
+            );
+        } catch (sendError: unknown) {
+            setTempPasswordError(
+                sendError instanceof Error ? sendError.message : 'Failed to send temporary password'
+            );
+        } finally {
+            setTempPasswordBusy(false);
+        }
+    }
+
     return (
         <>
             
@@ -447,6 +486,21 @@ export default function CustomerDetailPage() {
                                                 >
                                                     <KeyRound className="h-4 w-4" />
                                                     Register &amp; send SMS
+                                                </button>
+                                            ) : null}
+                                            {registered && customer.user_id ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void handleSendTemporaryPassword()}
+                                                    disabled={actionBusy || tempPasswordBusy}
+                                                    className={adminHeaderButtonClassName()}
+                                                >
+                                                    {tempPasswordBusy ? (
+                                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                                    ) : (
+                                                        <KeyRound className="h-4 w-4" />
+                                                    )}
+                                                    Send temp password
                                                 </button>
                                             ) : null}
                                             {customer.provider_id ? (
@@ -494,6 +548,17 @@ export default function CustomerDetailPage() {
                                     ) : null
                                 }
                             />
+
+                            {tempPasswordError ? (
+                                <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                                    {tempPasswordError}
+                                </div>
+                            ) : null}
+                            {tempPasswordResult ? (
+                                <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                                    Temporary password: <span className="font-mono font-semibold">{tempPasswordResult}</span>
+                                </div>
+                            ) : null}
 
                             <div className="mb-4 flex flex-wrap items-center gap-2">
                                 {archived ? (
