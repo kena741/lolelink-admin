@@ -82,6 +82,7 @@ export interface ProviderState {
     selected: Provider | null;
     selectedLoading: boolean;
     selectedError: string | null;
+    selectedRequestId: string | null;
     services: Service[];
     servicesLoading: boolean;
     servicesError: string | null;
@@ -125,6 +126,7 @@ const initialState: ProviderState = {
     selected: null,
     selectedLoading: false,
     selectedError: null,
+    selectedRequestId: null,
     services: [],
     servicesLoading: false,
     servicesError: null,
@@ -268,7 +270,9 @@ export const fetchProviders = createAsyncThunk(
 export const fetchProviderById = createAsyncThunk<Provider, string, { rejectValue: string }>(
     "provider/fetchProviderById",
     async (id, { rejectWithValue }) => {
-        const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(id)}`);
+        const res = await adminFetch(`/api/admin/providers/${encodeURIComponent(id)}`, {
+            skipErrorBanner: true,
+        });
         if (!res.ok) return rejectWithValue(await readProviderError(res));
         const payload = (await res.json()) as { data?: Record<string, unknown> };
         if (!payload.data) return rejectWithValue('Provider response did not include provider details');
@@ -678,7 +682,9 @@ const providerSlice = createSlice({
     reducers: {
         clearSelected(state) {
             state.selected = null;
+            state.selectedLoading = false;
             state.selectedError = null;
+            state.selectedRequestId = null;
         },
         clearServices(state) {
             state.services = [];
@@ -699,17 +705,20 @@ const providerSlice = createSlice({
                 state.loading = false;
                 state.error = action.payload as string;
             })
-            .addCase(fetchProviderById.pending, (state) => {
+            .addCase(fetchProviderById.pending, (state, action) => {
                 state.selectedLoading = true;
-                state.selected = null;
+                if (state.selected?.id !== action.meta.arg) state.selected = null;
                 state.selectedError = null;
+                state.selectedRequestId = action.meta.requestId;
             })
-            .addCase(fetchProviderById.fulfilled, (state, action: PayloadAction<Provider>) => {
+            .addCase(fetchProviderById.fulfilled, (state, action) => {
+                if (state.selectedRequestId !== action.meta.requestId) return;
                 state.selectedLoading = false;
                 state.selected = action.payload;
                 state.selectedError = null;
             })
             .addCase(fetchProviderById.rejected, (state, action) => {
+                if (state.selectedRequestId !== action.meta.requestId) return;
                 state.selectedLoading = false;
                 state.selectedError = (action.payload as string) || 'Failed to load provider';
             })

@@ -56,4 +56,36 @@ describe('provider detail loading', () => {
         expect(state.error).toBe('Provider not found');
         expect(state.selectedError).toBeNull();
     });
+
+    it('ignores a stale failed provider request after a newer one succeeds', async () => {
+        const providerId = 'provider-1';
+        let resolveFirst!: (value: Response) => void;
+        const firstResponse = new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+        });
+        const fetchMock = vi
+            .fn()
+            .mockImplementationOnce(() => firstResponse)
+            .mockImplementationOnce(() =>
+                Promise.resolve(
+                    Response.json({
+                        data: { id: providerId, firstName: 'Aster', lastName: 'Bekele' },
+                    })
+                )
+            );
+        vi.stubGlobal('fetch', fetchMock);
+
+        const store = configureStore({ reducer: { provider: providerReducer } });
+        const firstRequest = store.dispatch(fetchProviderById(providerId));
+        const secondRequest = store.dispatch(fetchProviderById(providerId));
+
+        await secondRequest;
+        resolveFirst(Response.json({ detail: 'Provider not found' }, { status: 404 }));
+        await firstRequest;
+
+        const state = store.getState().provider;
+        expect(state.selected).toMatchObject({ id: providerId, firstName: 'Aster' });
+        expect(state.selectedError).toBeNull();
+        expect(state.selectedLoading).toBe(false);
+    });
 });

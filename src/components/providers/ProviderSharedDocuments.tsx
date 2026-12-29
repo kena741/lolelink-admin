@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { ArrowRight, FileText, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { AdminDropdownSelect } from '@/components/admin/AdminDropdownSelect';
 import { adminFetch } from '@/lib/admin-api';
 import {
     ADMIN_DOCUMENT_CATEGORY_LABELS,
@@ -35,6 +36,7 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
     const { can, canWriteDocuments } = useAdminPermissions();
     const canView = can('providers:read');
     const canManage = can('providers:write');
+    const canReadLibrary = can('documents:read');
     const [documents, setDocuments] = useState<AdminDocument[]>([]);
     const [deliveries, setDeliveries] = useState<DocumentDelivery[]>([]);
     const [selectedDocumentId, setSelectedDocumentId] = useState('');
@@ -53,41 +55,44 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
         setLoading(true);
         setError(null);
         try {
-            const [documentsRes, deliveriesRes] = await Promise.all([
-                adminFetch('/api/admin/internal-documents'),
+            const calls: Promise<Response>[] = [
                 adminFetch(`/api/admin/providers/${encodeURIComponent(providerId)}/document-deliveries`),
-            ]);
+            ];
+            if (canReadLibrary) calls.push(adminFetch('/api/admin/internal-documents'));
+            const [deliveriesRes, documentsRes] = await Promise.all(calls);
 
-            const documentsPayload = (await documentsRes.json()) as {
-                error?: string;
-                documents?: Record<string, unknown>[];
-            };
             const deliveriesPayload = (await deliveriesRes.json()) as {
                 error?: string;
                 deliveries?: Record<string, unknown>[];
             };
-
-            if (!documentsRes.ok) {
-                throw new Error(documentsPayload.error ?? 'Failed to load documents');
-            }
             if (!deliveriesRes.ok) {
                 throw new Error(deliveriesPayload.error ?? 'Failed to load deliveries');
             }
-
-            const loadedDocuments = (documentsPayload.documents ?? []).map(normalizeAdminDocument);
-            setDocuments(loadedDocuments);
             setDeliveries((deliveriesPayload.deliveries ?? []).map(normalizeDocumentDelivery));
-            setSelectedDocumentId(
-                (current) => current || loadedDocuments[0]?.id || ''
-            );
+
+            if (documentsRes) {
+                const documentsPayload = (await documentsRes.json()) as {
+                    error?: string;
+                    documents?: Record<string, unknown>[];
+                };
+                if (!documentsRes.ok) {
+                    throw new Error(documentsPayload.error ?? 'Failed to load documents');
+                }
+                const loadedDocuments = (documentsPayload.documents ?? []).map(normalizeAdminDocument);
+                setDocuments(loadedDocuments);
+                setSelectedDocumentId(
+                    (current) => current || loadedDocuments[0]?.id || ''
+                );
+            } else {
+                setDocuments([]);
+            }
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to load shared documents');
-            setDocuments([]);
             setDeliveries([]);
         } finally {
             setLoading(false);
         }
-    }, [providerId]);
+    }, [providerId, canReadLibrary]);
 
     useEffect(() => {
         void loadData();
@@ -167,7 +172,13 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                     </div>
                 ) : null}
 
-                {canManage && !loading && documents.length === 0 ? (
+                {canManage && !canReadLibrary ? (
+                    <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        Document library access is required to choose a document to send.
+                    </div>
+                ) : null}
+
+                {canManage && canReadLibrary && !loading && documents.length === 0 ? (
                     <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-4">
                         <p className="text-sm text-amber-900">
                             No internal documents yet. Upload a PDF in the library before you can
@@ -189,43 +200,48 @@ export function ProviderSharedDocuments({ providerId }: ProviderSharedDocumentsP
                     </div>
                 ) : null}
 
-                {canManage && (loading || documents.length > 0) ? (
+                {canManage && canReadLibrary && (loading || documents.length > 0) ? (
                     <form onSubmit={(event) => void handleSend(event)} className="grid gap-4 md:grid-cols-2">
                         <div className="md:col-span-2">
                             <Label htmlFor="shared_document">Document</Label>
-                            <select
-                                id="shared_document"
-                                value={selectedDocumentId}
-                                onChange={(event) => {
-                                    setSelectedDocumentId(event.target.value);
-                                    setDeliveryTypeOverride('');
-                                }}
-                                className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                                disabled={documents.length === 0}
-                            >
-                                {documents.length === 0 ? (
-                                    <option value="">Upload a document first</option>
-                                ) : (
-                                    documents.map((document) => (
-                                        <option key={document.id} value={document.id}>
-                                            {document.title} (
-                                            {ADMIN_DOCUMENT_CATEGORY_LABELS[document.category]})
-                                        </option>
-                                    ))
-                                )}
-                            </select>
+                            <div className="mt-1.5">
+                                <AdminDropdownSelect
+                                    id="shared_document"
+                                    value={selectedDocumentId}
+                                    options={documents.map((document) => ({
+                                        value: document.id,
+                                        label: document.title,
+                                        description:
+                                            ADMIN_DOCUMENT_CATEGORY_LABELS[document.category],
+                                    }))}
+                                    onChange={(value) => {
+                                        setSelectedDocumentId(value);
+                                        setDeliveryTypeOverride('');
+                                    }}
+                                    placeholder="Upload a document first"
+                                    disabled={documents.length === 0}
+                                />
+                            </div>
                         </div>
                         <div>
                             <Label htmlFor="shared_delivery_type">Provider action</Label>
-                            <select
-                                id="shared_delivery_type"
-                                value={deliveryType}
-                                onChange={(event) => setDeliveryTypeOverride(event.target.value)}
-                                className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                            >
-                                <option value="keep_digital">Download and acknowledge</option>
-                                <option value="signature_required">Sign and return</option>
-                            </select>
+                            <div className="mt-1.5">
+                                <AdminDropdownSelect
+                                    id="shared_delivery_type"
+                                    value={deliveryType}
+                                    options={[
+                                        {
+                                            value: 'keep_digital',
+                                            label: 'Download and acknowledge',
+                                        },
+                                        {
+                                            value: 'signature_required',
+                                            label: 'Sign and return',
+                                        },
+                                    ]}
+                                    onChange={setDeliveryTypeOverride}
+                                />
+                            </div>
                             <p className="mt-1.5 text-xs text-muted-foreground">
                                 Agreements default to “Sign and return”; you can change this per delivery.
                             </p>

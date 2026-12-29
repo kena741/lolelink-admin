@@ -134,11 +134,13 @@ async function normalizeAdminResponse(response: Response): Promise<Response> {
 export interface AdminFetchInit extends RequestInit {
 	/** Disable the 401 → refresh → retry cycle (auth endpoints). */
 	skipAuthRefresh?: boolean;
+	/** Caller renders its own error; don't show the global API error banner. */
+	skipErrorBanner?: boolean;
 }
 
 /** Same-origin fetch to Cloud Run via /api/v1 proxy, with admin Bearer. */
 export async function adminFetch(input: string, init?: AdminFetchInit): Promise<Response> {
-	const { skipAuthRefresh, ...rest } = init ?? {};
+	const { skipAuthRefresh, skipErrorBanner, ...rest } = init ?? {};
 	const url = rewriteAdminApiUrl(input);
 	const headers = new Headers(rest.headers);
 	if (!headers.has('Accept')) headers.set('Accept', 'application/json');
@@ -160,7 +162,7 @@ export async function adminFetch(input: string, init?: AdminFetchInit): Promise<
 
 	response = await normalizeAdminResponse(response);
 
-	if (!response.ok) {
+	if (!response.ok && !skipErrorBanner) {
 		const message = await readFetchError(response.clone());
 		reportGcpApiError(message);
 	}

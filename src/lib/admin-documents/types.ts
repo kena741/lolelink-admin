@@ -21,6 +21,7 @@ export interface DocumentDelivery {
     delivery_type: string;
     status: string;
     signed_document_url: string | null;
+    rejection_reason: string | null;
     sent_by: string | null;
     sent_at: string;
     acknowledged_at: string | null;
@@ -79,6 +80,7 @@ export function normalizeDocumentDelivery(row: Record<string, unknown>): Documen
         delivery_type: readString(row, 'deliveryType', 'delivery_type') ?? 'keep_digital',
         status: readString(row, 'status') ?? 'sent',
         signed_document_url: readString(row, 'signedDocumentUrl', 'signed_document_url'),
+        rejection_reason: readString(row, 'rejectionReason', 'rejection_reason'),
         sent_by: readString(row, 'sentBy', 'sent_by'),
         sent_at: requiredString(row, 'sent date', 'sentAt', 'sent_at'),
         acknowledged_at: readString(row, 'acknowledgedAt', 'acknowledged_at'),

@@ -3,6 +3,13 @@
 > Exhaustive data-access inventory of the **lolelink-admin** dashboard for Supabase → FastAPI migration.  
 > Generated from a full scan of `src/`, `type/`, API route handlers, Redux slices, auth/RBAC, storage, and permission gates.  
 > **Scope:** every admin UI / API data access point. One-off `scripts/` repair tools are listed in Appendix D only.
+>
+> **Note, 29 Dec 2026:** this inventory was generated before the GCP backend
+> move. On the `staging` branch `IS_GCP_BRANCH = true`
+> (`src/lib/gcp-branch.ts`), so `getSupabaseAdmin` throws and the rows marked
+> `Supabase Table Query` no longer run. The admin now uses `/api/v1` routes.
+> For the current route coverage, see
+> [`docs/staging-backend-contract-diff.md`](docs/staging-backend-contract-diff.md).
 
 ---
 

@@ -74,9 +74,7 @@ import {
 import { ProviderWalletHistory } from './ProviderWalletHistory';
 import { ProviderBankInfo } from './ProviderBankInfo';
 import { ProviderServiceHistory } from './ProviderServiceHistory';
-import { ProviderSharedDocuments } from '@/components/providers/ProviderSharedDocuments';
-import { ProviderDocumentRequests } from '@/components/providers/ProviderDocumentRequests';
-import { ProviderVerificationUpload } from '@/components/providers/ProviderVerificationUpload';
+import { ProviderDocumentsPanel } from '@/components/providers/ProviderDocumentsPanel';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 
 interface ProviderNotifyStatus {
@@ -1103,15 +1101,11 @@ export default function ProviderDetailPage() {
                                     )}
 
                                     {activeTab === 'documents' && (
-                                    <section className="space-y-8">
-                                        <ProviderDocumentRequests providerId={id} />
-                                        <ProviderSharedDocuments providerId={id} />
-                                        <ProviderVerificationUpload
+                                        <ProviderDocumentsPanel
                                             providerId={id}
                                             providerUserId={provider?.user_id}
                                             onPreview={(url) => setSelectedDocument(url)}
                                         />
-                                    </section>
                                     )}
 
                                     {activeTab === 'bank' && (

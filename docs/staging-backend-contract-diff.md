@@ -1,21 +1,32 @@
 # Lolelink admin staging backend contract diff
 
-Checked on 25 Dec 2026 against the live staging OpenAPI.
+Checked on 25 Dec 2026 and again on 29 Dec 2026 against the live staging
+OpenAPI.
 
 ## Scope
 
 - Admin frontend: `lolelink-admin-staging`.
 - Backend contract:
-  `https://staging.api.zemenservice.com/openapi.json` (276 paths).
-- Admin subset contract: `lolelink-admin/admin-apis.json`
-  (126 paths / 181 operations). Every path and method in it exists on
-  staging.
+  `https://staging.api.zemenservice.com/openapi.json` (288 paths / 377
+  operations on 29 Dec 2026; it had 276 paths on 25 Dec).
+- Admin subset contract: `admin-apis.json` in the `lolelink-admin` repo
+  (126 paths / 181 operations). Live staging has 132 `/api/v1/admin` paths.
+  Every path and method in the subset exists on staging.
 - Method: every backend call in `src/` (`adminFetch`, `apiFetch`, RTK
   `url:`) was rewritten with `rewriteAdminApiUrl` and matched to the
   contract by path and method. This is a static check. Payload and
   response shapes were not checked.
 - Existing local modifications in the staging worktree were not
   overwritten.
+
+## Re-check, 29 Dec 2026
+
+Both gaps in section 1 still exist on live staging:
+
+- `GET/POST/DELETE /api/v1/admin/bookings/{booking_id}/documents` return 404.
+- No `cycle-reminders` path is in the live spec.
+
+No other finding in this document changed.
 
 ## Summary
 

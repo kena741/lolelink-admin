@@ -4,12 +4,14 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { ClipboardList, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { AdminDropdownSelect } from '@/components/admin/AdminDropdownSelect';
 import { adminFetch } from '@/lib/admin-api';
 import type { Document as AdminDocumentType } from '@/features/document/documentSlice';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 
 interface ProviderDocumentRequestsProps {
     providerId: string;
+    onReviewDocuments?: () => void;
 }
 
 interface DocumentRequestRow {
@@ -43,15 +45,19 @@ function statusLabel(status: string): { label: string; className: string } {
         };
     }
     return {
-        label: status === 'pending' ? 'Pending' : status,
+        label: status === 'pending' ? 'Awaiting upload' : status,
         className: 'bg-amber-100 text-amber-800',
     };
 }
 
-export function ProviderDocumentRequests({ providerId }: ProviderDocumentRequestsProps) {
+export function ProviderDocumentRequests({
+    providerId,
+    onReviewDocuments,
+}: ProviderDocumentRequestsProps) {
     const { can } = useAdminPermissions();
     const canView = can('providers:read');
     const canManage = can('providers:write');
+    const canReadLibrary = can('documents:read');
     const [documentTypes, setDocumentTypes] = useState<AdminDocumentType[]>([]);
     const [requests, setRequests] = useState<DocumentRequestRow[]>([]);
     const [documentId, setDocumentId] = useState('');
@@ -65,37 +71,40 @@ export function ProviderDocumentRequests({ providerId }: ProviderDocumentRequest
         setLoading(true);
         setError(null);
         try {
-            const [typesRes, requestsRes] = await Promise.all([
-                adminFetch('/api/admin/documents'),
+            const calls: Promise<Response>[] = [
                 adminFetch(
                     `/api/admin/providers/${encodeURIComponent(providerId)}/document-requests`
                 ),
-            ]);
+            ];
+            if (canReadLibrary) calls.push(adminFetch('/api/admin/documents'));
+            const [requestsRes, typesRes] = await Promise.all(calls);
 
-            const typesPayload = (await typesRes.json()) as {
-                error?: string;
-                data?: AdminDocumentType[];
-            };
             const requestsPayload = (await requestsRes.json()) as {
                 error?: string;
                 requests?: DocumentRequestRow[];
             };
-
-            if (!typesRes.ok) throw new Error(typesPayload.error ?? 'Failed to load document types');
             if (!requestsRes.ok) throw new Error(requestsPayload.error ?? 'Failed to load requests');
-
-            const activeTypes = (typesPayload.data ?? []).filter((type) => type.active);
-            setDocumentTypes(activeTypes);
-            setDocumentId((current) => current || activeTypes[0]?.id || '');
             setRequests(requestsPayload.requests ?? []);
+
+            if (typesRes) {
+                const typesPayload = (await typesRes.json()) as {
+                    error?: string;
+                    data?: AdminDocumentType[];
+                };
+                if (!typesRes.ok) throw new Error(typesPayload.error ?? 'Failed to load document types');
+                const activeTypes = (typesPayload.data ?? []).filter((type) => type.active);
+                setDocumentTypes(activeTypes);
+                setDocumentId((current) => current || activeTypes[0]?.id || '');
+            } else {
+                setDocumentTypes([]);
+            }
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to load document requests');
-            setDocumentTypes([]);
             setRequests([]);
         } finally {
             setLoading(false);
         }
-    }, [providerId]);
+    }, [providerId, canReadLibrary]);
 
     useEffect(() => {
         void loadData();
@@ -148,17 +157,27 @@ export function ProviderDocumentRequests({ providerId }: ProviderDocumentRequest
     return (
         <div className="space-y-6">
             <div className="rounded-xl border border-border bg-card p-6">
-                <div className="mb-4 flex items-start gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary/10 text-primary">
-                        <ClipboardList className="h-5 w-5" />
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                            <ClipboardList className="h-5 w-5" />
+                        </div>
+                        <div>
+                            <h3 className="text-lg font-semibold text-foreground">
+                                Document requests
+                            </h3>
+                            <p className="text-sm text-muted-foreground">
+                                Ask the provider to submit a verification document. The provider
+                                gets a push and uploads it from the app. Once uploaded, approve or
+                                reject it under Verification documents.
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <h3 className="text-lg font-semibold text-foreground">Document requests</h3>
-                        <p className="text-sm text-muted-foreground">
-                            Ask the provider to submit a verification document. The provider gets a
-                            push and can upload it from the app.
-                        </p>
-                    </div>
+                    {onReviewDocuments ? (
+                        <Button type="button" variant="outline" size="sm" onClick={onReviewDocuments}>
+                            Review uploaded documents
+                        </Button>
+                    ) : null}
                 </div>
 
                 {error ? (
@@ -172,7 +191,13 @@ export function ProviderDocumentRequests({ providerId }: ProviderDocumentRequest
                     </div>
                 ) : null}
 
-                {canManage && !loading && documentTypes.length === 0 ? (
+                {canManage && !canReadLibrary ? (
+                    <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        Document library access is required to choose a document type to request.
+                    </div>
+                ) : null}
+
+                {canManage && canReadLibrary && !loading && documentTypes.length === 0 ? (
                     <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-4">
                         <p className="text-sm text-amber-900">
                             No active document types. Add one in Documents before requesting a
@@ -181,27 +206,24 @@ export function ProviderDocumentRequests({ providerId }: ProviderDocumentRequest
                     </div>
                 ) : null}
 
-                {canManage && (loading || documentTypes.length > 0) ? (
+                {canManage && canReadLibrary && (loading || documentTypes.length > 0) ? (
                     <form onSubmit={(event) => void handleRequest(event)} className="grid gap-4 md:grid-cols-2">
                         <div className="md:col-span-2">
                             <Label htmlFor="requested_document">Document type</Label>
-                            <select
-                                id="requested_document"
-                                value={documentId}
-                                onChange={(event) => setDocumentId(event.target.value)}
-                                className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                                disabled={documentTypes.length === 0}
-                            >
-                                {documentTypes.length === 0 ? (
-                                    <option value="">Add a document type first</option>
-                                ) : (
-                                    documentTypes.map((type) => (
-                                        <option key={type.id} value={type.id}>
-                                            {type.name ?? type.id}
-                                        </option>
-                                    ))
-                                )}
-                            </select>
+                            <div className="mt-1.5">
+                                <AdminDropdownSelect
+                                    id="requested_document"
+                                    value={documentId}
+                                    options={documentTypes.map((type) => ({
+                                        value: type.id,
+                                        label: type.name ?? type.id,
+                                        description: type.description || undefined,
+                                    }))}
+                                    onChange={setDocumentId}
+                                    placeholder="Add a document type first"
+                                    disabled={documentTypes.length === 0}
+                                />
+                            </div>
                         </div>
                         <div className="md:col-span-2">
                             <Label htmlFor="request_note">Note (optional)</Label>

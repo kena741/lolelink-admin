@@ -11,6 +11,7 @@ import {
     CheckCircle2,
     ClipboardList,
     ExternalLink,
+    FileText,
     History,
     KeyRound,
     Loader2,
@@ -42,6 +43,7 @@ import {
 } from '@/features/customer/customerSlice';
 import { CustomerWalletHistory } from './CustomerWalletHistory';
 import { CustomerServiceHistory } from './CustomerServiceHistory';
+import { CustomerDocumentsPanel } from '@/components/customers/CustomerDocumentsPanel';
 import { AdminNoteField } from '@/components/AdminNoteField';
 import { RegisterCustomerAuthModal } from '@/components/RegisterCustomerAuthModal';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
@@ -106,7 +108,7 @@ interface CustomerJobRequestRow {
     bidCount: number;
 }
 
-type CustomerTab = 'history' | 'reminders' | 'wallet' | 'job_requests' | 'profile' | 'notifications';
+type CustomerTab = 'history' | 'reminders' | 'wallet' | 'job_requests' | 'documents' | 'profile' | 'notifications';
 
 function formatCurrency(value: number): string {
     return `ETB ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -647,6 +649,7 @@ export default function CustomerDetailPage() {
                                     ['reminders', 'Reminders', Bell],
                                     ...(canFinanceRead ? [['wallet', 'Wallet', Wallet] as const] : []),
                                     ['job_requests', 'Job requests', ClipboardList],
+                                    ['documents', 'Documents', FileText],
                                     ['profile', 'Profile', UserRound],
                                     ...(canWriteNotifications ? [['notifications', 'Notifications', Megaphone] as const] : []),
                                 ] as const).map(([tab, label, Icon]) => (
@@ -773,6 +776,10 @@ export default function CustomerDetailPage() {
                                         </div>
                                     )}
                                 </section>
+                            ) : null}
+
+                            {activeTab === 'documents' ? (
+                                <CustomerDocumentsPanel customerId={customerId} />
                             ) : null}
 
                             {activeTab === 'profile' ? (
