@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { MessageCircle, Phone, X } from 'lucide-react';
+import { AdminDropdownSelect } from '@/components/admin/AdminDropdownSelect';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -308,6 +309,31 @@ function ColumnEditor({
                 value={dateValue}
                 onChange={(event) => onChange(event.target.value || null)}
                 className="h-12"
+            />
+        );
+    }
+
+    if (column.column_type === 'dropdown') {
+        const selectedValue = typeof value === 'string' ? value : '';
+        const configuredOptions = column.options ?? [];
+        const clearValue = '__clear__';
+        const options = [
+            ...configuredOptions.map((option) => ({ value: option, label: option })),
+            ...(selectedValue && !configuredOptions.includes(selectedValue)
+                ? [{ value: selectedValue, label: selectedValue }]
+                : []),
+            ...(selectedValue ? [{ value: clearValue, label: 'Clear' }] : []),
+        ];
+        return (
+            <AdminDropdownSelect
+                aria-label={column.label}
+                value={selectedValue}
+                placeholder="Select option"
+                options={options}
+                onChange={(nextValue) =>
+                    onChange(nextValue === clearValue ? null : nextValue)
+                }
+                triggerClassName="h-12 w-full text-base"
             />
         );
     }

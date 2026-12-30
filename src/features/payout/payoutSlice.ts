@@ -249,7 +249,9 @@ const normalizeRows = (
 
 const getJsonOrNull: GetJson = async (path) => {
     try {
-        const response = await adminFetch(path);
+        // Best-effort provider/customer lookups (e.g. provider bank-details for
+        // customer withdrawals) may 404; never surface those as global banners.
+        const response = await adminFetch(path, { skipErrorBanner: true });
         return response.ok ? await response.json() : null;
     } catch {
         return null;

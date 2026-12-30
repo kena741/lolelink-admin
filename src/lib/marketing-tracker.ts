@@ -1,4 +1,7 @@
-export type MarketingTrackerColumnType = 'text' | 'boolean' | 'date';
+export type MarketingTrackerColumnType = 'text' | 'boolean' | 'date' | 'dropdown';
+
+export const MAX_TRACKER_DROPDOWN_OPTIONS = 50;
+export const MAX_TRACKER_OPTION_LENGTH = 80;
 
 export const MIN_COLUMN_WIDTH_PX = 80;
 export const MAX_COLUMN_WIDTH_PX = 800;
@@ -21,6 +24,7 @@ export interface MarketingTrackerColumn {
     position: number;
     is_system: boolean;
     width_px: number | null;
+    options: string[];
     created_at: string;
 }
 
@@ -41,6 +45,7 @@ export const DEFAULT_SHEET_COLUMNS: Array<{
     column_type: MarketingTrackerColumnType;
     position: number;
     is_system: boolean;
+    options?: string[];
 }> = [
     { key: 'business_name', label: 'Business Name', column_type: 'text', position: 1, is_system: true },
     { key: 'business_type', label: 'Business Type', column_type: 'text', position: 2, is_system: true },
@@ -67,11 +72,60 @@ export function slugifyColumnLabel(label: string): string {
 }
 
 export function normalizeColumnType(value: string): MarketingTrackerColumnType | null {
-    if (value === 'text' || value === 'yes-no' || value === 'boolean') {
+    if (value === 'text' || value === 'yes-no' || value === 'boolean' || value === 'dropdown') {
         return value === 'yes-no' ? 'boolean' : (value as MarketingTrackerColumnType);
     }
     if (value === 'date') return 'date';
     return null;
+}
+
+export function parseDropdownOptionsInput(input: string): string[] {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const part of input.split(/[\n,]+/)) {
+        const option = part.trim();
+        if (!option || seen.has(option)) continue;
+        seen.add(option);
+        options.push(option);
+    }
+    return options;
+}
+
+export function formatDropdownOptionsInput(options: string[]): string {
+    return options.join('\n');
+}
+
+export function validateDropdownOptions(options: string[]): string | null {
+    if (options.length === 0) return 'Add at least one dropdown option';
+    if (options.length > MAX_TRACKER_DROPDOWN_OPTIONS) {
+        return `A dropdown column can have at most ${MAX_TRACKER_DROPDOWN_OPTIONS} options`;
+    }
+    if (options.some((option) => option.length > MAX_TRACKER_OPTION_LENGTH)) {
+        return `Each dropdown option must be at most ${MAX_TRACKER_OPTION_LENGTH} characters`;
+    }
+    return null;
+}
+
+export function pruneDropdownOptionValues(
+    values: Record<string, MarketingTrackerCellValue>,
+    columnKey: string,
+    options: string[]
+): Record<string, MarketingTrackerCellValue> {
+    if (!(columnKey in values)) return values;
+    const raw = values[columnKey];
+    if (raw === null || raw === undefined || raw === '') return values;
+    if (typeof raw === 'string' && options.includes(raw)) return values;
+    return stripColumnKeyFromValues(values, columnKey);
+}
+
+export function filterTrackerColumnsForSheet(
+    columns: MarketingTrackerColumn[],
+    sheetId: string | null | undefined
+): MarketingTrackerColumn[] {
+    if (!sheetId) return columns;
+    return columns.filter(
+        (column) => !column.sheet_id || column.sheet_id === sheetId
+    );
 }
 
 export function stripColumnKeyFromValues(
@@ -182,6 +236,17 @@ export function createLocalId(): string {
     return `local-${crypto.randomUUID()}`;
 }
 
+export function nextUniqueColumnKey(
+    columns: Array<Pick<MarketingTrackerColumn, 'key'>>,
+    baseKey: string
+): string {
+    const existing = new Set(columns.map((column) => column.key));
+    if (!existing.has(baseKey)) return baseKey;
+    let suffix = 2;
+    while (existing.has(`${baseKey}_${suffix}`)) suffix += 1;
+    return `${baseKey}_${suffix}`;
+}
+
 export function isLocalId(id: string): boolean {
     return id.startsWith('local-');
 }
@@ -206,4 +271,314 @@ export function draftHasUnsavedValues(
         return true;
     }
     return false;
+}
+
+export type MarketingTrackerFilterOperator =
+    | 'contains'
+    | 'equals'
+    | 'not_equals'
+    | 'is_true'
+    | 'is_false'
+    | 'on'
+    | 'before'
+    | 'after'
+    | 'is_empty'
+    | 'not_empty';
+
+export interface MarketingTrackerFilter {
+    id: string;
+    columnKey: string;
+    operator: MarketingTrackerFilterOperator;
+    value?: string;
+}
+
+export type MarketingTrackerSortDirection = 'asc' | 'desc';
+
+export interface MarketingTrackerSort {
+    columnId: string;
+    direction: MarketingTrackerSortDirection;
+}
+
+export interface MarketingTrackerBreakdownItem {
+    value: string;
+    label: string;
+    count: number;
+    share: number;
+}
+
+const FILTER_OPERATORS_BY_TYPE: Record<
+    MarketingTrackerColumnType,
+    MarketingTrackerFilterOperator[]
+> = {
+    text: ['contains', 'equals', 'not_equals', 'is_empty', 'not_empty'],
+    boolean: ['is_true', 'is_false', 'is_empty', 'not_empty'],
+    date: ['on', 'before', 'after', 'is_empty', 'not_empty'],
+    dropdown: ['equals', 'not_equals', 'is_empty', 'not_empty'],
+};
+
+const FILTER_OPERATOR_LABELS: Record<MarketingTrackerFilterOperator, string> = {
+    contains: 'Contains',
+    equals: 'Equals',
+    not_equals: 'Does not equal',
+    is_true: 'Is yes',
+    is_false: 'Is no',
+    on: 'On',
+    before: 'Before',
+    after: 'After',
+    is_empty: 'Is empty',
+    not_empty: 'Is not empty',
+};
+
+const COLUMN_TYPE_LABELS: Record<MarketingTrackerColumnType, string> = {
+    text: 'Text',
+    boolean: 'Yes / No',
+    date: 'Date',
+    dropdown: 'Dropdown',
+};
+
+export function columnTypeLabel(type: MarketingTrackerColumnType): string {
+    return COLUMN_TYPE_LABELS[type];
+}
+
+export function filterOperatorsForColumnType(
+    type: MarketingTrackerColumnType
+): Array<{ value: MarketingTrackerFilterOperator; label: string }> {
+    return FILTER_OPERATORS_BY_TYPE[type].map((operator) => ({
+        value: operator,
+        label: FILTER_OPERATOR_LABELS[operator],
+    }));
+}
+
+export function filterOperatorLabel(operator: MarketingTrackerFilterOperator): string {
+    return FILTER_OPERATOR_LABELS[operator];
+}
+
+export function filterNeedsValue(operator: MarketingTrackerFilterOperator): boolean {
+    return !['is_true', 'is_false', 'is_empty', 'not_empty'].includes(operator);
+}
+
+export function createDefaultFilter(
+    column: MarketingTrackerColumn,
+    id: string = createLocalId()
+): MarketingTrackerFilter {
+    const defaultOperator = FILTER_OPERATORS_BY_TYPE[column.column_type][0];
+    return {
+        id,
+        columnKey: column.key,
+        operator: defaultOperator,
+        value: filterNeedsValue(defaultOperator) ? '' : undefined,
+    };
+}
+
+function isEmptyCellValue(value: MarketingTrackerCellValue | undefined): boolean {
+    if (value === null || value === undefined) return true;
+    if (typeof value === 'string') return value.trim() === '';
+    return false;
+}
+
+function rowMatchesFilter(
+    row: MarketingTrackerRow,
+    column: MarketingTrackerColumn,
+    filter: MarketingTrackerFilter
+): boolean {
+    const raw = row.values[column.key];
+    const empty = isEmptyCellValue(raw);
+
+    switch (filter.operator) {
+        case 'is_empty':
+            return empty;
+        case 'not_empty':
+            return !empty;
+        case 'is_true':
+            return raw === true;
+        case 'is_false':
+            return raw === false;
+        default:
+            break;
+    }
+
+    if (empty) return false;
+
+    if (column.column_type === 'date') {
+        const cellDate = String(raw).slice(0, 10);
+        const targetDate = (filter.value ?? '').trim().slice(0, 10);
+        if (!targetDate) return true;
+        if (filter.operator === 'on') return cellDate === targetDate;
+        if (filter.operator === 'before') return cellDate < targetDate;
+        if (filter.operator === 'after') return cellDate > targetDate;
+        return true;
+    }
+
+    const cellText = String(raw).trim().toLowerCase();
+    const targetText = (filter.value ?? '').trim().toLowerCase();
+    if (filter.operator === 'equals' && targetText) return cellText === targetText;
+    if (filter.operator === 'not_equals' && targetText) return cellText !== targetText;
+    if (filter.operator === 'contains' && targetText) return cellText.includes(targetText);
+    return true;
+}
+
+export function filterTrackerRows(
+    rows: MarketingTrackerRow[],
+    columns: MarketingTrackerColumn[],
+    query: string,
+    filters: MarketingTrackerFilter[]
+): MarketingTrackerRow[] {
+    const normalizedQuery = query.trim().toLowerCase();
+    const columnByKey = new Map(columns.map((column) => [column.key, column]));
+
+    return rows.filter((row) => {
+        if (normalizedQuery) {
+            const matchesQuery = columns.some((column) =>
+                cellDisplayText(row.values[column.key]).toLowerCase().includes(normalizedQuery)
+            );
+            if (!matchesQuery) return false;
+        }
+
+        for (const filter of filters) {
+            const column = columnByKey.get(filter.columnKey);
+            if (!column) continue;
+            if (!rowMatchesFilter(row, column, filter)) return false;
+        }
+
+        return true;
+    });
+}
+
+function compareCellValues(
+    left: MarketingTrackerCellValue | undefined,
+    right: MarketingTrackerCellValue | undefined,
+    columnType: MarketingTrackerColumnType
+): number {
+    if (columnType === 'boolean') {
+        return Number(left === true) - Number(right === true);
+    }
+    if (columnType === 'date') {
+        return String(left).localeCompare(String(right));
+    }
+    return String(left).localeCompare(String(right), undefined, {
+        numeric: true,
+        sensitivity: 'base',
+    });
+}
+
+export function sortTrackerRows(
+    rows: MarketingTrackerRow[],
+    column: MarketingTrackerColumn | null | undefined,
+    direction: MarketingTrackerSortDirection
+): MarketingTrackerRow[] {
+    if (!column) return rows;
+    const directionMultiplier = direction === 'desc' ? -1 : 1;
+
+    return [...rows].sort((left, right) => {
+        const leftValue = left.values[column.key];
+        const rightValue = right.values[column.key];
+        const leftEmpty = isEmptyCellValue(leftValue);
+        const rightEmpty = isEmptyCellValue(rightValue);
+
+        // Empty cells always sort last so completed leads stay easy to scan.
+        if (leftEmpty && rightEmpty) return 0;
+        if (leftEmpty) return 1;
+        if (rightEmpty) return -1;
+
+        const comparison = compareCellValues(leftValue, rightValue, column.column_type);
+        return comparison * directionMultiplier;
+    });
+}
+
+export function computeColumnBreakdown(
+    rows: MarketingTrackerRow[],
+    column: MarketingTrackerColumn
+): MarketingTrackerBreakdownItem[] {
+    const buckets = new Map<string, { label: string; count: number }>();
+
+    for (const row of rows) {
+        const raw = row.values[column.key];
+        let key: string;
+        let label: string;
+
+        if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) {
+            key = '__empty__';
+            label = column.key === 'assignee' ? 'Unassigned' : 'Not set';
+        } else if (column.column_type === 'boolean') {
+            key = raw === true ? 'true' : 'false';
+            label = raw === true ? 'Yes' : 'No';
+        } else {
+            label = String(raw).trim();
+            key = label.toLowerCase();
+        }
+
+        const existing = buckets.get(key);
+        if (existing) existing.count += 1;
+        else buckets.set(key, { label, count: 1 });
+    }
+
+    const total = rows.length;
+    return [...buckets.entries()]
+        .map(([key, bucket]) => ({
+            value: key,
+            label: bucket.label,
+            count: bucket.count,
+            share: total > 0 ? Math.round((bucket.count / total) * 100) : 0,
+        }))
+        .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
+}
+
+/** Converts a breakdown bucket back into an exact-match filter. */
+export function filterForBreakdownValue(
+    column: MarketingTrackerColumn,
+    item: MarketingTrackerBreakdownItem,
+    id: string = createLocalId()
+): MarketingTrackerFilter {
+    if (item.value === '__empty__') {
+        return { id, columnKey: column.key, operator: 'is_empty' };
+    }
+    if (column.column_type === 'boolean') {
+        return {
+            id,
+            columnKey: column.key,
+            operator: item.value === 'true' ? 'is_true' : 'is_false',
+        };
+    }
+    return {
+        id,
+        columnKey: column.key,
+        operator: column.column_type === 'date' ? 'on' : 'equals',
+        value: item.label,
+    };
+}
+
+export function trackerFilterMatchesBreakdown(
+    filter: MarketingTrackerFilter,
+    column: MarketingTrackerColumn,
+    item: MarketingTrackerBreakdownItem
+): boolean {
+    if (filter.columnKey !== column.key) return false;
+    const derived = filterForBreakdownValue(column, item, filter.id);
+    if (derived.operator !== filter.operator) return false;
+    if (derived.value === undefined) return true;
+    return (filter.value ?? '').trim().toLowerCase() === derived.value.trim().toLowerCase();
+}
+
+function escapeCsvValue(value: string): string {
+    if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+    return value;
+}
+
+export function buildTrackerCsv(
+    columns: MarketingTrackerColumn[],
+    rows: MarketingTrackerRow[]
+): string {
+    const header = columns.map((column) => escapeCsvValue(column.label)).join(',');
+    const lines = rows.map((row) =>
+        columns
+            .map((column) => escapeCsvValue(cellDisplayText(row.values[column.key])))
+            .join(',')
+    );
+    return [header, ...lines].join('\r\n');
+}
+
+function cellDisplayText(value: MarketingTrackerCellValue | undefined): string {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    return String(value);
 }

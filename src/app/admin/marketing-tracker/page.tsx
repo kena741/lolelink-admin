@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Plus, Trash2, X, ChevronDown } from 'lucide-react';
+import { Pencil, Plus, Trash2, ChevronDown } from 'lucide-react';
 import AdminPageHeader from '@/components/AdminPageHeader';
+import { AdminDropdownSelect } from '@/components/admin/AdminDropdownSelect';
 import { adminFetch } from '@/lib/admin-api';
 import {
     AdminErrorAlert,
@@ -16,25 +17,40 @@ import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, Dial
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type {
-    AssigneePerformance,
+    MarketingTrackerBreakdownItem,
     MarketingTrackerCellValue,
     MarketingTrackerColumn,
+    MarketingTrackerColumnType,
+    MarketingTrackerFilter,
     MarketingTrackerRow,
     MarketingTrackerSheet,
+    MarketingTrackerSort,
 } from '@/lib/marketing-tracker';
 import {
+    buildTrackerCsv,
     cellSaveTimerKey,
     clampColumnWidthPx,
+    columnTypeLabel,
     computeSheetAnalytics,
     createLocalId,
+    filterForBreakdownValue,
+    filterTrackerColumnsForSheet,
+    filterTrackerRows,
+    formatDropdownOptionsInput,
     isLocalId,
     isPhantomRowId,
+    nextUniqueColumnKey,
     normalizeColumnType,
+    parseDropdownOptionsInput,
     PHANTOM_ROW_ID,
+    pruneDropdownOptionValues,
     resolveColumnWidthPx,
     slugifyColumnLabel,
+    sortTrackerRows,
     stripColumnKeyFromValues,
     mergeSavedRowWithLocalValues,
+    trackerFilterMatchesBreakdown,
+    validateDropdownOptions,
 } from '@/lib/marketing-tracker';
 import { cn } from '@/lib/utils';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
@@ -45,6 +61,10 @@ import {
     writeMobileAddLeadMode,
     type MobileAddLeadMode,
 } from './mobile-add-lead';
+import {
+    ColumnBreakdownPanel,
+    TrackerToolbar,
+} from './tracker-controls';
 
 const gridIconButtonClassName =
     'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -73,6 +93,13 @@ function normalizeTrackerColumn(raw: RawTrackerRecord, fallbackSheetId = ''): Ma
     const rawType = String(raw.column_type ?? raw.columnType ?? 'text');
     const columnType = normalizeColumnType(rawType) ?? 'text';
     const rawWidth = raw.width_px ?? raw.widthPx;
+    const rawOptions = raw.options;
+    const options = Array.isArray(rawOptions)
+        ? rawOptions
+              .filter((option): option is string => typeof option === 'string')
+              .map((option) => option.trim())
+              .filter(Boolean)
+        : [];
     return {
         id: String(raw.id ?? ''),
         sheet_id: String(raw.sheet_id ?? raw.sheetId ?? fallbackSheetId),
@@ -82,6 +109,7 @@ function normalizeTrackerColumn(raw: RawTrackerRecord, fallbackSheetId = ''): Ma
         position: Number(raw.position ?? 0),
         is_system: Boolean(raw.is_system ?? raw.isSystem ?? false),
         width_px: typeof rawWidth === 'number' && Number.isFinite(rawWidth) ? rawWidth : null,
+        options,
         created_at: String(raw.created_at ?? raw.createdAt ?? ''),
     };
 }
@@ -108,17 +136,36 @@ function cellDisplayValue(value: MarketingTrackerCellValue): string {
     return value;
 }
 
-function rowMatchesQuery(
-    row: MarketingTrackerRow,
-    columns: MarketingTrackerColumn[],
-    query: string
-): boolean {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return true;
-    return columns.some((column) => {
-        const value = row.values[column.key];
-        return cellDisplayValue(value).toLowerCase().includes(normalized);
-    });
+const DROPDOWN_CLEAR_VALUE = '__clear__';
+
+function DropdownOptionsField({
+    id,
+    value,
+    onChange,
+    disabled = false,
+}: {
+    id: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled?: boolean;
+}) {
+    return (
+        <div className="space-y-2">
+            <Label htmlFor={id}>Dropdown options</Label>
+            <textarea
+                id={id}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                rows={4}
+                disabled={disabled}
+                placeholder={'New\nContacted\nFollow up'}
+                className="min-h-24 w-full resize-y rounded-md border border-input bg-card px-3 py-2 text-sm text-card-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-60"
+            />
+            <p className="text-xs text-muted-foreground">
+                Enter one option per line (or separate with commas). Up to 50 options.
+            </p>
+        </div>
+    );
 }
 
 interface TrackerCellEditorProps {
@@ -172,6 +219,40 @@ function TrackerCellEditor({
                     form ? 'border border-input bg-card px-3' : 'border-0 bg-transparent px-2'
                 )}
             />
+        );
+    }
+
+    if (column.column_type === 'dropdown') {
+        const selectedValue = typeof value === 'string' ? value : '';
+        const configuredOptions = column.options ?? [];
+        const options = [
+            ...configuredOptions.map((option) => ({ value: option, label: option })),
+            ...(selectedValue && !configuredOptions.includes(selectedValue)
+                ? [{ value: selectedValue, label: selectedValue }]
+                : []),
+            ...(selectedValue ? [{ value: DROPDOWN_CLEAR_VALUE, label: 'Clear' }] : []),
+        ];
+        return (
+            <div className={cn('min-w-0 w-full', form ? '' : 'px-1 py-0.5')}>
+                <AdminDropdownSelect
+                    aria-label={column.label}
+                    value={selectedValue}
+                    placeholder="—"
+                    options={options}
+                    onChange={(nextValue) =>
+                        onChange(nextValue === DROPDOWN_CLEAR_VALUE ? null : nextValue)
+                    }
+                    disabled={readOnly}
+                    triggerClassName={cn(
+                        'shadow-none',
+                        form
+                            ? 'h-11 border-input bg-card px-3'
+                            : filled
+                              ? 'h-9 border-0 bg-muted px-2'
+                              : 'h-9 border-0 bg-transparent px-2 hover:bg-muted/50'
+                    )}
+                />
+            </div>
         );
     }
 
@@ -372,12 +453,13 @@ interface ColumnHeaderProps {
     widthPx: number;
     isSticky: boolean;
     onResize: (columnId: string, widthPx: number, persist?: boolean) => void;
+    onEdit?: (columnId: string) => void;
     onDelete?: (columnId: string) => void;
 }
 
-function ColumnHeader({ column, widthPx, isSticky, onResize, onDelete }: ColumnHeaderProps) {
+function ColumnHeader({ column, widthPx, isSticky, onResize, onEdit, onDelete }: ColumnHeaderProps) {
     function handleResizeStart(event: React.MouseEvent<HTMLButtonElement>) {
-        if (!onDelete) return;
+        if (!onEdit && !onDelete) return;
         event.preventDefault();
         event.stopPropagation();
 
@@ -416,21 +498,37 @@ function ColumnHeader({ column, widthPx, isSticky, onResize, onDelete }: ColumnH
         >
             <div className="flex min-w-0 items-center gap-1 pr-2">
                 <span className="min-w-0 flex-1 truncate">{column.label}</span>
+                {onEdit ? (
+                    <button
+                        type="button"
+                        aria-label={`Edit ${column.label} column`}
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            onEdit(column.id);
+                        }}
+                        className={cn(
+                            gridIconButtonClassName,
+                            'h-6 w-6 shrink-0 hover:bg-muted hover:text-foreground md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100'
+                        )}
+                    >
+                        <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                ) : null}
                 {onDelete ? (
-                <button
-                    type="button"
-                    aria-label={`Delete ${column.label} column`}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        onDelete(column.id);
-                    }}
-                    className={cn(
-                        gridIconButtonClassName,
-                        'h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive'
-                    )}
-                >
-                    <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                    <button
+                        type="button"
+                        aria-label={`Delete ${column.label} column`}
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            onDelete(column.id);
+                        }}
+                        className={cn(
+                            gridIconButtonClassName,
+                            'h-6 w-6 shrink-0 hover:bg-destructive/10 hover:text-destructive md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100'
+                        )}
+                    >
+                        <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                 ) : null}
             </div>
             <button
@@ -443,112 +541,44 @@ function ColumnHeader({ column, widthPx, isSticky, onResize, onDelete }: ColumnH
     );
 }
 
-function AssigneeBreakdownPanel({
-    assignees,
-    loading,
-    onClose,
-}: {
-    assignees: AssigneePerformance[];
-    loading: boolean;
-    onClose: () => void;
-}) {
-    if (loading) {
-        return (
-            <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-                Loading assignee breakdown…
-            </div>
-        );
-    }
-
-    if (assignees.length === 0) return null;
-
-    return (
-        <div className="rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-                <div>
-                    <h3 className="text-sm font-semibold text-foreground">Assignee performance</h3>
-                    <p className="text-xs text-muted-foreground">Contact and onboard rates by assignee</p>
-                </div>
-                <button
-                    type="button"
-                    aria-label="Close assignee breakdown"
-                    onClick={onClose}
-                    className={gridIconButtonClassName}
-                >
-                    <X className="h-4 w-4" />
-                </button>
-            </div>
-            <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
-                {assignees.map((assignee) => (
-                    <div
-                        key={assignee.assignee}
-                        className="rounded-lg border border-border/60 bg-muted/20 p-3"
-                    >
-                        <div className="mb-3 flex items-baseline justify-between gap-2">
-                            <span className="truncate text-sm font-medium text-foreground">
-                                {assignee.assignee}
-                            </span>
-                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                                {assignee.leads} leads
-                            </span>
-                        </div>
-                        <div className="space-y-2.5">
-                            <div>
-                                <div className="mb-1 flex justify-between text-xs">
-                                    <span className="text-muted-foreground">Contacted</span>
-                                    <span className="tabular-nums text-foreground">
-                                        {assignee.contacted} · {assignee.contactRate}%
-                                    </span>
-                                </div>
-                                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                                    <div
-                                        className="h-full rounded-full bg-primary transition-all duration-200"
-                                        style={{ width: `${assignee.contactRate}%` }}
-                                    />
-                                </div>
-                            </div>
-                            <div>
-                                <div className="mb-1 flex justify-between text-xs">
-                                    <span className="text-muted-foreground">Onboarded</span>
-                                    <span className="tabular-nums text-foreground">
-                                        {assignee.onboarded} · {assignee.onboardRate}%
-                                    </span>
-                                </div>
-                                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                                    <div
-                                        className="h-full rounded-full bg-emerald-500 transition-all duration-200"
-                                        style={{ width: `${assignee.onboardRate}%` }}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
 function SheetMetricsSection({
     sheetName,
     loading,
     analytics,
+    allRowsCount,
     open,
     onToggle,
-    assigneePanelOpen,
-    onAssigneePanelOpen,
-    onAssigneePanelClose,
+    columns,
+    analysisColumnId,
+    onAnalysisColumnChange,
+    rows,
+    activeFilters,
+    onToggleBreakdownFilter,
+    breakdownPanelOpen,
+    onBreakdownPanelOpen,
+    onBreakdownPanelClose,
 }: {
     sheetName: string | null;
     loading: boolean;
     analytics: ReturnType<typeof computeSheetAnalytics>;
+    allRowsCount: number;
     open: boolean;
     onToggle: () => void;
-    assigneePanelOpen: boolean;
-    onAssigneePanelOpen: () => void;
-    onAssigneePanelClose: () => void;
+    columns: MarketingTrackerColumn[];
+    analysisColumnId: string;
+    onAnalysisColumnChange: (columnId: string) => void;
+    rows: MarketingTrackerRow[];
+    activeFilters: MarketingTrackerFilter[];
+    onToggleBreakdownFilter: (
+        column: MarketingTrackerColumn,
+        item: MarketingTrackerBreakdownItem
+    ) => void;
+    breakdownPanelOpen: boolean;
+    onBreakdownPanelOpen: () => void;
+    onBreakdownPanelClose: () => void;
 }) {
     const title = sheetName ? `${sheetName} metrics` : 'Sheet metrics';
+    const isFiltered = analytics.total !== allRowsCount;
 
     return (
         <section className="mb-4 space-y-3 sm:mb-6 sm:space-y-4">
@@ -563,7 +593,7 @@ function SheetMetricsSection({
                     <span className="block text-xs text-muted-foreground">
                         {loading
                             ? 'Loading…'
-                            : `${analytics.total} leads · ${analytics.contacted} contacted · ${analytics.onboarded} onboarded`}
+                            : `${analytics.total}${isFiltered ? ` of ${allRowsCount}` : ''} leads · ${analytics.contacted} contacted · ${analytics.onboarded} onboarded`}
                     </span>
                 </span>
                 <ChevronDown
@@ -575,7 +605,10 @@ function SheetMetricsSection({
                 />
             </button>
 
-            <p className="hidden text-sm font-medium text-muted-foreground md:block">{title}</p>
+            <p className="hidden text-sm font-medium text-muted-foreground md:block">
+                {title}
+                {isFiltered ? ` · showing ${analytics.total} of ${allRowsCount} leads` : ''}
+            </p>
 
             <div className={cn(!open && 'hidden', 'space-y-3 md:block md:space-y-4')}>
                 <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4 lg:gap-4">
@@ -612,19 +645,25 @@ function SheetMetricsSection({
                         valueClassName="text-muted-foreground"
                     />
                 </div>
-                {assigneePanelOpen ? (
-                    <AssigneeBreakdownPanel
-                        assignees={analytics.assignees}
+                {breakdownPanelOpen ? (
+                    <ColumnBreakdownPanel
+                        columns={columns}
+                        selectedColumnId={analysisColumnId}
+                        onSelectColumn={onAnalysisColumnChange}
+                        rows={rows}
+                        analytics={analytics}
+                        activeFilters={activeFilters}
                         loading={loading}
-                        onClose={onAssigneePanelClose}
+                        onToggleBreakdownFilter={onToggleBreakdownFilter}
+                        onClose={onBreakdownPanelClose}
                     />
-                ) : !loading && analytics.assignees.length > 0 ? (
+                ) : !loading && columns.length > 0 ? (
                     <button
                         type="button"
-                        onClick={onAssigneePanelOpen}
+                        onClick={onBreakdownPanelOpen}
                         className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                        Show assignee breakdown
+                        Analyze by column
                     </button>
                 ) : null}
             </div>
@@ -650,10 +689,20 @@ export default function MarketingTrackerPage() {
     const [addSheetOpen, setAddSheetOpen] = useState(false);
     const [newSheetName, setNewSheetName] = useState('');
     const [newColumnLabel, setNewColumnLabel] = useState('');
-    const [newColumnType, setNewColumnType] = useState<'text' | 'yes-no' | 'date'>('text');
+    const [newColumnType, setNewColumnType] = useState<MarketingTrackerColumnType>('text');
+    const [newColumnOptions, setNewColumnOptions] = useState('');
+    const [editingColumnId, setEditingColumnId] = useState<string | null>(null);
+    const [editingColumnLabel, setEditingColumnLabel] = useState('');
+    const [editingColumnType, setEditingColumnType] = useState<MarketingTrackerColumnType>('text');
+    const [editingColumnOptions, setEditingColumnOptions] = useState('');
+    const [editingColumnSaving, setEditingColumnSaving] = useState(false);
     const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
     const [editingSheetName, setEditingSheetName] = useState('');
-    const [assigneePanelOpen, setAssigneePanelOpen] = useState(false);
+    const [hiddenColumnIds, setHiddenColumnIds] = useState<Set<string>>(new Set());
+    const [filters, setFilters] = useState<MarketingTrackerFilter[]>([]);
+    const [sort, setSort] = useState<MarketingTrackerSort | null>(null);
+    const [analysisColumnId, setAnalysisColumnId] = useState<string>('');
+    const [analysisOpen, setAnalysisOpen] = useState(false);
     const [metricsOpen, setMetricsOpen] = useState(false);
     const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
     const [deleteConfirmLoading, setDeleteConfirmLoading] = useState(false);
@@ -707,8 +756,11 @@ export default function MarketingTrackerPage() {
             setSheets((payload.sheets ?? []).map(normalizeTrackerSheet));
             setActiveSheetId(nextActiveSheetId);
             setColumns(
-                (payload.columns ?? []).map((col) =>
-                    normalizeTrackerColumn(col, nextActiveSheetId ?? '')
+                filterTrackerColumnsForSheet(
+                    (payload.columns ?? []).map((col) =>
+                        normalizeTrackerColumn(col, nextActiveSheetId ?? '')
+                    ),
+                    nextActiveSheetId
                 )
             );
             setRows(
@@ -716,6 +768,10 @@ export default function MarketingTrackerPage() {
                     normalizeTrackerRow(row, nextActiveSheetId ?? '')
                 )
             );
+            setHiddenColumnIds(new Set());
+            setFilters([]);
+            setSort(null);
+            setAnalysisColumnId('');
         } catch (loadError: unknown) {
             const message = loadError instanceof Error ? loadError.message : 'Failed to load marketing tracker';
             setError(message);
@@ -887,13 +943,53 @@ export default function MarketingTrackerPage() {
         pendingFocusColumnKey.current = null;
     }, [rows]);
 
-    const filteredRows = useMemo(
-        () => rows.filter((row) => rowMatchesQuery(row, columns, query)),
-        [rows, columns, query]
+    useEffect(() => {
+        setHiddenColumnIds((current) => {
+            const valid = new Set(
+                [...current].filter((id) => columns.some((column) => column.id === id))
+            );
+            if (columns.length > 0 && valid.size >= columns.length) {
+                valid.delete(columns[0].id);
+            }
+            if (
+                valid.size === current.size &&
+                [...valid].every((id) => current.has(id))
+            ) {
+                return current;
+            }
+            return valid;
+        });
+        setFilters((current) => {
+            const next = current.filter((filter) =>
+                columns.some((column) => column.key === filter.columnKey)
+            );
+            return next.length === current.length ? current : next;
+        });
+        setSort((current) =>
+            current && columns.some((column) => column.id === current.columnId) ? current : null
+        );
+        setAnalysisColumnId((current) => {
+            if (columns.some((column) => column.id === current)) return current;
+            return columns.find((column) => column.key === 'assignee')?.id ?? columns[0]?.id ?? '';
+        });
+    }, [columns]);
+
+    const visibleColumns = useMemo(
+        () => columns.filter((column) => !hiddenColumnIds.has(column.id)),
+        [columns, hiddenColumnIds]
     );
+    const displayedColumns = visibleColumns.length > 0 ? visibleColumns : columns;
+
+    const filteredRows = useMemo(() => {
+        const matched = filterTrackerRows(rows, columns, query, filters);
+        const sortColumn = sort
+            ? columns.find((column) => column.id === sort.columnId) ?? null
+            : null;
+        return sortTrackerRows(matched, sortColumn, sort?.direction ?? 'asc');
+    }, [rows, columns, query, filters, sort]);
 
     const displayRows = useMemo(() => {
-        if (columns.length === 0 || query.trim()) return filteredRows;
+        if (columns.length === 0 || query.trim() || filters.length > 0) return filteredRows;
         const phantomRow: MarketingTrackerRow = {
             id: PHANTOM_ROW_ID,
             sheet_id: activeSheetId ?? '',
@@ -903,17 +999,87 @@ export default function MarketingTrackerPage() {
             updated_at: '',
         };
         return [...filteredRows, phantomRow];
-    }, [filteredRows, columns.length, query, activeSheetId, rows.length]);
+    }, [filteredRows, columns.length, query, filters.length, activeSheetId, rows.length]);
 
     const getRowClientKey = useCallback((rowId: string) => {
         return rowClientKeys.current.get(rowId) ?? rowId;
     }, []);
-    const analytics = useMemo(() => computeSheetAnalytics(rows), [rows]);
+    const analytics = useMemo(() => computeSheetAnalytics(filteredRows), [filteredRows]);
     const activeSheetName = sheets.find((sheet) => sheet.id === activeSheetId)?.name ?? null;
     const metricsLoading = initialLoading || sheetLoading;
 
     const stickyColumnKey =
-        columns.find((column) => column.key === 'business_name')?.key ?? columns[0]?.key ?? null;
+        displayedColumns.find((column) => column.key === 'business_name')?.key ??
+        displayedColumns[0]?.key ??
+        null;
+
+    const handleToggleColumnVisibility = useCallback(
+        (columnId: string) => {
+            setHiddenColumnIds((current) => {
+                const next = new Set(current);
+                if (next.has(columnId)) {
+                    next.delete(columnId);
+                    return next;
+                }
+                const visibleRemaining = columns.filter(
+                    (column) => column.id !== columnId && !next.has(column.id)
+                ).length;
+                if (visibleRemaining === 0) return current;
+                next.add(columnId);
+                return next;
+            });
+        },
+        [columns]
+    );
+
+    const handleShowAllColumns = useCallback(() => {
+        setHiddenColumnIds(new Set());
+    }, []);
+
+    const handleToggleBreakdownFilter = useCallback(
+        (column: MarketingTrackerColumn, item: MarketingTrackerBreakdownItem) => {
+            setFilters((current) => {
+                const isActive = current.some(
+                    (filter) =>
+                        filter.columnKey === column.key &&
+                        trackerFilterMatchesBreakdown(filter, column, item)
+                );
+                if (isActive) {
+                    return current.filter(
+                        (filter) =>
+                            !(
+                                filter.columnKey === column.key &&
+                                trackerFilterMatchesBreakdown(filter, column, item)
+                            )
+                    );
+                }
+                return [
+                    ...current.filter((filter) => filter.columnKey !== column.key),
+                    filterForBreakdownValue(column, item),
+                ];
+            });
+        },
+        []
+    );
+
+    const handleExportCsv = useCallback(() => {
+        if (filteredRows.length === 0 || displayedColumns.length === 0) return;
+        const csv = buildTrackerCsv(displayedColumns, filteredRows);
+        const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const safeSheetName = (activeSheetName ?? 'marketing-tracker')
+            .trim()
+            .replace(/[^a-z0-9]+/gi, '-')
+            .replace(/^-+|-+$/g, '')
+            .toLowerCase();
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${safeSheetName || 'marketing-tracker'}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    }, [activeSheetName, displayedColumns, filteredRows]);
 
     const columnWidths = useMemo(() => {
         const widths = new Map<string, number>();
@@ -1318,6 +1484,130 @@ export default function MarketingTrackerPage() {
         });
     }
 
+    function startColumnEdit(columnId: string) {
+        if (!canWriteCatalog) return;
+        const column = columns.find((candidate) => candidate.id === columnId);
+        if (!column) return;
+        setError(null);
+        setEditingColumnId(column.id);
+        setEditingColumnLabel(column.label);
+        setEditingColumnType(column.column_type);
+        setEditingColumnOptions(formatDropdownOptionsInput(column.options));
+    }
+
+    function cancelColumnEdit() {
+        if (editingColumnSaving) return;
+        setEditingColumnId(null);
+        setEditingColumnLabel('');
+        setEditingColumnOptions('');
+    }
+
+    async function handleSaveColumnEdit() {
+        if (!canWriteCatalog || !editingColumnId) return;
+        const column = columns.find((candidate) => candidate.id === editingColumnId);
+        if (!column) {
+            cancelColumnEdit();
+            return;
+        }
+        const label = editingColumnLabel.trim();
+        if (!label) {
+            setError('Column name is required');
+            return;
+        }
+        const nextType = editingColumnType;
+        const nextOptions =
+            nextType === 'dropdown' ? parseDropdownOptionsInput(editingColumnOptions) : [];
+        if (nextType === 'dropdown') {
+            const optionsError = validateDropdownOptions(nextOptions);
+            if (optionsError) {
+                setError(optionsError);
+                return;
+            }
+        }
+        const optionsChanged =
+            nextType === 'dropdown' &&
+            (nextOptions.length !== column.options.length ||
+                nextOptions.some((option, index) => option !== column.options[index]));
+        if (label === column.label && nextType === column.column_type && !optionsChanged) {
+            setEditingColumnId(null);
+            return;
+        }
+
+        const typeChanged = nextType !== column.column_type;
+        if ((typeChanged || optionsChanged) && unsavedCount > 0) {
+            await flushPendingSaves();
+        }
+        const previousColumns = columns;
+        const previousRows = rows;
+        setError(null);
+        setEditingColumnSaving(true);
+        setColumns((current) =>
+            current.map((candidate) =>
+                candidate.id === column.id
+                    ? { ...candidate, label, column_type: nextType, options: nextOptions }
+                    : candidate
+            )
+        );
+        if (typeChanged) {
+            setRows((current) =>
+                current.map((row) => ({
+                    ...row,
+                    values: stripColumnKeyFromValues(row.values, column.key),
+                }))
+            );
+        } else if (optionsChanged) {
+            setRows((current) =>
+                current.map((row) => ({
+                    ...row,
+                    values: pruneDropdownOptionValues(row.values, column.key, nextOptions),
+                }))
+            );
+        }
+
+        try {
+            if (isLocalId(column.id)) {
+                setEditingColumnId(null);
+                setEditingColumnLabel('');
+                setEditingColumnOptions('');
+                return;
+            }
+            const response = await adminFetch(`/api/admin/marketing-tracker/columns/${column.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ label, columnType: nextType, options: nextOptions }),
+            });
+            const payload = (await response.json().catch(() => null)) as {
+                column?: RawTrackerRecord;
+                id?: string;
+                error?: string;
+                detail?: string;
+            } | null;
+            const rawColumn =
+                payload?.column ??
+                (payload?.id ? (payload as unknown as RawTrackerRecord) : null);
+            if (!response.ok || !rawColumn) {
+                throw new Error(
+                    payload?.error || payload?.detail || 'Failed to update column'
+                );
+            }
+            const savedColumn = normalizeTrackerColumn(rawColumn, activeSheetId ?? '');
+            setColumns((current) =>
+                current.map((candidate) => (candidate.id === column.id ? savedColumn : candidate))
+            );
+            setEditingColumnId(null);
+            setEditingColumnLabel('');
+            setEditingColumnOptions('');
+        } catch (updateError: unknown) {
+            setColumns(previousColumns);
+            setRows(previousRows);
+            const message =
+                updateError instanceof Error ? updateError.message : 'Failed to update column';
+            setError(message);
+        } finally {
+            setEditingColumnSaving(false);
+        }
+    }
+
     function startSheetRename(sheetId: string, currentName: string) {
         setEditingSheetId(sheetId);
         setEditingSheetName(currentName);
@@ -1488,6 +1778,15 @@ export default function MarketingTrackerPage() {
             setError('Invalid column type');
             return;
         }
+        const columnOptions =
+            columnType === 'dropdown' ? parseDropdownOptionsInput(newColumnOptions) : [];
+        if (columnType === 'dropdown') {
+            const optionsError = validateDropdownOptions(columnOptions);
+            if (optionsError) {
+                setError(optionsError);
+                return;
+            }
+        }
         const columnTypeParam = newColumnType;
 
         setError(null);
@@ -1496,18 +1795,20 @@ export default function MarketingTrackerPage() {
         const optimisticColumn: MarketingTrackerColumn = {
             id: tempId,
             sheet_id: activeSheetId,
-            key: slugifyColumnLabel(label),
+            key: nextUniqueColumnKey(columns, slugifyColumnLabel(label)),
             label,
             column_type: columnType,
             position: columns.length + 1,
             is_system: false,
             width_px: null,
+            options: columnOptions,
             created_at: now,
         };
 
         setColumns((current) => [...current, optimisticColumn]);
         setNewColumnLabel('');
         setNewColumnType('text');
+        setNewColumnOptions('');
         setAddColumnOpen(false);
 
         void (async () => {
@@ -1517,9 +1818,11 @@ export default function MarketingTrackerPage() {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
+                        sheetId,
                         key: optimisticColumn.key,
                         label,
                         columnType: columnTypeParam,
+                        options: columnOptions,
                     }),
                 });
                 const payload = (await response.json()) as {
@@ -1538,6 +1841,20 @@ export default function MarketingTrackerPage() {
                 setColumns((current) =>
                     current.map((column) => (column.id === tempId ? savedColumn : column))
                 );
+                if (savedColumn.key !== optimisticColumn.key) {
+                    setRows((current) =>
+                        current.map((row) => {
+                            if (!(optimisticColumn.key in row.values)) return row;
+                            const nextValues = { ...row.values };
+                            const movedValue = nextValues[optimisticColumn.key];
+                            delete nextValues[optimisticColumn.key];
+                            return {
+                                ...row,
+                                values: { ...nextValues, [savedColumn.key]: movedValue },
+                            };
+                        })
+                    );
+                }
             } catch (addError: unknown) {
                 setColumns((current) => current.filter((column) => column.id !== tempId));
                 const message = addError instanceof Error ? addError.message : 'Failed to add column';
@@ -1565,6 +1882,10 @@ export default function MarketingTrackerPage() {
         setColumns([]);
         setRows([]);
         setQuery('');
+        setHiddenColumnIds(new Set());
+        setFilters([]);
+        setSort(null);
+        setAnalysisColumnId('');
         setNewSheetName('');
         setAddSheetOpen(false);
 
@@ -1594,16 +1915,37 @@ export default function MarketingTrackerPage() {
             );
             setActiveSheetId((current) => (current === tempSheetId ? savedSheet.id : current));
             if (payload.columns || payload.rows) {
-                setColumns((current) =>
-                    current.some((column) => column.sheet_id === tempSheetId)
-                        ? (payload.columns ?? []).map((c) => normalizeTrackerColumn(c, savedSheet.id))
-                        : current
-                );
-                setRows((current) =>
-                    current.some((row) => row.sheet_id === tempSheetId)
-                        ? (payload.rows ?? []).map((r) => normalizeTrackerRow(r, savedSheet.id))
-                        : current
-                );
+                setColumns((current) => {
+                    const pendingLocal = current.filter(
+                        (column) => column.sheet_id === tempSheetId
+                    );
+                    if (pendingLocal.length > 0) {
+                        return current.map((column) =>
+                            column.sheet_id === tempSheetId
+                                ? { ...column, sheet_id: savedSheet.id }
+                                : column
+                        );
+                    }
+                    return filterTrackerColumnsForSheet(
+                        (payload.columns ?? []).map((c) =>
+                            normalizeTrackerColumn(c, savedSheet.id)
+                        ),
+                        savedSheet.id
+                    );
+                });
+                setRows((current) => {
+                    const pendingLocal = current.filter((row) => row.sheet_id === tempSheetId);
+                    if (pendingLocal.length > 0) {
+                        return current.map((row) =>
+                            row.sheet_id === tempSheetId
+                                ? { ...row, sheet_id: savedSheet.id }
+                                : row
+                        );
+                    }
+                    return (payload.rows ?? [])
+                        .map((r) => normalizeTrackerRow(r, savedSheet.id))
+                        .filter((row) => !savedSheet.id || row.sheet_id === savedSheet.id);
+                });
             } else {
                 void loadTracker(savedSheet.id);
             }
@@ -1633,6 +1975,12 @@ export default function MarketingTrackerPage() {
         });
     }
 
+    const editingColumn = editingColumnId
+        ? columns.find((column) => column.id === editingColumnId) ?? null
+        : null;
+    const editingColumnTypeChanged =
+        editingColumn !== null && editingColumnType !== editingColumn.column_type;
+
     return (
         <>
             <AdminShell wide>
@@ -1650,11 +1998,18 @@ export default function MarketingTrackerPage() {
                     sheetName={activeSheetName}
                     loading={metricsLoading}
                     analytics={analytics}
+                    allRowsCount={rows.length}
                     open={metricsOpen}
                     onToggle={() => setMetricsOpen((current) => !current)}
-                    assigneePanelOpen={assigneePanelOpen}
-                    onAssigneePanelOpen={() => setAssigneePanelOpen(true)}
-                    onAssigneePanelClose={() => setAssigneePanelOpen(false)}
+                    columns={columns}
+                    analysisColumnId={analysisColumnId}
+                    onAnalysisColumnChange={setAnalysisColumnId}
+                    rows={filteredRows}
+                    activeFilters={filters}
+                    onToggleBreakdownFilter={handleToggleBreakdownFilter}
+                    breakdownPanelOpen={analysisOpen}
+                    onBreakdownPanelOpen={() => setAnalysisOpen(true)}
+                    onBreakdownPanelClose={() => setAnalysisOpen(false)}
                 />
 
                 <div className="mb-4 w-full max-w-md sm:max-w-md">
@@ -1678,6 +2033,20 @@ export default function MarketingTrackerPage() {
                     </div>
                 ) : (
                     <>
+                        <TrackerToolbar
+                            columns={columns}
+                            hiddenColumnIds={hiddenColumnIds}
+                            onToggleColumn={handleToggleColumnVisibility}
+                            onShowAllColumns={handleShowAllColumns}
+                            filters={filters}
+                            onChangeFilters={setFilters}
+                            sort={sort}
+                            onChangeSort={setSort}
+                            resultCount={filteredRows.length}
+                            totalCount={rows.length}
+                            onExportCsv={handleExportCsv}
+                        />
+
                         {canWriteCatalog ? (
                             <div className="mb-3 space-y-3 md:hidden">
                                 {mobileAddModeReady ? (
@@ -1732,7 +2101,7 @@ export default function MarketingTrackerPage() {
 
                         <div className={cn(sheetLoading && 'pointer-events-none opacity-60')}>
                             <MobileLeadCards
-                                columns={columns}
+                                columns={displayedColumns}
                                 rows={filteredRows}
                                 titleKey={stickyColumnKey}
                                 canWrite={canWriteCatalog}
@@ -1754,7 +2123,7 @@ export default function MarketingTrackerPage() {
                             <table className="min-w-full table-fixed border-collapse text-sm">
                                 <colgroup>
                                     <col style={{ width: ROW_GUTTER_PX }} />
-                                    {columns.map((column) => {
+                                    {displayedColumns.map((column) => {
                                         const widthPx = columnWidths.get(column.id) ?? resolveColumnWidthPx(column);
                                         return <col key={column.id} style={{ width: widthPx }} />;
                                     })}
@@ -1770,13 +2139,18 @@ export default function MarketingTrackerPage() {
                                                 maxWidth: ROW_GUTTER_PX,
                                             }}
                                         />
-                                        {columns.map((column) => (
+                                        {displayedColumns.map((column) => (
                                             <ColumnHeader
                                                 key={column.id}
                                                 column={column}
                                                 widthPx={columnWidths.get(column.id) ?? resolveColumnWidthPx(column)}
                                                 isSticky={column.key === stickyColumnKey}
                                                 onResize={handleColumnResize}
+                                                onEdit={
+                                                    canWriteCatalog
+                                                        ? (columnId) => startColumnEdit(columnId)
+                                                        : undefined
+                                                }
                                                 onDelete={
                                                     canWriteCatalog
                                                         ? (columnId) => requestDeleteColumn(columnId)
@@ -1844,7 +2218,7 @@ export default function MarketingTrackerPage() {
                                                             ) : null}
                                                         </div>
                                                     </td>
-                                                    {columns.map((column, columnIndex) => {
+                                                    {displayedColumns.map((column, columnIndex) => {
                                                         const isBusinessNameColumn =
                                                             column.key === stickyColumnKey;
                                                         const widthPx =
@@ -1931,19 +2305,27 @@ export default function MarketingTrackerPage() {
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="column-type">Type</Label>
-                            <select
+                            <AdminDropdownSelect
                                 id="column-type"
                                 value={newColumnType}
-                                onChange={(event) =>
-                                    setNewColumnType(event.target.value as 'text' | 'yes-no' | 'date')
+                                options={[
+                                    { value: 'text', label: 'Text' },
+                                    { value: 'dropdown', label: 'Dropdown' },
+                                    { value: 'boolean', label: 'Yes / No' },
+                                    { value: 'date', label: 'Date' },
+                                ]}
+                                onChange={(value) =>
+                                    setNewColumnType(value as MarketingTrackerColumnType)
                                 }
-                                className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
-                            >
-                                <option value="text">Text</option>
-                                <option value="yes-no">Yes / No</option>
-                                <option value="date">Date</option>
-                            </select>
+                            />
                         </div>
+                        {newColumnType === 'dropdown' ? (
+                            <DropdownOptionsField
+                                id="column-options"
+                                value={newColumnOptions}
+                                onChange={setNewColumnOptions}
+                            />
+                        ) : null}
                     </DialogBody>
                     <DialogFooter className="px-4 pb-4">
                         <Button type="button" variant="outline" onClick={() => setAddColumnOpen(false)}>
@@ -1951,6 +2333,79 @@ export default function MarketingTrackerPage() {
                         </Button>
                         <Button type="button" onClick={() => handleAddColumn()}>
                             Add column
+                        </Button>
+                    </DialogFooter>
+                </Dialog>
+
+                <Dialog open={editingColumn !== null} onClose={cancelColumnEdit}>
+                    <DialogHeader className="mb-4 px-4 pt-4">
+                        <DialogTitle>Edit column</DialogTitle>
+                    </DialogHeader>
+                    <DialogBody className="space-y-4 px-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="edit-column-label">Column name</Label>
+                            <Input
+                                id="edit-column-label"
+                                value={editingColumnLabel}
+                                onChange={(event) => setEditingColumnLabel(event.target.value)}
+                                placeholder="e.g. Status"
+                                disabled={editingColumnSaving}
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="edit-column-type">Type</Label>
+                            <AdminDropdownSelect
+                                id="edit-column-type"
+                                value={editingColumnType}
+                                options={[
+                                    { value: 'text', label: 'Text' },
+                                    { value: 'dropdown', label: 'Dropdown' },
+                                    { value: 'boolean', label: 'Yes / No' },
+                                    { value: 'date', label: 'Date' },
+                                ]}
+                                onChange={(value) =>
+                                    setEditingColumnType(value as MarketingTrackerColumnType)
+                                }
+                                disabled={editingColumnSaving}
+                            />
+                        </div>
+                        {editingColumnType === 'dropdown' ? (
+                            <DropdownOptionsField
+                                id="edit-column-options"
+                                value={editingColumnOptions}
+                                onChange={setEditingColumnOptions}
+                                disabled={editingColumnSaving}
+                            />
+                        ) : null}
+                        {editingColumnTypeChanged ? (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                                Changing the column type from{' '}
+                                <span className="font-medium">
+                                    {editingColumn ? columnTypeLabel(editingColumn.column_type) : ''}
+                                </span>{' '}
+                                to{' '}
+                                <span className="font-medium">
+                                    {columnTypeLabel(editingColumnType)}
+                                </span>{' '}
+                                will clear existing values in this column.
+                            </div>
+                        ) : null}
+                    </DialogBody>
+                    <DialogFooter className="px-4 pb-4">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={cancelColumnEdit}
+                            disabled={editingColumnSaving}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={() => void handleSaveColumnEdit()}
+                            disabled={editingColumnSaving || !editingColumnLabel.trim()}
+                        >
+                            {editingColumnSaving ? 'Saving…' : 'Save changes'}
                         </Button>
                     </DialogFooter>
                 </Dialog>

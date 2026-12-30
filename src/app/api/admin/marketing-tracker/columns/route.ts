@@ -4,7 +4,9 @@ import { logAdminActivity } from '@/lib/admin-activity-log';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
 import {
     normalizeColumnType,
+    parseDropdownOptionsInput,
     slugifyColumnLabel,
+    validateDropdownOptions,
     type MarketingTrackerColumn,
 } from '@/lib/marketing-tracker';
 
@@ -12,8 +14,11 @@ export const runtime = 'nodejs';
 
 interface AddColumnBody {
     sheet_id?: string;
+    sheetId?: string;
     label?: string;
     column_type?: string;
+    columnType?: string;
+    options?: string[] | string;
 }
 
 async function nextUniqueKey(
@@ -43,9 +48,9 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json()) as AddColumnBody;
-    const sheetId = (body.sheet_id ?? '').trim();
+    const sheetId = (body.sheet_id ?? body.sheetId ?? '').trim();
     const label = (body.label ?? '').trim();
-    const columnType = normalizeColumnType((body.column_type ?? '').trim());
+    const columnType = normalizeColumnType((body.column_type ?? body.columnType ?? '').trim());
 
     if (!sheetId) {
         return NextResponse.json({ error: 'sheet_id is required' }, { status: 400 });
@@ -54,7 +59,24 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'label is required' }, { status: 400 });
     }
     if (!columnType) {
-        return NextResponse.json({ error: 'column_type must be text, yes-no, or date' }, { status: 400 });
+        return NextResponse.json(
+            { error: 'column_type must be text, boolean, date, or dropdown' },
+            { status: 400 }
+        );
+    }
+
+    const rawOptions = Array.isArray(body.options)
+        ? body.options.filter((option): option is string => typeof option === 'string').join('\n')
+        : typeof body.options === 'string'
+          ? body.options
+          : '';
+    const columnOptions =
+        columnType === 'dropdown' ? parseDropdownOptionsInput(rawOptions) : [];
+    if (columnType === 'dropdown') {
+        const optionsError = validateDropdownOptions(columnOptions);
+        if (optionsError) {
+            return NextResponse.json({ error: optionsError }, { status: 400 });
+        }
     }
 
     const supabaseAdmin = getSupabaseAdminFromRequest(request);
@@ -80,6 +102,7 @@ export async function POST(request: Request) {
             key,
             label,
             column_type: columnType,
+            options: columnOptions,
             position,
             is_system: false,
         })
@@ -96,7 +119,7 @@ export async function POST(request: Request) {
         resource_type: 'marketing_tracker_column',
         resource_id: (created as MarketingTrackerColumn).id,
         summary: `Added marketing tracker column "${label}"`,
-        metadata: { sheet_id: sheetId, key, column_type: columnType, position },
+        metadata: { sheet_id: sheetId, key, column_type: columnType, options: columnOptions, position },
     });
 
     return NextResponse.json({ column: created as MarketingTrackerColumn }, { status: 201 });
