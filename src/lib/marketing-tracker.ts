@@ -71,6 +71,178 @@ export function slugifyColumnLabel(label: string): string {
     return slug || 'column';
 }
 
+export interface TrackerCsvColumnImport {
+    key: string;
+    label: string;
+    column_type: MarketingTrackerColumnType;
+    options: string[];
+}
+
+export interface TrackerCsvImport {
+    columns: TrackerCsvColumnImport[];
+    rows: Array<Record<string, MarketingTrackerCellValue>>;
+}
+
+const MAX_TRACKER_IMPORT_ROWS = 5000;
+const CSV_BOOLEAN_VALUES = new Set(['yes', 'no', 'true', 'false']);
+const CSV_DATE_VALUE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseCsvRows(input: string): string[][] {
+    const text = input.replace(/^\uFEFF/, '');
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let index = 0; index < text.length; index += 1) {
+        const char = text[index];
+        if (inQuotes) {
+            if (char === '"') {
+                if (text[index + 1] === '"') {
+                    field += '"';
+                    index += 1;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                field += char;
+            }
+            continue;
+        }
+
+        if (char === '"' && field === '') {
+            inQuotes = true;
+        } else if (char === ',') {
+            row.push(field);
+            field = '';
+        } else if (char === '\n' || char === '\r') {
+            if (char === '\r' && text[index + 1] === '\n') index += 1;
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = '';
+        } else {
+            field += char;
+        }
+    }
+
+    if (inQuotes) {
+        throw new Error('CSV has an unclosed quoted field');
+    }
+    if (field !== '' || row.length > 0) {
+        row.push(field);
+        rows.push(row);
+    }
+    return rows;
+}
+
+function inferCsvColumn(
+    label: string,
+    values: string[],
+    key: string
+): TrackerCsvColumnImport {
+    const normalizedLabel = label
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    const headerSuggestsDate = normalizedLabel
+        .split('_')
+        .some((token) => ['date', 'dob', 'birthday', 'deadline'].includes(token));
+    const isBoolean =
+        values.length > 0 &&
+        values.every((value) => CSV_BOOLEAN_VALUES.has(value.toLowerCase()));
+    const isDate =
+        !isBoolean &&
+        (headerSuggestsDate ||
+            (values.length > 0 && values.every((value) => CSV_DATE_VALUE_PATTERN.test(value))));
+    const uniqueValues = [...new Set(values)];
+    const isDropdown =
+        !isBoolean &&
+        !isDate &&
+        uniqueValues.length > 0 &&
+        uniqueValues.length <= 20 &&
+        values.length > uniqueValues.length &&
+        uniqueValues.every((value) => value.length <= MAX_TRACKER_OPTION_LENGTH);
+
+    if (isBoolean) {
+        return { key, label, column_type: 'boolean', options: [] };
+    }
+    if (isDate) {
+        return { key, label, column_type: 'date', options: [] };
+    }
+    if (isDropdown) {
+        return { key, label, column_type: 'dropdown', options: uniqueValues };
+    }
+    return { key, label, column_type: 'text', options: [] };
+}
+
+export function parseTrackerCsv(input: string): TrackerCsvImport {
+    const parsedRows = parseCsvRows(input);
+    const headerIndex = parsedRows.findIndex((row) =>
+        row.some((cell) => cell.trim() !== '')
+    );
+    if (headerIndex < 0) {
+        throw new Error('CSV is empty');
+    }
+
+    const headerRow = parsedRows[headerIndex];
+    const labels = headerRow.map((cell, index) => cell.trim() || `Column ${index + 1}`);
+    const dataRows = parsedRows
+        .slice(headerIndex + 1)
+        .filter((row) => row.some((cell) => cell.trim() !== ''));
+    if (dataRows.length > MAX_TRACKER_IMPORT_ROWS) {
+        throw new Error(`CSV has too many rows (max ${MAX_TRACKER_IMPORT_ROWS})`);
+    }
+
+    dataRows.forEach((row, rowIndex) => {
+        if (row.slice(labels.length).some((cell) => cell.trim() !== '')) {
+            throw new Error(`CSV row ${headerIndex + rowIndex + 2} has more cells than headers`);
+        }
+    });
+
+    const usedKeys = new Set<string>();
+    const columns = labels.map((label, columnIndex) => {
+        const baseKey = slugifyColumnLabel(label);
+        let key = baseKey;
+        let suffix = 2;
+        while (usedKeys.has(key)) {
+            key = `${baseKey}_${suffix}`;
+            suffix += 1;
+        }
+        usedKeys.add(key);
+        const values = dataRows
+            .map((row) => (row[columnIndex] ?? '').trim())
+            .filter((value) => value !== '');
+        return inferCsvColumn(label, values, key);
+    });
+
+    const rows = dataRows.map((row) => {
+        const values: Record<string, MarketingTrackerCellValue> = {};
+        columns.forEach((column, columnIndex) => {
+            const raw = (row[columnIndex] ?? '').trim();
+            if (!raw) return;
+            if (column.column_type === 'boolean') {
+                values[column.key] = raw === 'true' || raw.toLowerCase() === 'yes';
+            } else {
+                values[column.key] = raw;
+            }
+        });
+        return values;
+    });
+
+    return { columns, rows };
+}
+
+export function defaultTrackerSheetNameFromFile(fileName: string): string {
+    const base = fileName
+        .replace(/\.[^.]+$/, '')
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!base) return 'Imported sheet';
+    return base.replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
 export function normalizeColumnType(value: string): MarketingTrackerColumnType | null {
     if (value === 'text' || value === 'yes-no' || value === 'boolean' || value === 'dropdown') {
         return value === 'yes-no' ? 'boolean' : (value as MarketingTrackerColumnType);

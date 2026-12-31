@@ -6,6 +6,7 @@ import {
     computeColumnBreakdown,
     computeSheetAnalytics,
     createDefaultFilter,
+    defaultTrackerSheetNameFromFile,
     draftHasUnsavedValues,
     filterForBreakdownValue,
     filterNeedsValue,
@@ -17,6 +18,7 @@ import {
     nextUniqueColumnKey,
     normalizeColumnType,
     parseDropdownOptionsInput,
+    parseTrackerCsv,
     pruneDropdownOptionValues,
     resolveColumnWidthPx,
     slugifyColumnLabel,
@@ -75,6 +77,71 @@ describe('marketing-tracker helpers', () => {
             'c3',
         ]);
         expect(filterTrackerColumnsForSheet(columns, 's3')).toEqual([]);
+    });
+
+    it('parses CSV files into inferred tracker columns and typed rows', () => {
+        const csv = '\uFEFFpriority,name,phone,confidence,follow_up_date,contacted,notes\r\n'
+            + '1,"Endene, ""Cares""",+251991404044 / +251975657677,High,2026-12-30,Yes,"Line one\nLine two"\r\n'
+            + '2,Mogzit,+251902993278,Low,2026-12-31,No,\r\n'
+            + '3,Agaz,+251973070436,High,2027-01-02,Yes,Follow up\r\n'
+            + ',,,,\r\n';
+        const parsed = parseTrackerCsv(csv);
+        expect(parsed.columns).toEqual([
+            { key: 'priority', label: 'priority', column_type: 'text', options: [] },
+            { key: 'name', label: 'name', column_type: 'text', options: [] },
+            { key: 'phone', label: 'phone', column_type: 'text', options: [] },
+            {
+                key: 'confidence',
+                label: 'confidence',
+                column_type: 'dropdown',
+                options: ['High', 'Low'],
+            },
+            { key: 'follow_up_date', label: 'follow_up_date', column_type: 'date', options: [] },
+            { key: 'contacted', label: 'contacted', column_type: 'boolean', options: [] },
+            { key: 'notes', label: 'notes', column_type: 'text', options: [] },
+        ]);
+        expect(parsed.rows).toEqual([
+            {
+                priority: '1',
+                name: 'Endene, "Cares"',
+                phone: '+251991404044 / +251975657677',
+                confidence: 'High',
+                follow_up_date: '2026-12-30',
+                contacted: true,
+                notes: 'Line one\nLine two',
+            },
+            {
+                priority: '2',
+                name: 'Mogzit',
+                phone: '+251902993278',
+                confidence: 'Low',
+                follow_up_date: '2026-12-31',
+                contacted: false,
+            },
+            {
+                priority: '3',
+                name: 'Agaz',
+                phone: '+251973070436',
+                confidence: 'High',
+                follow_up_date: '2027-01-02',
+                contacted: true,
+                notes: 'Follow up',
+            },
+        ]);
+    });
+
+    it('deduplicates imported CSV header keys and rejects malformed input', () => {
+        const parsed = parseTrackerCsv('Name,,Name\nA,b,C\n');
+        expect(parsed.columns.map((column) => column.key)).toEqual([
+            'name',
+            'column_2',
+            'name_2',
+        ]);
+        expect(() => parseTrackerCsv('')).toThrow('CSV is empty');
+        expect(() => parseTrackerCsv('a,b\n"unterminated')).toThrow('unclosed quoted field');
+        expect(defaultTrackerSheetNameFromFile('zemen-maid-nanny-leads-100-dec30.csv')).toBe(
+            'Zemen Maid Nanny Leads 100 Dec30'
+        );
     });
 
     it('strips deleted column keys from row values', () => {
