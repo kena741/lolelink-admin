@@ -6,6 +6,7 @@ import { useAppDispatch, useAppSelector } from "../../../store/hooks";
 import { fetchProviders, fetchServiceCountsByProvider, archiveProvider, restoreProvider, deleteProvider, updateProvider } from "../../../features/provider/providerSlice";
 import type { Provider } from "@/features/provider/providerSlice";
 import { AdminNoteField } from "@/components/AdminNoteField";
+import { AdminDropdownSelect } from "@/components/admin/AdminDropdownSelect";
 import { resolveProfileImageUrl } from "@/lib/media-url";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -52,9 +53,17 @@ import { CreateAppUserModal } from "@/components/CreateAppUserModal";
 import { useAdminPermissions } from "@/hooks/use-admin-permissions";
 import { ServiceTierBadge } from "@/components/ServiceTierBadge";
 import { fetchSettings } from "@/features/settings/settingsSlice";
-import { formatBookingJobStatusLabel } from "@/lib/booking-status";
-import type { CurrentHireLink } from "@/lib/current-hire";
-import { fetchHireLinks } from "@/lib/hire-links";
+import { ProviderHireInfo, ProviderServiceInfo } from "@/components/providers/ProviderOverviewCells";
+import {
+    HIRE_STATES,
+    HIRE_STATE_LABELS,
+    NO_HIRE,
+    fetchHireSummaries,
+    fetchServiceSummaries,
+    type HireState,
+    type HireSummary,
+    type ServiceSummary,
+} from "@/lib/provider-overview";
 import { countReferralsByProvider } from "@/lib/provider-referrals";
 import { providerDisplayName } from "@/lib/booking-worker-options";
 import { cn } from "@/lib/utils";
@@ -182,7 +191,9 @@ const ProvidersPage = () => {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
-    const { canWriteProviders } = useAdminPermissions();
+    const { canWriteProviders, can, loading: permissionsLoading } = useAdminPermissions();
+    const canReadBookings = can("bookings:read");
+    const canReadServices = can("services:read");
     const { providers, loading, error, serviceCounts } = useAppSelector((state) => state.provider);
     const providerNameById = useMemo(() => {
         const map: Record<string, string> = {};
@@ -197,7 +208,7 @@ const ProvidersPage = () => {
         [providers]
     );
 
-    type SortKey = "name" | "email" | "services" | "createdAt";
+    type SortKey = "name" | "email" | "services" | "createdAt" | "hire";
     type SortDir = "asc" | "desc";
     type ViewMode = "grid" | "table";
     const [sortBy, setSortBy] = useState<SortKey>("createdAt");
@@ -227,22 +238,56 @@ const ProvidersPage = () => {
     const [pendingDeleteProviderId, setPendingDeleteProviderId] = useState<string | null>(null);
     const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
-    const [hiredByProviderId, setHiredByProviderId] = useState<Record<string, CurrentHireLink>>({});
+    const [hires, setHires] = useState<Record<string, HireSummary> | null>(null);
+    const [services, setServices] = useState<Record<string, ServiceSummary> | null>(null);
+    const [overviewError, setOverviewError] = useState<string | null>(null);
+    const [hireFilter, setHireFilter] = useState<"all" | HireState>("all");
+    const [categoryFilter, setCategoryFilter] = useState("");
+    const [subCategoryFilter, setSubCategoryFilter] = useState("");
+
+    const loadOverview = useCallback(async () => {
+        if (permissionsLoading) return;
+        setOverviewError(null);
+        const requests: Promise<void>[] = [];
+        if (canReadBookings) {
+            requests.push(
+                fetchHireSummaries()
+                    .then(setHires)
+                    .catch(() => setOverviewError("Could not load hire status."))
+            );
+        }
+        if (canReadServices) {
+            requests.push(
+                fetchServiceSummaries()
+                    .then(setServices)
+                    .catch(() => setOverviewError("Could not load services and categories."))
+            );
+        }
+        await Promise.all(requests);
+    }, [permissionsLoading, canReadBookings, canReadServices]);
 
     useEffect(() => {
-        let cancelled = false;
-        void (async () => {
-            try {
-                const payload = await fetchHireLinks();
-                if (!cancelled) setHiredByProviderId(payload.byProviderId ?? {});
-            } catch {
-                if (!cancelled) setHiredByProviderId({});
+        void loadOverview();
+    }, [loadOverview]);
+
+    const hireOf = useCallback(
+        (id: string): HireSummary | undefined => (hires ? hires[id] ?? NO_HIRE : undefined),
+        [hires]
+    );
+
+    const categoryOptions = useMemo(() => {
+        const map = new Map<string, Set<string>>();
+        for (const summary of Object.values(services ?? {})) {
+            for (const category of summary.categories) {
+                const subs = map.get(category.name) ?? new Set<string>();
+                category.subCategories.forEach((sub) => subs.add(sub));
+                map.set(category.name, subs);
             }
-        })();
-        return () => {
-            cancelled = true;
-        };
-    }, []);
+        }
+        return [...map.entries()]
+            .map(([name, subs]) => ({ name, subs: [...subs].sort() }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [services]);
 
     const nonDefaultFilterCount = useMemo(() => {
         let n = 0;
@@ -253,6 +298,9 @@ const ProvidersPage = () => {
         if (tierFilter !== "all") n += 1;
         if (signupSourceFilter !== "all") n += 1;
         if (providerTypeFilter !== "all") n += 1;
+        if (hireFilter !== "all") n += 1;
+        if (categoryFilter) n += 1;
+        if (subCategoryFilter) n += 1;
         return n;
     }, [
         archiveVisibility,
@@ -262,6 +310,9 @@ const ProvidersPage = () => {
         tierFilter,
         signupSourceFilter,
         providerTypeFilter,
+        hireFilter,
+        categoryFilter,
+        subCategoryFilter,
     ]);
 
     const resetFilters = useCallback(() => {
@@ -272,6 +323,9 @@ const ProvidersPage = () => {
         setTierFilter("all");
         setSignupSourceFilter("all");
         setProviderTypeFilter("all");
+        setHireFilter("all");
+        setCategoryFilter("");
+        setSubCategoryFilter("");
     }, []);
 
     const toggleSort = (key: SortKey) => {
@@ -343,6 +397,10 @@ const ProvidersPage = () => {
                     aVal = a.id ? serviceCounts[a.id] ?? 0 : 0;
                     bVal = b.id ? serviceCounts[b.id] ?? 0 : 0;
                     break;
+                case "hire":
+                    aVal = HIRE_STATES.indexOf(hireOf(a.id)?.state ?? "available");
+                    bVal = HIRE_STATES.indexOf(hireOf(b.id)?.state ?? "available");
+                    break;
                 case "createdAt":
                 default:
                     aVal = a.createdAt ? new Date(a.createdAt).getTime() : 0;
@@ -357,16 +415,27 @@ const ProvidersPage = () => {
             return sortDir === "asc" ? aStr.localeCompare(bStr) : bStr.localeCompare(aStr);
         });
         return arr;
-    }, [attributeFilteredProviders, sortBy, sortDir, serviceCounts]);
+    }, [attributeFilteredProviders, sortBy, sortDir, serviceCounts, hireOf]);
 
-    const filtered = useMemo(() => {
+    const categoryFiltered = useMemo(() => {
+        if (!categoryFilter) return sortedProviders;
+        return sortedProviders.filter((p) =>
+            services?.[p.id]?.categories.some(
+                (c) =>
+                    c.name === categoryFilter &&
+                    (!subCategoryFilter || c.subCategories.includes(subCategoryFilter))
+            )
+        );
+    }, [sortedProviders, services, categoryFilter, subCategoryFilter]);
+
+    const searched = useMemo(() => {
         const tokens = query
             .toLowerCase()
             .split(/\s+/)
             .map((t) => t.trim())
             .filter(Boolean);
-        if (tokens.length === 0) return sortedProviders;
-        return sortedProviders.filter((p) => {
+        if (tokens.length === 0) return categoryFiltered;
+        return categoryFiltered.filter((p) => {
             const haystack = [
                 getName(p),
                 (p.email ?? "").toLowerCase(),
@@ -375,14 +444,28 @@ const ProvidersPage = () => {
                 (p.admin_note ?? "").toLowerCase(),
                 (p.companyName ?? "").toLowerCase(),
                 providerTypeKey(p),
-            ].join(" ");
+                ...(services?.[p.id]?.serviceNames ?? []),
+                ...(services?.[p.id]?.categories.flatMap((c) => [c.name, ...c.subCategories]) ?? []),
+                ...(hires?.[p.id]?.engagements.map((e) => e.customerName) ?? []),
+            ]
+                .join(" ")
+                .toLowerCase();
             return tokens.every((token) => haystack.includes(token));
         });
-    }, [sortedProviders, query]);
+    }, [categoryFiltered, query, services, hires]);
+
+    const filtered = useMemo(
+        () =>
+            hireFilter === "all" || !hires
+                ? searched
+                : searched.filter((p) => (hireOf(p.id)?.state ?? "available") === hireFilter),
+        [searched, hireFilter, hires, hireOf]
+    );
 
     function exportToXlsx() {
         const rows = filtered.map((p) => {
-            const hiredBy = p.id ? hiredByProviderId[p.id] : undefined;
+            const hire = hireOf(p.id);
+            const offered = services?.[p.id];
             return {
                 "Full Name":
                     [p.firstName ?? p.first_name, p.lastName ?? p.last_name].filter(Boolean).join(" ") ||
@@ -393,8 +476,11 @@ const ProvidersPage = () => {
                 "Activation paid": providerActivationPaid(p) ? "Yes" : "No",
                 "Service tier max": p.service_tier_max ?? 0,
                 Services: p.id ? (serviceCounts[p.id] ?? 0) : 0,
-                "Hired by": hiredBy?.peerName ?? "",
-                "Hired by status": hiredBy ? formatBookingJobStatusLabel(hiredBy.status) : "",
+                Categories: offered?.categories.map((c) => c.name).join(", ") ?? "",
+                Subcategories: offered?.categories.flatMap((c) => c.subCategories).join(", ") ?? "",
+                "Hire status": hire ? HIRE_STATE_LABELS[hire.state] : "",
+                "Current clients": hire?.engagements.map((e) => e.customerName).join(", ") ?? "",
+                "Completed jobs": hire?.completed ?? "",
                 "Referred by":
                     p.referred_by && providerNameById[p.referred_by]
                         ? providerNameById[p.referred_by]
@@ -483,7 +569,7 @@ const ProvidersPage = () => {
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [query, archiveVisibility, activationFilter, servicesFilter, accountFilter, tierFilter]);
+    }, [query, archiveVisibility, activationFilter, servicesFilter, accountFilter, tierFilter, hireFilter, categoryFilter, subCategoryFilter]);
 
     useEffect(() => {
         if (!searchHydrated.current) {
@@ -591,6 +677,7 @@ const ProvidersPage = () => {
                                     <button
                                         type="button"
                                         onClick={() => {
+                                            void loadOverview();
                                             void Promise.all([
                                                 dispatch(fetchProviders()),
                                                 dispatch(fetchServiceCountsByProvider()),
@@ -875,6 +962,72 @@ const ProvidersPage = () => {
                             ) : null}
                         </div>
 
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Hire status">
+                                {(["all", ...HIRE_STATES] as const).map((state) => (
+                                    <button
+                                        key={state}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={hireFilter === state}
+                                        disabled={!hires}
+                                        onClick={() => setHireFilter(state)}
+                                        className={cn(
+                                            "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:opacity-50",
+                                            hireFilter === state
+                                                ? "border-primary bg-primary text-primary-foreground"
+                                                : "border-border bg-card text-foreground hover:bg-muted"
+                                        )}
+                                    >
+                                        {state === "all" ? "All" : HIRE_STATE_LABELS[state]}
+                                        <span className="tabular-nums opacity-70">
+                                            {state === "all"
+                                                ? searched.length
+                                                : hires
+                                                  ? searched.filter((p) => hireOf(p.id)?.state === state).length
+                                                  : "…"}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                <AdminDropdownSelect
+                                    aria-label="Category"
+                                    value={categoryFilter}
+                                    onChange={(value) => {
+                                        setCategoryFilter(value);
+                                        setSubCategoryFilter("");
+                                    }}
+                                    options={[
+                                        { value: "", label: "All categories" },
+                                        ...categoryOptions.map((c) => ({ value: c.name, label: c.name })),
+                                    ]}
+                                    className="w-44"
+                                    triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
+                                />
+                                <AdminDropdownSelect
+                                    aria-label="Subcategory"
+                                    value={subCategoryFilter}
+                                    disabled={!categoryFilter}
+                                    onChange={setSubCategoryFilter}
+                                    options={[
+                                        { value: "", label: "All subcategories" },
+                                        ...(categoryOptions
+                                            .find((c) => c.name === categoryFilter)
+                                            ?.subs.map((sub) => ({ value: sub, label: sub })) ?? []),
+                                    ]}
+                                    className="w-44"
+                                    triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
+                                />
+                            </div>
+                        </div>
+
+                        {overviewError && (
+                            <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                                {overviewError} Use Refresh to try again.
+                            </div>
+                        )}
+
                         {actionError && (
                             <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
                                 {actionError}
@@ -1055,18 +1208,12 @@ const ProvidersPage = () => {
                                                     )}
                                                 </div>
 
-                                                <div className="mt-4 flex items-center justify-between pt-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <Briefcase className="h-4 w-4 text-muted-foreground" />
-                                                        <span className="text-sm font-medium text-foreground">{serviceCount} Services</span>
-                                                    </div>
-                                                    <div className="flex items-center gap-1 text-primary opacity-0 transition-opacity group-hover:opacity-100">
-                                                        <span className="text-sm font-semibold">View</span>
-                                                        <ArrowUpRight className="h-4 w-4" />
-                                                    </div>
-                                                </div>
                                             </div>
                                             </Link>
+                                            <div className="space-y-3 border-t border-border px-6 py-4">
+                                                <ProviderHireInfo summary={hireOf(p.id)} />
+                                                <ProviderServiceInfo count={serviceCount} summary={services?.[p.id]} />
+                                            </div>
                                         </div>
                                     );
                                 })}
@@ -1102,16 +1249,24 @@ const ProvidersPage = () => {
                                                 </TableHead>
                                                 <TableHead className="font-semibold text-foreground">Contact</TableHead>
                                                 <TableHead className="font-semibold text-foreground">Location</TableHead>
-                                                <TableHead className="font-semibold text-foreground">
-                                                    <button 
-                                                        className="inline-flex items-center gap-1 transition-colors hover:text-primary" 
+                                                <TableHead className="min-w-64 font-semibold text-foreground">
+                                                    <button
+                                                        className="inline-flex items-center gap-1 transition-colors hover:text-primary"
                                                         onClick={() => toggleSort("services")}
                                                     >
-                                                        Services
+                                                        Services and categories
                                                         <ChevronsUpDown className="h-4 w-4 opacity-60" />
                                                     </button>
                                                 </TableHead>
-                                                <TableHead className="font-semibold text-foreground">Hired by</TableHead>
+                                                <TableHead className="min-w-44 font-semibold text-foreground">
+                                                    <button
+                                                        className="inline-flex items-center gap-1 transition-colors hover:text-primary"
+                                                        onClick={() => toggleSort("hire")}
+                                                    >
+                                                        Hire status
+                                                        <ChevronsUpDown className="h-4 w-4 opacity-60" />
+                                                    </button>
+                                                </TableHead>
                                                 <TableHead className="font-semibold text-foreground">Referred by</TableHead>
                                                 <TableHead className="font-semibold text-foreground">Referrals</TableHead>
                                                 <TableHead className="font-semibold text-foreground">
@@ -1230,29 +1385,11 @@ const ProvidersPage = () => {
                                                                 "—"
                                                             )}
                                                         </TableCell>
-                                                        <TableCell>
-                                                            <span className="inline-flex items-center rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
-                                                                {serviceCount}
-                                                            </span>
+                                                        <TableCell className="align-top">
+                                                            <ProviderServiceInfo count={serviceCount} summary={services?.[p.id]} />
                                                         </TableCell>
-                                                        <TableCell>
-                                                            {(() => {
-                                                                const hiredBy = p.id ? hiredByProviderId[p.id] : undefined;
-                                                                if (!hiredBy) return "—";
-                                                                return (
-                                                                    <div className="flex flex-col gap-0.5">
-                                                                        <Link
-                                                                            href={`/admin/customers/${hiredBy.peerId}`}
-                                                                            className="font-medium text-primary hover:underline"
-                                                                        >
-                                                                            {hiredBy.peerName}
-                                                                        </Link>
-                                                                        <span className="text-[11px] text-muted-foreground">
-                                                                            {formatBookingJobStatusLabel(hiredBy.status)}
-                                                                        </span>
-                                                                    </div>
-                                                                );
-                                                            })()}
+                                                        <TableCell className="align-top">
+                                                            <ProviderHireInfo summary={hireOf(p.id)} />
                                                         </TableCell>
                                                         <TableCell>
                                                             {p.referred_by && providerNameById[p.referred_by] ? (
@@ -1382,7 +1519,7 @@ const ProvidersPage = () => {
                                             })}
                                             {paginated.length === 0 && !loading && (
                                                 <TableRow>
-                                                    <TableCell className="px-4 py-12 text-center text-muted-foreground" colSpan={8}>
+                                                    <TableCell className="px-4 py-12 text-center text-muted-foreground" colSpan={13}>
                                                         <div className="flex flex-col items-center gap-3">
                                                             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
                                                                 <Search className="h-8 w-8 text-muted-foreground" />
