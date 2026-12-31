@@ -9,6 +9,7 @@ import {
     Download,
     Filter,
     Plus,
+    Upload,
     X,
 } from 'lucide-react';
 import { AdminDropdownSelect } from '@/components/admin/AdminDropdownSelect';
@@ -163,6 +164,7 @@ interface TrackerToolbarProps {
     resultCount: number;
     totalCount: number;
     onExportCsv: () => void;
+    onImportCsv?: () => void;
 }
 
 export function TrackerToolbar({
@@ -177,6 +179,7 @@ export function TrackerToolbar({
     resultCount,
     totalCount,
     onExportCsv,
+    onImportCsv,
 }: TrackerToolbarProps) {
     const [filterPanelOpen, setFilterPanelOpen] = useState(false);
     const columnByKey = useMemo(
@@ -311,6 +314,18 @@ export function TrackerToolbar({
                         </span>
                     ) : null}
                 </Button>
+
+                {onImportCsv ? (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10"
+                        onClick={onImportCsv}
+                    >
+                        <Upload className="mr-1.5 h-4 w-4" aria-hidden />
+                        Import CSV
+                    </Button>
+                ) : null}
 
                 <Button
                     type="button"

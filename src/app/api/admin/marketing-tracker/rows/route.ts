@@ -2,14 +2,16 @@ import { NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/lib/admin-auth';
 import { logAdminActivity } from '@/lib/admin-activity-log';
 import { getSupabaseAdminFromRequest } from '@/lib/supabaseAdmin';
-import type { MarketingTrackerRow } from '@/lib/marketing-tracker';
+import type { MarketingTrackerCellValue, MarketingTrackerRow } from '@/lib/marketing-tracker';
 
 export const runtime = 'nodejs';
 
 interface AddRowBody {
     sheet_id?: string;
+    sheetId?: string;
     after_row_id?: string;
     at_start?: boolean;
+    values?: Record<string, MarketingTrackerCellValue>;
 }
 
 export async function POST(request: Request) {
@@ -19,7 +21,7 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json()) as AddRowBody;
-    const sheetId = (body.sheet_id ?? '').trim();
+    const sheetId = (body.sheet_id ?? body.sheetId ?? '').trim();
     const afterRowId = (body.after_row_id ?? '').trim();
     const atStart = body.at_start === true;
     if (!sheetId) {
@@ -90,12 +92,18 @@ export async function POST(request: Request) {
         position = ((lastRow as { position?: number } | null)?.position ?? 0) + 1;
     }
 
+    const rawValues = body.values;
+    const initialValues =
+        rawValues && typeof rawValues === 'object' && !Array.isArray(rawValues)
+            ? rawValues
+            : {};
+
     const { data: created, error: createError } = await supabaseAdmin
         .from('marketing_tracker_row')
         .insert({
             sheet_id: sheetId,
             position,
-            values: {},
+            values: initialValues,
             updated_at: now,
         })
         .select('*')

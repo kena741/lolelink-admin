@@ -33,6 +33,7 @@ import {
     columnTypeLabel,
     computeSheetAnalytics,
     createLocalId,
+    defaultTrackerSheetNameFromFile,
     filterForBreakdownValue,
     filterTrackerColumnsForSheet,
     filterTrackerRows,
@@ -42,6 +43,7 @@ import {
     nextUniqueColumnKey,
     normalizeColumnType,
     parseDropdownOptionsInput,
+    parseTrackerCsv,
     PHANTOM_ROW_ID,
     pruneDropdownOptionValues,
     resolveColumnWidthPx,
@@ -50,6 +52,7 @@ import {
     stripColumnKeyFromValues,
     mergeSavedRowWithLocalValues,
     trackerFilterMatchesBreakdown,
+    type TrackerCsvImport,
     validateDropdownOptions,
 } from '@/lib/marketing-tracker';
 import { cn } from '@/lib/utils';
@@ -76,6 +79,12 @@ interface DeleteConfirmState {
     id: string;
     title: string;
     description: string;
+}
+
+interface CsvImportPreview {
+    fileName: string;
+    sheetName: string;
+    parsed: TrackerCsvImport;
 }
 
 type RawTrackerRecord = Record<string, unknown>;
@@ -687,6 +696,10 @@ export default function MarketingTrackerPage() {
     const [query, setQuery] = useState('');
     const [addColumnOpen, setAddColumnOpen] = useState(false);
     const [addSheetOpen, setAddSheetOpen] = useState(false);
+    const [csvImportPreview, setCsvImportPreview] = useState<CsvImportPreview | null>(null);
+    const [csvImporting, setCsvImporting] = useState(false);
+    const [csvImportProgress, setCsvImportProgress] = useState('');
+    const csvFileInputRef = useRef<HTMLInputElement>(null);
     const [newSheetName, setNewSheetName] = useState('');
     const [newColumnLabel, setNewColumnLabel] = useState('');
     const [newColumnType, setNewColumnType] = useState<MarketingTrackerColumnType>('text');
@@ -1975,6 +1988,182 @@ export default function MarketingTrackerPage() {
         });
     }
 
+    function handleOpenCsvImport() {
+        if (!canWriteCatalog || csvImporting) return;
+        setError(null);
+        if (csvFileInputRef.current) {
+            csvFileInputRef.current.value = '';
+            csvFileInputRef.current.click();
+        }
+    }
+
+    async function handleCsvFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const parsed = parseTrackerCsv(text);
+            setCsvImportProgress('');
+            setCsvImportPreview({
+                fileName: file.name,
+                sheetName: defaultTrackerSheetNameFromFile(file.name),
+                parsed,
+            });
+        } catch (parseError: unknown) {
+            const message =
+                parseError instanceof Error ? parseError.message : 'Could not read CSV file';
+            setError(`CSV import failed: ${message}`);
+        }
+    }
+
+    async function handleRunCsvImport() {
+        if (!canWriteCatalog || !csvImportPreview || csvImporting) return;
+        const sheetName =
+            csvImportPreview.sheetName.trim() || `Sheet ${sheets.length + 1}`;
+        const { columns: importColumns, rows: importRows } = csvImportPreview.parsed;
+        setCsvImporting(true);
+        setCsvImportProgress('Creating sheet…');
+        setError(null);
+        let createdSheetId: string | null = null;
+
+        try {
+            const sheetResponse = await adminFetch('/api/admin/marketing-tracker/sheets', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: sheetName }),
+            });
+            const sheetPayload = (await sheetResponse.json()) as {
+                sheet?: RawTrackerRecord;
+                id?: string;
+                error?: string;
+                detail?: string;
+            };
+            const rawSheet =
+                sheetPayload.sheet ??
+                (sheetPayload.id ? (sheetPayload as unknown as RawTrackerRecord) : null);
+            if (!sheetResponse.ok || !rawSheet) {
+                throw new Error(
+                    sheetPayload.error || sheetPayload.detail || 'Failed to create sheet'
+                );
+            }
+            const savedSheet = normalizeTrackerSheet(rawSheet);
+            createdSheetId = savedSheet.id;
+
+            const keyMap = new Map<string, string>();
+            for (let index = 0; index < importColumns.length; index += 1) {
+                const importColumn = importColumns[index];
+                setCsvImportProgress(
+                    `Creating column ${index + 1} of ${importColumns.length}…`
+                );
+                const columnResponse = await adminFetch('/api/admin/marketing-tracker/columns', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sheetId: savedSheet.id,
+                        key: importColumn.key,
+                        label: importColumn.label,
+                        columnType: importColumn.column_type,
+                        options: importColumn.options,
+                    }),
+                });
+                const columnPayload = (await columnResponse.json()) as {
+                    column?: RawTrackerRecord;
+                    id?: string;
+                    key?: string;
+                    error?: string;
+                    detail?: string;
+                };
+                const rawColumn =
+                    columnPayload.column ??
+                    (columnPayload.id ? (columnPayload as unknown as RawTrackerRecord) : null);
+                if (!columnResponse.ok || !rawColumn) {
+                    throw new Error(
+                        columnPayload.error ||
+                            columnPayload.detail ||
+                            `Failed to create column "${importColumn.label}"`
+                    );
+                }
+                const savedKey =
+                    typeof rawColumn.key === 'string' && rawColumn.key
+                        ? rawColumn.key
+                        : importColumn.key;
+                keyMap.set(importColumn.key, savedKey);
+            }
+
+            const mappedRows = importRows.map((row) => {
+                const values: Record<string, MarketingTrackerCellValue> = {};
+                for (const [key, value] of Object.entries(row)) {
+                    values[keyMap.get(key) ?? key] = value;
+                }
+                return values;
+            });
+
+            const batchSize = 8;
+            for (let start = 0; start < mappedRows.length; start += batchSize) {
+                const batch = mappedRows.slice(start, start + batchSize);
+                const end = Math.min(start + batch.length, mappedRows.length);
+                setCsvImportProgress(`Importing rows ${start + 1}–${end} of ${mappedRows.length}…`);
+                const results = await Promise.allSettled(
+                    batch.map(async (values) => {
+                        const rowResponse = await adminFetch(
+                            '/api/admin/marketing-tracker/rows',
+                            {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ sheetId: savedSheet.id, values }),
+                            }
+                        );
+                        const rowPayload = (await rowResponse.json().catch(() => ({}))) as {
+                            error?: string;
+                            detail?: string;
+                        };
+                        if (!rowResponse.ok) {
+                            throw new Error(
+                                rowPayload.error || rowPayload.detail || 'Failed to create row'
+                            );
+                        }
+                    })
+                );
+                const failed = results.find(
+                    (result): result is PromiseRejectedResult => result.status === 'rejected'
+                );
+                if (failed) {
+                    const reason = failed.reason;
+                    throw reason instanceof Error ? reason : new Error('Failed to import row');
+                }
+            }
+
+            await loadTracker(savedSheet.id);
+            setCsvImportPreview(null);
+        } catch (importError: unknown) {
+            let rollbackFailed = false;
+            if (createdSheetId) {
+                try {
+                    const deleteResponse = await adminFetch(
+                        `/api/admin/marketing-tracker/sheets/${createdSheetId}`,
+                        { method: 'DELETE' }
+                    );
+                    if (!deleteResponse.ok) rollbackFailed = true;
+                } catch {
+                    rollbackFailed = true;
+                }
+            }
+            await loadTracker(rollbackFailed ? createdSheetId : null);
+            setCsvImportPreview(null);
+            const message =
+                importError instanceof Error ? importError.message : 'Failed to import CSV';
+            setError(
+                rollbackFailed
+                    ? `CSV import failed after creating a partial sheet: ${message}`
+                    : `CSV import failed: ${message}`
+            );
+        } finally {
+            setCsvImporting(false);
+            setCsvImportProgress('');
+        }
+    }
+
     const editingColumn = editingColumnId
         ? columns.find((column) => column.id === editingColumnId) ?? null
         : null;
@@ -2045,6 +2234,15 @@ export default function MarketingTrackerPage() {
                             resultCount={filteredRows.length}
                             totalCount={rows.length}
                             onExportCsv={handleExportCsv}
+                            onImportCsv={canWriteCatalog ? handleOpenCsvImport : undefined}
+                        />
+
+                        <input
+                            ref={csvFileInputRef}
+                            type="file"
+                            accept=".csv,text/csv"
+                            className="hidden"
+                            onChange={(event) => void handleCsvFileChange(event)}
                         />
 
                         {canWriteCatalog ? (
@@ -2288,6 +2486,91 @@ export default function MarketingTrackerPage() {
                         </div>
                     </>
                 )}
+
+                <Dialog
+                    open={csvImportPreview !== null}
+                    onClose={() => {
+                        if (!csvImporting) setCsvImportPreview(null);
+                    }}
+                >
+                    <DialogHeader className="mb-4 px-4 pt-4">
+                        <DialogTitle>Import CSV</DialogTitle>
+                    </DialogHeader>
+                    <DialogBody className="space-y-4 px-4">
+                        {csvImportPreview ? (
+                            <>
+                                <div className="space-y-2">
+                                    <Label htmlFor="csv-sheet-name">New sheet name</Label>
+                                    <Input
+                                        id="csv-sheet-name"
+                                        value={csvImportPreview.sheetName}
+                                        onChange={(event) =>
+                                            setCsvImportPreview((current) =>
+                                                current
+                                                    ? {
+                                                          ...current,
+                                                          sheetName: event.target.value,
+                                                      }
+                                                    : current
+                                            )
+                                        }
+                                        disabled={csvImporting}
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        {csvImportPreview.fileName} ·{' '}
+                                        {csvImportPreview.parsed.rows.length} rows ·{' '}
+                                        {csvImportPreview.parsed.columns.length} columns
+                                    </p>
+                                </div>
+                                <div className="space-y-1.5">
+                                    <p className="text-sm font-medium text-foreground">
+                                        Columns to create
+                                    </p>
+                                    <ul className="max-h-56 space-y-1 overflow-y-auto rounded-md border border-border p-2 text-xs">
+                                        {csvImportPreview.parsed.columns.map((column) => (
+                                            <li
+                                                key={column.key}
+                                                className="flex items-start justify-between gap-3"
+                                            >
+                                                <span className="min-w-0 truncate font-medium text-foreground">
+                                                    {column.label}
+                                                </span>
+                                                <span className="shrink-0 text-muted-foreground">
+                                                    {columnTypeLabel(column.column_type)}
+                                                    {column.column_type === 'dropdown'
+                                                        ? ` · ${column.options.length} options`
+                                                        : ''}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                                {csvImporting && csvImportProgress ? (
+                                    <p className="text-sm text-muted-foreground">
+                                        {csvImportProgress}
+                                    </p>
+                                ) : null}
+                            </>
+                        ) : null}
+                    </DialogBody>
+                    <DialogFooter className="px-4 pb-4">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setCsvImportPreview(null)}
+                            disabled={csvImporting}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={() => void handleRunCsvImport()}
+                            disabled={csvImporting || !csvImportPreview}
+                        >
+                            {csvImporting ? 'Importing…' : 'Import sheet'}
+                        </Button>
+                    </DialogFooter>
+                </Dialog>
 
                 <Dialog open={addColumnOpen} onClose={() => setAddColumnOpen(false)}>
                     <DialogHeader className="mb-4 px-4 pt-4">
