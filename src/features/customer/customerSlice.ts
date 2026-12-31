@@ -58,6 +58,12 @@ const initialState: CustomerListState = {
 };
 
 function normalizeCustomerApiRow(row: Record<string, unknown>): Customer {
+    const active =
+        typeof row.active === 'boolean'
+            ? row.active
+            : typeof row.isActive === 'boolean'
+              ? row.isActive
+              : null;
     return {
         id: String(row.id),
         first_name: typeof row.firstName === "string" ? row.firstName : typeof row.first_name === "string" ? row.first_name : undefined,
@@ -68,12 +74,36 @@ function normalizeCustomerApiRow(row: Record<string, unknown>): Customer {
         phoneNumber: typeof row.phone === "string" ? row.phone : undefined,
         country_code: typeof row.countryCode === "string" ? row.countryCode : typeof row.country_code === "string" ? row.country_code : undefined,
         wallet_amount: typeof row.walletAmount === "number" ? row.walletAmount : typeof row.wallet_amount === "number" ? row.wallet_amount : undefined,
+        status:
+            typeof row.status === "string"
+                ? row.status
+                : active === true
+                  ? "active"
+                  : active === false
+                    ? "inactive"
+                    : undefined,
+        signup_source:
+            typeof row.signupSource === "string"
+                ? row.signupSource
+                : typeof row.signup_source === "string"
+                  ? row.signup_source
+                  : null,
+        default_address:
+            (row.defaultAddress as Customer["default_address"]) ??
+            (row.default_address as Customer["default_address"]) ??
+            null,
+        address: typeof row.address === "string" ? row.address : undefined,
         created_at: typeof row.createdAt === "string" ? row.createdAt : typeof row.created_at === "string" ? row.created_at : undefined,
         updated_at: typeof row.updatedAt === "string" ? row.updatedAt : typeof row.updated_at === "string" ? row.updated_at : undefined,
         archived_at: typeof row.archivedAt === "string" ? row.archivedAt : typeof row.archived_at === "string" ? row.archived_at : null,
         admin_note: typeof row.adminNote === "string" ? row.adminNote : typeof row.admin_note === "string" ? row.admin_note : null,
         user_id: typeof row.userId === "string" ? row.userId : typeof row.user_id === "string" ? row.user_id : null,
-        last_request_at: null,
+        last_request_at:
+            typeof row.lastRequestAt === "string"
+                ? row.lastRequestAt
+                : typeof row.last_request_at === "string"
+                  ? row.last_request_at
+                  : null,
     };
 }
 

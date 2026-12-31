@@ -87,6 +87,7 @@ interface ProviderBookingRow {
     handymanId?: string | null;
     handymanName?: string | null;
     providerMySelf?: boolean;
+    hireStage?: string | null;
     hiredBefore: boolean;
     priorCompletedCount: number;
     isPastHire?: boolean;
@@ -1192,8 +1193,10 @@ export function ProviderServiceHistory({
                                         </button>
                                     </td>
                                     <td className="px-3 py-2.5">
-                                        <AdminStatusBadge tone={getBookingJobStatusTone(item.status)}>
-                                            {formatBookingJobStatusLabel(item.status)}
+                                        <AdminStatusBadge
+                                            tone={getBookingJobStatusTone(item.status, item.hireStage)}
+                                        >
+                                            {formatBookingJobStatusLabel(item.status, item.hireStage)}
                                         </AdminStatusBadge>
                                     </td>
                                     <td className="px-3 py-2.5">

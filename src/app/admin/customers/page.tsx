@@ -27,6 +27,8 @@ import {
 } from '@/components/admin/admin-layout';
 import { AdminTableShell } from '@/components/admin/data-table';
 import { AdminNoteField } from '@/components/AdminNoteField';
+import { AdminDropdownSelect } from '@/components/admin/AdminDropdownSelect';
+import { CustomerHireInfo } from '@/components/customers/CustomerHireInfo';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import * as XLSX from 'xlsx';
@@ -44,16 +46,31 @@ import {
     customerIsRegistered,
     getCustomerDisplayName,
 } from '@/lib/customer-display';
-import type { CurrentHireLink } from '@/lib/current-hire';
-import { fetchHireLinks } from '@/lib/hire-links';
-import { formatBookingJobStatusLabel } from '@/lib/booking-status';
+import {
+    fetchCustomerHireSummaries,
+    NO_CUSTOMER_HIRE,
+    type CustomerHireSummary,
+} from '@/lib/customer-overview';
+import {
+    HIRE_STATES,
+    HIRE_STATE_DESCRIPTIONS,
+    HIRE_STATE_LABELS,
+    type HireState,
+} from '@/lib/hire-overview';
 import { formatDisplayPhone } from '@/lib/phone-display';
 
 const PAGE_SIZE = 20;
 
 type ArchiveVisibility = 'active_only' | 'all' | 'archived_only';
 type AccountFilter = 'all' | 'registered' | 'lead';
-type SourceFilter = 'all' | 'qr' | 'admin' | 'none';
+type WalletFilter = 'all' | 'has_balance' | 'zero';
+
+function formatSignupSourceLabel(source: string): string {
+    if (!source) return 'No source';
+    if (source === 'qr') return 'QR';
+    if (source === 'admin') return 'Admin';
+    return source.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+}
 
 interface SegmentOption<V extends string> {
     value: V;
@@ -107,13 +124,22 @@ function CustomersPage() {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
-    const { canWriteCustomers } = useAdminPermissions();
+    const {
+        canWriteCustomers,
+        can,
+        loading: permissionsLoading,
+    } = useAdminPermissions();
+    const canReadBookings = can('bookings:read');
+    const hireUnavailable = !permissionsLoading && !canReadBookings;
     const { customers, loading, error, convertingId, convertError } = useAppSelector((s) => s.customer);
     const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
     const searchHydrated = useRef(false);
     const [archiveVisibility, setArchiveVisibility] = useState<ArchiveVisibility>('active_only');
     const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
-    const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+    const [sourceFilter, setSourceFilter] = useState<string>('all');
+    const [walletFilter, setWalletFilter] = useState<WalletFilter>('all');
+    const [hireFilter, setHireFilter] = useState<'all' | HireState>('all');
+    const [providerFilter, setProviderFilter] = useState<string>('all');
     const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
     const [confirmCustomerId, setConfirmCustomerId] = useState<string | null>(null);
@@ -127,7 +153,8 @@ function CustomersPage() {
     const [leadsOpen, setLeadsOpen] = useState(false);
     const [leadJobOpen, setLeadJobOpen] = useState(false);
     const [registerCustomerId, setRegisterCustomerId] = useState<string | null>(null);
-    const [hireByCustomerId, setHireByCustomerId] = useState<Record<string, CurrentHireLink>>({});
+    const [customerHires, setCustomerHires] = useState<Record<string, CustomerHireSummary> | null>(null);
+    const [hireError, setHireError] = useState<string | null>(null);
 
     useEffect(() => {
         if (!shouldRefetchAdminList('customers', { hasRows: customers.length > 0 })) return;
@@ -137,23 +164,45 @@ function CustomersPage() {
     }, [dispatch, customers.length]);
 
     useEffect(() => {
+        if (permissionsLoading) return;
+        if (!canReadBookings) {
+            setCustomerHires(null);
+            return;
+        }
         let cancelled = false;
-        void (async () => {
-            try {
-                const payload = await fetchHireLinks();
-                if (!cancelled) setHireByCustomerId(payload.byCustomerId ?? {});
-            } catch {
-                if (!cancelled) setHireByCustomerId({});
-            }
-        })();
+        setHireError(null);
+        void fetchCustomerHireSummaries()
+            .then((payload) => {
+                if (!cancelled) setCustomerHires(payload);
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setCustomerHires(null);
+                    setHireError('Could not load customer hire status.');
+                }
+            });
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [permissionsLoading, canReadBookings]);
+
+    const hireOf = useCallback(
+        (id: string): CustomerHireSummary | undefined =>
+            customerHires ? customerHires[id] ?? NO_CUSTOMER_HIRE : undefined,
+        [customerHires]
+    );
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [query, archiveVisibility, accountFilter, sourceFilter]);
+    }, [
+        query,
+        archiveVisibility,
+        accountFilter,
+        sourceFilter,
+        walletFilter,
+        hireFilter,
+        providerFilter,
+    ]);
 
     useEffect(() => {
         if (!searchHydrated.current) {
@@ -180,18 +229,81 @@ function CustomersPage() {
         router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     }, [query, pathname, router, searchParams]);
 
+    const sourceOptions = useMemo(() => {
+        const sources = new Set<string>();
+        for (const c of customers) {
+            const source = (c.signup_source ?? '').trim().toLowerCase();
+            if (source) sources.add(source);
+        }
+        return [
+            { value: 'all', label: 'All sources' },
+            ...[...sources]
+                .sort((a, b) => formatSignupSourceLabel(a).localeCompare(formatSignupSourceLabel(b)))
+                .map((source) => ({ value: source, label: formatSignupSourceLabel(source) })),
+            { value: '__none__', label: 'No source' },
+        ];
+    }, [customers]);
+
+    const providerOptions = useMemo(() => {
+        const providers = new Map<string, string>();
+        for (const summary of Object.values(customerHires ?? {})) {
+            for (const engagement of summary.engagements) {
+                if (!engagement.providerId) continue;
+                if (!providers.has(engagement.providerId)) {
+                    providers.set(engagement.providerId, engagement.providerName);
+                }
+            }
+        }
+        return [
+            { value: 'all', label: 'All providers' },
+            ...[...providers.entries()]
+                .map(([value, label]) => ({ value, label }))
+                .sort((a, b) => a.label.localeCompare(b.label)),
+        ];
+    }, [customerHires]);
+
+    const hireBookingCounts = useMemo(() => {
+        if (!customerHires) return null;
+        const counts: Record<HireState, number> = {
+            hired: 0,
+            trial: 0,
+            on_job: 0,
+            requested: 0,
+            available: 0,
+        };
+        for (const summary of Object.values(customerHires)) {
+            for (const engagement of summary.engagements) {
+                counts[engagement.state] += 1;
+            }
+        }
+        return counts;
+    }, [customerHires]);
+
     const nonDefaultFilterCount = useMemo(() => {
         let n = 0;
         if (archiveVisibility !== 'active_only') n += 1;
         if (accountFilter !== 'all') n += 1;
         if (sourceFilter !== 'all') n += 1;
+        if (walletFilter !== 'all') n += 1;
+        if (hireFilter !== 'all') n += 1;
+        if (providerFilter !== 'all') n += 1;
         return n;
-    }, [archiveVisibility, accountFilter, sourceFilter]);
+    }, [
+        archiveVisibility,
+        accountFilter,
+        sourceFilter,
+        walletFilter,
+        hireFilter,
+        providerFilter,
+    ]);
 
     function resetFilters() {
         setArchiveVisibility('active_only');
         setAccountFilter('all');
         setSourceFilter('all');
+        setWalletFilter('all');
+        setHireFilter('all');
+        setProviderFilter('all');
     }
 
     const openConvertConfirm = useCallback(async (customerId: string) => {
@@ -295,15 +407,33 @@ function CustomersPage() {
             if (accountFilter === 'lead' && registered) return false;
 
             const source = (c.signup_source ?? '').trim().toLowerCase();
-            if (sourceFilter === 'qr' && source !== 'qr') return false;
-            if (sourceFilter === 'admin' && source !== 'admin') return false;
-            if (sourceFilter === 'none' && source) return false;
+            if (sourceFilter === '__none__' && source) return false;
+            if (sourceFilter !== 'all' && sourceFilter !== '__none__' && source !== sourceFilter) {
+                return false;
+            }
+
+            const wallet = Number(c.wallet_amount ?? 0);
+            if (walletFilter === 'has_balance' && !(wallet > 0)) return false;
+            if (walletFilter === 'zero' && wallet > 0) return false;
+
+            if (providerFilter !== 'all' && c.id) {
+                const hire = customerHires?.[c.id];
+                if (!hire?.engagements.some((e) => e.providerId === providerFilter)) return false;
+            }
 
             return true;
         });
-    }, [customers, archiveVisibility, accountFilter, sourceFilter]);
+    }, [
+        customers,
+        archiveVisibility,
+        accountFilter,
+        sourceFilter,
+        walletFilter,
+        providerFilter,
+        customerHires,
+    ]);
 
-    const filtered = useMemo(() => {
+    const searched = useMemo(() => {
         const sorted = [...attributeFiltered].sort((a, b) => {
             const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;
             const bTime = b.created_at ? new Date(b.created_at).getTime() : 0;
@@ -339,6 +469,17 @@ function CustomersPage() {
                 }
                 return (c.address || '').toString().toLowerCase();
             })();
+            const hire = c.id ? customerHires?.[c.id] : undefined;
+            const hireHaystack = hire
+                ? [
+                      HIRE_STATE_LABELS[hire.state],
+                      ...(hire.state === 'hired' ? ['hired'] : []),
+                      ...hire.engagements.map((e) => e.providerName),
+                      ...hire.engagements.map((e) => e.serviceName),
+                  ]
+                      .join(' ')
+                      .toLowerCase()
+                : '';
             return (
                 name.includes(q) ||
                 userId.includes(q) ||
@@ -346,21 +487,48 @@ function CustomersPage() {
                 phone.includes(q) ||
                 address.includes(q) ||
                 source.includes(q) ||
-                note.includes(q)
+                note.includes(q) ||
+                hireHaystack.includes(q)
             );
         });
-    }, [attributeFiltered, query]);
+    }, [attributeFiltered, query, customerHires]);
+
+    const filtered = useMemo(() => {
+        if (hireFilter === 'all' || !customerHires) return searched;
+        return searched.filter(
+            (c) => (c.id ? customerHires[c.id]?.state ?? 'available' : 'available') === hireFilter
+        );
+    }, [searched, hireFilter, customerHires]);
+
+    const hireCounts = useMemo(() => {
+        if (!customerHires) return null;
+        const counts: Record<HireState, number> = {
+            hired: 0,
+            trial: 0,
+            on_job: 0,
+            requested: 0,
+            available: 0,
+        };
+        for (const c of searched) {
+            const state = c.id ? customerHires[c.id]?.state ?? 'available' : 'available';
+            counts[state] += 1;
+        }
+        return counts;
+    }, [searched, customerHires]);
 
     function exportToXlsx() {
         const rows = filtered.map((c) => {
-            const hired = c.id ? hireByCustomerId[c.id] : undefined;
+            const hire = c.id ? customerHires?.[c.id] : undefined;
             return {
                 'Full Name': [c.first_name, c.last_name].filter(Boolean).join(' '),
                 Phone: c.phoneNumber ?? c.mobile_number ?? c.phone ?? '',
                 Account: customerIsRegistered(c) ? 'Registered' : 'Lead',
-                Hired: hired?.peerName ?? '',
-                'Hired status': hired ? formatBookingJobStatusLabel(hired.status) : '',
+                'Hire status': hire ? HIRE_STATE_LABELS[hire.state] : '',
+                'Current providers': hire?.engagements.map((e) => e.providerName).join(', ') ?? '',
+                'Current services': hire?.engagements.map((e) => e.serviceName).join(', ') ?? '',
+                'Completed jobs': hire?.completed ?? 0,
                 'Signup source': c.signup_source ?? '',
+                'Wallet balance': c.wallet_amount ?? 0,
             };
         });
         const ws = XLSX.utils.json_to_sheet(rows);
@@ -403,7 +571,7 @@ function CustomersPage() {
                                     className="w-full max-w-md flex-1"
                                     value={query}
                                     onChange={setQuery}
-                                    placeholder="Search name, email, phone, note, address…"
+                                    placeholder="Search name, email, phone, provider, note, address…"
                                 />
                                 <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                                     {canWriteCustomers ? (
@@ -523,7 +691,7 @@ function CustomersPage() {
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                                         <SegmentGroup
                                             label="Archive"
                                             value={archiveVisibility}
@@ -545,16 +713,97 @@ function CustomersPage() {
                                             ]}
                                         />
                                         <SegmentGroup
-                                            label="Signup source"
-                                            value={sourceFilter}
-                                            onChange={setSourceFilter}
+                                            label="Wallet"
+                                            value={walletFilter}
+                                            onChange={setWalletFilter}
                                             options={[
                                                 { value: 'all', label: 'All' },
-                                                { value: 'qr', label: 'QR' },
-                                                { value: 'admin', label: 'Admin' },
-                                                { value: 'none', label: 'None' },
+                                                { value: 'has_balance', label: 'Has balance' },
+                                                { value: 'zero', label: 'Zero' },
                                             ]}
                                         />
+                                        <div className="flex min-w-0 flex-col gap-1.5">
+                                            <span className="text-[11px] font-medium text-muted-foreground">
+                                                Signup source
+                                            </span>
+                                            <AdminDropdownSelect
+                                                aria-label="Signup source"
+                                                value={sourceFilter}
+                                                onChange={setSourceFilter}
+                                                options={sourceOptions}
+                                                triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
+                                            />
+                                        </div>
+                                        <div className="flex min-w-0 flex-col gap-1.5">
+                                            <span className="text-[11px] font-medium text-muted-foreground">
+                                                Current provider
+                                            </span>
+                                            <AdminDropdownSelect
+                                                aria-label="Current provider"
+                                                value={providerFilter}
+                                                disabled={!customerHires}
+                                                onChange={setProviderFilter}
+                                                options={providerOptions}
+                                                triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="mt-4 flex min-w-0 flex-col gap-1.5 border-t border-border pt-4">
+                                        <span className="text-[11px] font-medium text-muted-foreground">
+                                            Hire status
+                                        </span>
+                                        <div
+                                            className="flex flex-wrap gap-1.5"
+                                            role="radiogroup"
+                                            aria-label="Hire status"
+                                        >
+                                            {(['all', ...HIRE_STATES] as const).map((state) => (
+                                                <button
+                                                    key={state}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={hireFilter === state}
+                                                    disabled={!customerHires}
+                                                    onClick={() => setHireFilter(state)}
+                                                    className={cn(
+                                                        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:opacity-50',
+                                                        hireFilter === state
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'border-border bg-card text-foreground hover:bg-muted'
+                                                    )}
+                                                >
+                                                    {state === 'all'
+                                                        ? 'All'
+                                                        : HIRE_STATE_LABELS[state]}
+                                                    <span className="tabular-nums opacity-70">
+                                                        {state === 'all'
+                                                            ? searched.length
+                                                            : hireCounts
+                                                              ? hireCounts[state]
+                                                              : '…'}
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                                            {hireFilter === 'all'
+                                                ? 'Each customer is counted once by their strongest current hire state. Hired = confirmed in the hire pipeline; On a job = accepted or in-progress job not yet marked Hired.'
+                                                : HIRE_STATE_DESCRIPTIONS[hireFilter]}
+                                            {hireBookingCounts ? (
+                                                <>
+                                                    {' '}
+                                                    All active booking rows:{' '}
+                                                    {HIRE_STATES.filter((s) => s !== 'available')
+                                                        .map(
+                                                            (s) =>
+                                                                `${hireBookingCounts[s]} ${HIRE_STATE_LABELS[s].toLowerCase()}`
+                                                        )
+                                                        .join(' · ')}
+                                                    .
+                                                </>
+                                            ) : null}
+                                        </p>
                                     </div>
                                 </div>
                             ) : null}
@@ -576,7 +825,27 @@ function CustomersPage() {
                                     ) : null}
                                     {sourceFilter !== 'all' ? (
                                         <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 font-medium text-foreground">
-                                            Source: {sourceFilter === 'none' ? 'None' : sourceFilter.toUpperCase()}
+                                            Source:{' '}
+                                            {sourceFilter === '__none__'
+                                                ? 'None'
+                                                : formatSignupSourceLabel(sourceFilter)}
+                                        </span>
+                                    ) : null}
+                                    {walletFilter !== 'all' ? (
+                                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 font-medium text-foreground">
+                                            Wallet: {walletFilter === 'has_balance' ? 'Has balance' : 'Zero'}
+                                        </span>
+                                    ) : null}
+                                    {hireFilter !== 'all' ? (
+                                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 font-medium text-foreground">
+                                            Hire: {HIRE_STATE_LABELS[hireFilter]}
+                                        </span>
+                                    ) : null}
+                                    {providerFilter !== 'all' ? (
+                                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 font-medium text-foreground">
+                                            Provider:{' '}
+                                            {providerOptions.find((p) => p.value === providerFilter)?.label ??
+                                                providerFilter}
                                         </span>
                                     ) : null}
                                     {query.trim() ? (
@@ -599,6 +868,7 @@ function CustomersPage() {
                         </div>
 
                         {actionError ? <AdminErrorAlert message={actionError} /> : null}
+                        {hireError ? <AdminErrorAlert message={hireError} /> : null}
 
                         {loading ? <AdminLoadingRow label="Loading customers..." /> : null}
                         {error ? <AdminErrorAlert message={error} /> : null}
@@ -615,7 +885,7 @@ function CustomersPage() {
                                         <TableHead>Wallet</TableHead>
                                         <TableHead>Status</TableHead>
                                         <TableHead>Account</TableHead>
-                                        <TableHead>Hired</TableHead>
+                                        <TableHead>Hire status</TableHead>
                                         <TableHead>Source</TableHead>
                                         <TableHead>Address</TableHead>
                                         <TableHead>Created</TableHead>
@@ -683,24 +953,12 @@ function CustomersPage() {
                                                 )}
                                             </TableCell>
                                             <TableCell className="text-gray-700">
-                                                {(() => {
-                                                    const hired = c.id ? hireByCustomerId[c.id] : undefined;
-                                                    if (!hired) return '—';
-                                                    return (
-                                                        <div className="flex flex-col gap-0.5">
-                                                            <Link
-                                                                href={`/admin/providers/${hired.peerId}`}
-                                                                className="font-medium text-indigo-600 hover:text-indigo-800"
-                                                                onClick={(event) => event.stopPropagation()}
-                                                            >
-                                                                {hired.peerName}
-                                                            </Link>
-                                                            <span className="text-[11px] text-muted-foreground">
-                                                                {formatBookingJobStatusLabel(hired.status)}
-                                                            </span>
-                                                        </div>
-                                                    );
-                                                })()}
+                                                <CustomerHireInfo
+                                                    summary={c.id ? hireOf(c.id) : undefined}
+                                                    unavailable={
+                                                        hireUnavailable || Boolean(hireError)
+                                                    }
+                                                />
                                             </TableCell>
                                             <TableCell className="text-gray-700">
                                                 {c.signup_source ? (

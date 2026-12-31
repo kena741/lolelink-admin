@@ -1,18 +1,19 @@
 /** Provider list insights, built only from existing admin APIs (services + bookings). */
 import { adminFetch } from '@/lib/admin-api';
+import {
+    HIRE_STATES,
+    HIRE_STATE_DESCRIPTIONS,
+    HIRE_STATE_LABELS,
+    bookingHireState,
+    fetchActiveBookingRows,
+    sortHireEngagements,
+    type ActiveHireState,
+    type HireBookingRow,
+    type HireState,
+} from '@/lib/hire-overview';
 
-export type HireState = 'hired' | 'trial' | 'on_job' | 'requested' | 'available';
-
-/** Strongest first: a provider takes the first state any of their bookings has. */
-export const HIRE_STATES: HireState[] = ['hired', 'trial', 'on_job', 'requested', 'available'];
-
-export const HIRE_STATE_LABELS: Record<HireState, string> = {
-    hired: 'Hired',
-    trial: 'On trial',
-    on_job: 'On a job',
-    requested: 'Requested',
-    available: 'No active hire',
-};
+export { HIRE_STATES, HIRE_STATE_DESCRIPTIONS, HIRE_STATE_LABELS };
+export type { ActiveHireState, HireState };
 
 export interface OverviewService {
     providerId: string;
@@ -24,17 +25,8 @@ export interface OverviewService {
     isArchived?: boolean | null;
 }
 
-export interface OverviewBooking {
-    id: string;
+export interface OverviewBooking extends HireBookingRow {
     providerId: string;
-    customerId?: string | null;
-    customerName?: string | null;
-    serviceName?: string | null;
-    status?: string | null;
-    hireStage?: string | null;
-    bookingDate?: string | null;
-    createdAt?: string | null;
-    isArchived?: boolean | null;
 }
 
 export interface CategoryGroup {
@@ -55,7 +47,7 @@ export interface Engagement {
     customerId: string | null;
     customerName: string;
     serviceName: string;
-    state: Exclude<HireState, 'available'>;
+    state: ActiveHireState;
     date: string | null;
 }
 
@@ -68,35 +60,11 @@ export interface HireSummary {
 
 export const NO_HIRE: HireSummary = { state: 'available', engagements: [], completed: 0 };
 
-const ACTIVE_JOB = [
-    'accepted',
-    'admin_paid',
-    'on_the_way',
-    'in_progress',
-    'on_going',
-    'ongoing',
-    'pending_extra_payment',
-];
-const WAITING = ['pending', 'pending_approval'];
-const DEAD = ['cancelled', 'canceled', 'rejected', 'declined'];
-
-function engagementState(booking: OverviewBooking): Engagement['state'] | 'completed' | null {
-    const status = (booking.status ?? '').trim().toLowerCase();
-    if (DEAD.includes(status) || booking.hireStage === 'cancelled') return null;
-    // A finished job is history, not a current hire (even if hire_stage still says hired).
-    if (status === 'completed') return 'completed';
-    if (booking.hireStage === 'hired') return 'hired';
-    if (booking.hireStage === 'testing' || status === 'hold') return 'trial';
-    if (ACTIVE_JOB.includes(status)) return 'on_job';
-    if (WAITING.includes(status)) return 'requested';
-    return null;
-}
-
 export function summarizeHires(bookings: OverviewBooking[]): Record<string, HireSummary> {
     const out: Record<string, HireSummary> = {};
     for (const booking of bookings) {
         if (!booking.providerId || booking.isArchived) continue;
-        const state = engagementState(booking);
+        const state = bookingHireState(booking);
         if (!state) continue;
         const summary = (out[booking.providerId] ??= { state: 'available', engagements: [], completed: 0 });
         if (state === 'completed') {
@@ -113,11 +81,7 @@ export function summarizeHires(bookings: OverviewBooking[]): Record<string, Hire
         });
     }
     for (const summary of Object.values(out)) {
-        summary.engagements.sort(
-            (a, b) =>
-                HIRE_STATES.indexOf(a.state) - HIRE_STATES.indexOf(b.state) ||
-                (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0)
-        );
+        sortHireEngagements(summary.engagements);
         summary.state = summary.engagements[0]?.state ?? 'available';
     }
     return out;
@@ -160,16 +124,6 @@ export async function fetchServiceSummaries(): Promise<Record<string, ServiceSum
     return summarizeServices(await getRows<OverviewService>('/api/admin/services?includeArchived=true'));
 }
 
-/** Reads every page: the API returns at most 100 bookings per call. */
 export async function fetchHireSummaries(): Promise<Record<string, HireSummary>> {
-    const limit = 100;
-    const rows: OverviewBooking[] = [];
-    for (let offset = 0; ; offset += limit) {
-        const page = await getRows<OverviewBooking>(
-            `/api/admin/bookings?limit=${limit}&offset=${offset}&includeArchived=false`
-        );
-        rows.push(...page);
-        if (page.length < limit) break;
-    }
-    return summarizeHires(rows);
+    return summarizeHires(await fetchActiveBookingRows<OverviewBooking>());
 }

@@ -56,6 +56,7 @@ import { fetchSettings } from "@/features/settings/settingsSlice";
 import { ProviderHireInfo, ProviderServiceInfo } from "@/components/providers/ProviderOverviewCells";
 import {
     HIRE_STATES,
+    HIRE_STATE_DESCRIPTIONS,
     HIRE_STATE_LABELS,
     NO_HIRE,
     fetchHireSummaries,
@@ -275,6 +276,23 @@ const ProvidersPage = () => {
         [hires]
     );
 
+    const hireBookingCounts = useMemo(() => {
+        if (!hires) return null;
+        const counts: Record<HireState, number> = {
+            hired: 0,
+            trial: 0,
+            on_job: 0,
+            requested: 0,
+            available: 0,
+        };
+        for (const summary of Object.values(hires)) {
+            for (const engagement of summary.engagements) {
+                counts[engagement.state] += 1;
+            }
+        }
+        return counts;
+    }, [hires]);
+
     const categoryOptions = useMemo(() => {
         const map = new Map<string, Set<string>>();
         for (const summary of Object.values(services ?? {})) {
@@ -447,6 +465,10 @@ const ProvidersPage = () => {
                 ...(services?.[p.id]?.serviceNames ?? []),
                 ...(services?.[p.id]?.categories.flatMap((c) => [c.name, ...c.subCategories]) ?? []),
                 ...(hires?.[p.id]?.engagements.map((e) => e.customerName) ?? []),
+                ...(hires?.[p.id]?.engagements.map((e) => e.serviceName) ?? []),
+                ...(hires?.[p.id]
+                    ? [HIRE_STATE_LABELS[hires[p.id]?.state ?? "available"]]
+                    : []),
             ]
                 .join(" ")
                 .toLowerCase();
@@ -748,7 +770,7 @@ const ProvidersPage = () => {
                                     <input
                                         value={query}
                                         onChange={(e) => setQuery(e.target.value)}
-                                        placeholder="Search name, email, phone, address, note…"
+                                        placeholder="Search name, email, phone, customer, service, note…"
                                         className={cn(
                                             "h-10 w-full rounded-md border border-border bg-card py-2 pl-11 text-sm text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06)] placeholder:text-muted-foreground transition-colors",
                                             "focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30",
@@ -1054,6 +1076,24 @@ const ProvidersPage = () => {
                                             </button>
                                         ))}
                                     </div>
+                                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                                        {hireFilter === "all"
+                                            ? "Each provider is counted once by their strongest current state. Hired = confirmed in the hire pipeline; On a job = accepted or in-progress job not yet marked Hired."
+                                            : HIRE_STATE_DESCRIPTIONS[hireFilter]}
+                                        {hireBookingCounts ? (
+                                            <>
+                                                {" "}
+                                                All active booking rows:{" "}
+                                                {HIRE_STATES.filter((s) => s !== "available")
+                                                    .map(
+                                                        (s) =>
+                                                            `${hireBookingCounts[s]} ${HIRE_STATE_LABELS[s].toLowerCase()}`
+                                                    )
+                                                    .join(" · ")}
+                                                .
+                                            </>
+                                        ) : null}
+                                    </p>
                                 </div>
                             </div>
                             ) : null}
@@ -1300,7 +1340,9 @@ const ProvidersPage = () => {
                                                         className="inline-flex items-center gap-1 transition-colors hover:text-primary"
                                                         onClick={() => toggleSort("hire")}
                                                     >
-                                                        Hire status
+                                                        <span title="Strongest current hire state. Hired = confirmed in the hire pipeline; On a job = accepted or in-progress job not yet marked Hired.">
+                                                            Hire status
+                                                        </span>
                                                         <ChevronsUpDown className="h-4 w-4 opacity-60" />
                                                     </button>
                                                 </TableHead>

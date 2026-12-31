@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { formatAdminDateTimeUtc } from '@/lib/admin-datetime';
 import { AdminStatusBadge } from '@/components/admin/data-table';
+import { HireStateBadge } from '@/components/HireStateBadge';
 import {
     getBookingJobStatusTone,
     getBookingPaymentStatusTone,
@@ -35,6 +36,12 @@ import {
     formatBookingPaymentStatusLabel,
 } from '@/lib/booking-status';
 import type { ServiceHistoryStats } from '@/lib/provider-service-history';
+import {
+    bookingHireState,
+    sortHireEngagements,
+    type ActiveHireState,
+    type HireState,
+} from '@/lib/hire-overview';
 import { AdminBookingDetailHost } from '@/components/bookings/AdminBookingDetailHost';
 import { SearchSelect, type SearchSelectOption } from '@/components/SearchSelect';
 import { AdminNoteField } from '@/components/AdminNoteField';
@@ -70,6 +77,7 @@ interface CustomerBookingRow {
     bookingDate: string;
     providerId: string;
     providerName: string;
+    hireStage?: string | null;
     handymanId?: string | null;
     handymanName?: string | null;
     providerMySelf?: boolean;
@@ -156,6 +164,38 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
     const [docsOpenId, setDocsOpenId] = useState<string | null>(null);
     const [clearanceOpenId, setClearanceOpenId] = useState<string | null>(null);
     const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
+
+    const currentHire = useMemo(() => {
+        const engagements: Array<{
+            bookingId: string;
+            providerId: string | null;
+            providerName: string;
+            serviceName: string;
+            state: ActiveHireState;
+            date: string | null;
+        }> = [];
+        for (const item of items) {
+            const state = bookingHireState({
+                id: item.id,
+                status: item.status,
+                hireStage: item.hireStage,
+            });
+            if (!state || state === 'completed') continue;
+            engagements.push({
+                bookingId: item.id,
+                providerId: item.providerId || null,
+                providerName: item.providerName?.trim() || '',
+                serviceName: item.serviceName?.trim() || 'Service',
+                state,
+                date: item.bookingDate || item.createdAt || null,
+            });
+        }
+        sortHireEngagements(engagements);
+        return {
+            state: (engagements[0]?.state ?? 'available') as HireState,
+            engagements,
+        };
+    }, [items]);
 
     const loadHistory = useCallback(async () => {
         setLoading(true);
@@ -846,6 +886,42 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                 </div>
             </div>
 
+            {!loading && !error ? (
+                <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm shadow-sm">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                        Current hire
+                    </span>
+                    <HireStateBadge state={currentHire.state} />
+                    {currentHire.engagements[0] ? (
+                        <span className="min-w-0 text-xs text-gray-600">
+                            {currentHire.engagements[0].providerId &&
+                            currentHire.engagements[0].providerName ? (
+                                <Link
+                                    href={`/admin/providers/${currentHire.engagements[0].providerId}`}
+                                    className="font-medium text-indigo-600 hover:text-indigo-800"
+                                >
+                                    {currentHire.engagements[0].providerName}
+                                </Link>
+                            ) : currentHire.engagements[0].providerName ? (
+                                <span className="font-medium">
+                                    {currentHire.engagements[0].providerName}
+                                </span>
+                            ) : null}
+                            {currentHire.engagements[0].providerName ? ' · ' : null}
+                            {currentHire.engagements[0].serviceName}
+                            {currentHire.engagements.length > 1
+                                ? ` · +${currentHire.engagements.length - 1} more current`
+                                : ''}
+                        </span>
+                    ) : stats?.completedCount ? (
+                        <span className="text-xs text-gray-600">
+                            {stats.completedCount} completed job
+                            {stats.completedCount === 1 ? '' : 's'}
+                        </span>
+                    ) : null}
+                </div>
+            ) : null}
+
             <p className="mb-4 text-[14px] leading-relaxed text-gray-600">
                 <span className="font-semibold text-gray-900">{stats?.bookingCount ?? (loading ? '…' : 0)}</span> bookings
                 {' · '}
@@ -1181,8 +1257,16 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                             </button>
                                         </td>
                                         <td className="px-3 py-2.5">
-                                            <AdminStatusBadge tone={getBookingJobStatusTone(item.status)}>
-                                                {formatBookingJobStatusLabel(item.status)}
+                                            <AdminStatusBadge
+                                                tone={getBookingJobStatusTone(
+                                                    item.status,
+                                                    item.hireStage
+                                                )}
+                                            >
+                                                {formatBookingJobStatusLabel(
+                                                    item.status,
+                                                    item.hireStage
+                                                )}
                                             </AdminStatusBadge>
                                         </td>
                                         <td className="px-3 py-2.5">

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeHires, summarizeServices } from '@/lib/provider-overview';
+import {
+    HIRE_STATE_DESCRIPTIONS,
+    HIRE_STATE_LABELS,
+    summarizeHires,
+    summarizeServices,
+} from '@/lib/provider-overview';
 
 describe('summarizeHires', () => {
     const row = (id: string, status: string, hireStage?: string) => ({ id, providerId: 'p', status, hireStage });
@@ -25,6 +30,24 @@ describe('summarizeHires', () => {
     it('recognises legacy booking status names', () => {
         const { p } = summarizeHires([row('1', 'on_going'), row('2', 'hold')]);
         expect(p.engagements.map((e) => e.state)).toEqual(['trial', 'on_job']);
+    });
+
+    it('uses pending hire stages for dedicated hired and awaiting states', () => {
+        const { p } = summarizeHires([
+            row('1', 'pending', 'hired'),
+            row('2', 'pending', 'upcoming'),
+        ]);
+        expect(p.state).toBe('hired');
+        expect(p.engagements.map((e) => e.state)).toEqual(['hired', 'requested']);
+    });
+});
+
+describe('hire state labels', () => {
+    it('keeps Hired distinct from On a job', () => {
+        expect(HIRE_STATE_LABELS.hired).toBe('Hired');
+        expect(HIRE_STATE_LABELS.on_job).toBe('On a job');
+        expect(HIRE_STATE_DESCRIPTIONS.hired).toMatch(/hire pipeline/i);
+        expect(HIRE_STATE_DESCRIPTIONS.on_job).toMatch(/not been marked Hired/i);
     });
 });
 

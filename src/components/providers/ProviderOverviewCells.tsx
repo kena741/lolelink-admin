@@ -1,19 +1,6 @@
 import Link from 'next/link';
-import { cn } from '@/lib/utils';
-import {
-    HIRE_STATE_LABELS,
-    type HireState,
-    type HireSummary,
-    type ServiceSummary,
-} from '@/lib/provider-overview';
-
-const STATE_STYLES: Record<HireState, string> = {
-    hired: 'bg-emerald-100 text-emerald-900',
-    trial: 'bg-amber-100 text-amber-900',
-    on_job: 'bg-sky-100 text-sky-900',
-    requested: 'bg-violet-100 text-violet-900',
-    available: 'bg-muted text-muted-foreground',
-};
+import { HireStateBadge } from '@/components/HireStateBadge';
+import type { HireSummary, ServiceSummary } from '@/lib/provider-overview';
 
 /** `summary` is undefined while loading or after a failed load, so nobody is shown as free by mistake. */
 export function ProviderHireInfo({ summary }: { summary?: HireSummary }) {
@@ -21,9 +8,7 @@ export function ProviderHireInfo({ summary }: { summary?: HireSummary }) {
     const [first, ...rest] = summary.engagements;
     return (
         <div className="flex min-w-0 flex-col items-start gap-1">
-            <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', STATE_STYLES[summary.state])}>
-                {HIRE_STATE_LABELS[summary.state]}
-            </span>
+            <HireStateBadge state={summary.state} />
             {first ? (
                 <div className="min-w-0 max-w-full text-xs">
                     {first.customerId ? (
