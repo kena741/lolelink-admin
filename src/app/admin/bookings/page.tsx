@@ -15,7 +15,7 @@ import {
 import { AdminFilterSelect } from "@/components/admin/AdminFilterSelect";
 import { AdminListPagination } from "@/components/admin/AdminListPagination";
 import type { BookedService } from "@/features/bookedService/bookedServiceSlice";
-import { CreateBookingModal } from "./CreateBookingModal";
+import { CreateBookingModal, type CreateBookingPrefill } from "./CreateBookingModal";
 import { BookingDetailModal } from "./BookingDetailModal";
 import { BookingsTable } from "./BookingsTable";
 import { BookingsKanban } from "./BookingsKanban";
@@ -330,6 +330,7 @@ const BookingsPage = () => {
     const [open, setOpen] = useState(false);
     const [view, setView] = useState<'list' | 'kanban'>('list');
     const [createOpen, setCreateOpen] = useState(false);
+    const [createPrefill, setCreatePrefill] = useState<CreateBookingPrefill | null>(null);
     const [query, setQuery] = useState("");
     const [jobStatusFilter, setJobStatusFilter] = useState("all");
     const [paymentMethodFilter, setPaymentMethodFilter] = useState("all");
@@ -1034,15 +1035,16 @@ const BookingsPage = () => {
                         {view === 'kanban' ? (
                             <BookingsKanban
                                 bookings={filtered}
-                                loading={loading}
-                                deletingId={deletingId}
-                                canWriteBookings={canWriteBookings}
-                                isLocalhost={isLocalhost}
-                                onOpenDetail={(id) => onOpenDetail(id)}
-                                onOpenIssues={(id) => onOpenDetail(id, { focusIssues: true })}
-                                onDelete={(id) => void handleDeleteBooking(id)}
-                                onDebug={setDebugBookingId}
-                                onSaveFollowUp={canWriteBookings ? handleSaveFollowUp : undefined}
+                                query={query}
+                                canWrite={canWriteBookings}
+                                onOpenBooking={(id) => onOpenDetail(id)}
+                                onCreateFromLooking={(job) => {
+                                    setCreatePrefill({
+                                        customerId: job.customerId ?? undefined,
+                                        description: job.description || job.title || undefined,
+                                    });
+                                    setCreateOpen(true);
+                                }}
                                 onRefresh={onRefresh}
                             />
                         ) : (
@@ -1108,7 +1110,11 @@ const BookingsPage = () => {
                 {canWriteBookings && (
                 <CreateBookingModal
                     open={createOpen}
-                    onClose={() => setCreateOpen(false)}
+                    prefill={createPrefill}
+                    onClose={() => {
+                        setCreateOpen(false);
+                        setCreatePrefill(null);
+                    }}
                     onCreated={() => reloadBookings()}
                 />
                 )}

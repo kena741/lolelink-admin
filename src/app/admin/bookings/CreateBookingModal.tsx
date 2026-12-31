@@ -192,6 +192,7 @@ function DebugJsonBlock({ title, value }: { title: string; value: unknown }) {
 }
 
 interface CreateBookingModalProps {
+    prefill?: CreateBookingPrefill | null;
     open: boolean;
     onClose: () => void;
     onCreated: () => void;
@@ -269,7 +270,12 @@ function isCouponSelectable(coupon: Coupon): boolean {
     return Boolean(coupon.code);
 }
 
-export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingModalProps) {
+export interface CreateBookingPrefill {
+    customerId?: string;
+    description?: string;
+}
+
+export function CreateBookingModal({ open, onClose, onCreated, prefill }: CreateBookingModalProps) {
     const dispatch = useAppDispatch();
     const isLocalhost = useIsLocalhost();
     const { customers, loading: customersLoading } = useAppSelector((state) => state.customer);
@@ -405,6 +411,12 @@ export function CreateBookingModal({ open, onClose, onCreated }: CreateBookingMo
         now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
         setBookingDate(now.toISOString().slice(0, 16));
     }, [open]);
+
+    useEffect(() => {
+        if (!open || !prefill) return;
+        setCustomerId(prefill.customerId ?? '');
+        setDescription((prefill.description ?? '').slice(0, BOOKING_FIELD_LIMITS.descriptionMax));
+    }, [open, prefill]);
 
     const allServices = useMemo(
         () => (allServicesRaw as BookingServiceRow[]).filter((service) => Boolean(service.id)),
