@@ -569,7 +569,19 @@ const ProvidersPage = () => {
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [query, archiveVisibility, activationFilter, servicesFilter, accountFilter, tierFilter, hireFilter, categoryFilter, subCategoryFilter]);
+    }, [
+        query,
+        archiveVisibility,
+        activationFilter,
+        servicesFilter,
+        accountFilter,
+        tierFilter,
+        signupSourceFilter,
+        providerTypeFilter,
+        hireFilter,
+        categoryFilter,
+        subCategoryFilter,
+    ]);
 
     useEffect(() => {
         if (!searchHydrated.current) {
@@ -957,69 +969,94 @@ const ProvidersPage = () => {
                                                 { value: "none", label: "None" },
                                             ]}
                                         />
+                                        <div className="flex min-w-0 flex-col gap-1.5">
+                                            <span className="text-[11px] font-medium text-muted-foreground">
+                                                Category
+                                            </span>
+                                            <AdminDropdownSelect
+                                                aria-label="Category"
+                                                value={categoryFilter}
+                                                disabled={!canReadServices}
+                                                onChange={(value) => {
+                                                    setCategoryFilter(value);
+                                                    setSubCategoryFilter("");
+                                                }}
+                                                options={[
+                                                    { value: "", label: "All categories" },
+                                                    ...categoryOptions.map((c) => ({
+                                                        value: c.name,
+                                                        label: c.name,
+                                                    })),
+                                                ]}
+                                                triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
+                                            />
+                                        </div>
+                                        <div className="flex min-w-0 flex-col gap-1.5">
+                                            <span className="text-[11px] font-medium text-muted-foreground">
+                                                Subcategory
+                                            </span>
+                                            <AdminDropdownSelect
+                                                aria-label="Subcategory"
+                                                value={subCategoryFilter}
+                                                disabled={!categoryFilter}
+                                                onChange={setSubCategoryFilter}
+                                                options={[
+                                                    { value: "", label: "All subcategories" },
+                                                    ...(categoryOptions
+                                                        .find((c) => c.name === categoryFilter)
+                                                        ?.subs.map((sub) => ({
+                                                            value: sub,
+                                                            label: sub,
+                                                        })) ?? []),
+                                                ]}
+                                                triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
+                                            />
+                                        </div>
+                                </div>
+
+                                <div className="mt-4 flex min-w-0 flex-col gap-1.5 border-t border-border pt-4">
+                                    <span className="text-[11px] font-medium text-muted-foreground">
+                                        Hire status
+                                    </span>
+                                    <div
+                                        className="flex flex-wrap gap-1.5"
+                                        role="radiogroup"
+                                        aria-label="Hire status"
+                                    >
+                                        {(["all", ...HIRE_STATES] as const).map((state) => (
+                                            <button
+                                                key={state}
+                                                type="button"
+                                                role="radio"
+                                                aria-checked={hireFilter === state}
+                                                disabled={!hires}
+                                                onClick={() => setHireFilter(state)}
+                                                className={cn(
+                                                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:opacity-50",
+                                                    hireFilter === state
+                                                        ? "border-primary bg-primary text-primary-foreground"
+                                                        : "border-border bg-card text-foreground hover:bg-muted"
+                                                )}
+                                            >
+                                                {state === "all"
+                                                    ? "All"
+                                                    : HIRE_STATE_LABELS[state]}
+                                                <span className="tabular-nums opacity-70">
+                                                    {state === "all"
+                                                        ? searched.length
+                                                        : hires
+                                                          ? searched.filter(
+                                                                (p) =>
+                                                                    hireOf(p.id)?.state === state
+                                                            ).length
+                                                          : "…"}
+                                                </span>
+                                            </button>
+                                        ))}
+                                    </div>
                                 </div>
                             </div>
                             ) : null}
-                        </div>
-
-                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Hire status">
-                                {(["all", ...HIRE_STATES] as const).map((state) => (
-                                    <button
-                                        key={state}
-                                        type="button"
-                                        role="radio"
-                                        aria-checked={hireFilter === state}
-                                        disabled={!hires}
-                                        onClick={() => setHireFilter(state)}
-                                        className={cn(
-                                            "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:opacity-50",
-                                            hireFilter === state
-                                                ? "border-primary bg-primary text-primary-foreground"
-                                                : "border-border bg-card text-foreground hover:bg-muted"
-                                        )}
-                                    >
-                                        {state === "all" ? "All" : HIRE_STATE_LABELS[state]}
-                                        <span className="tabular-nums opacity-70">
-                                            {state === "all"
-                                                ? searched.length
-                                                : hires
-                                                  ? searched.filter((p) => hireOf(p.id)?.state === state).length
-                                                  : "…"}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                                <AdminDropdownSelect
-                                    aria-label="Category"
-                                    value={categoryFilter}
-                                    onChange={(value) => {
-                                        setCategoryFilter(value);
-                                        setSubCategoryFilter("");
-                                    }}
-                                    options={[
-                                        { value: "", label: "All categories" },
-                                        ...categoryOptions.map((c) => ({ value: c.name, label: c.name })),
-                                    ]}
-                                    className="w-44"
-                                    triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
-                                />
-                                <AdminDropdownSelect
-                                    aria-label="Subcategory"
-                                    value={subCategoryFilter}
-                                    disabled={!categoryFilter}
-                                    onChange={setSubCategoryFilter}
-                                    options={[
-                                        { value: "", label: "All subcategories" },
-                                        ...(categoryOptions
-                                            .find((c) => c.name === categoryFilter)
-                                            ?.subs.map((sub) => ({ value: sub, label: sub })) ?? []),
-                                    ]}
-                                    className="w-44"
-                                    triggerClassName="h-9 bg-card text-xs font-medium shadow-none"
-                                />
-                            </div>
                         </div>
 
                         {overviewError && (

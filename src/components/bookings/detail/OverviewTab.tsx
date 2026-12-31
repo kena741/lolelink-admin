@@ -153,11 +153,15 @@ export function OverviewTab({
                                 canEditStatus ? (
                                     <JobStatusDropdown
                                         status={booking.status}
+                                        hireStage={booking.hire_stage}
                                         updating={updatingStatus}
                                         onChange={onChangeStatus}
                                     />
                                 ) : (
-                                    <JobStatusBadge status={booking.status} />
+                                    <JobStatusBadge
+                                        status={booking.status}
+                                        hireStage={booking.hire_stage}
+                                    />
                                 )
                             }
                         />

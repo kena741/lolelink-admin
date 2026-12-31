@@ -39,10 +39,16 @@ export function paymentAmountsFromBooking(booking: BookedService) {
     };
 }
 
-export function JobStatusBadge({ status }: { status?: string }) {
+export function JobStatusBadge({
+    status,
+    hireStage,
+}: {
+    status?: string;
+    hireStage?: string | null;
+}) {
     return (
-        <AdminStatusBadge tone={getBookingJobStatusTone(status)}>
-            {formatBookingJobStatusLabel(status)}
+        <AdminStatusBadge tone={getBookingJobStatusTone(status, hireStage)}>
+            {formatBookingJobStatusLabel(status, hireStage)}
         </AdminStatusBadge>
     );
 }

@@ -28,7 +28,7 @@ import {
     resolveBookingServiceName,
 } from "@/lib/booking-display";
 import type { BookedServiceStatus } from "@/lib/booking-status";
-import { BOOKING_PAYMENT_STATUS } from "@/lib/booking-status";
+import { BOOKING_PAYMENT_STATUS, isAwaitingProviderBooking } from "@/lib/booking-status";
 import { cn } from "@/lib/utils";
 import { markAdminListFetched, shouldRefetchAdminList } from "@/lib/admin-list-cache";
 
@@ -661,7 +661,13 @@ const BookingsPage = () => {
             const paymentMethod = (b.paymentType ?? "").toLowerCase();
             const shortId = formatBookingShortId(b.id).toLowerCase();
 
-            if (jobStatusFilter !== "all" && status !== jobStatusFilter) return false;
+            if (jobStatusFilter !== "all") {
+                if (jobStatusFilter === "pending") {
+                    if (!isAwaitingProviderBooking(b)) return false;
+                } else if (status !== jobStatusFilter) {
+                    return false;
+                }
+            }
             if (paymentMethodFilter !== "all" && paymentMethod !== paymentMethodFilter) return false;
             if (flaggedOnly && getBookingAnomalies(bookingRecord).length === 0) return false;
             if (unpaidOnly && !isUnpaidBooking(b)) return false;
@@ -693,7 +699,7 @@ const BookingsPage = () => {
 
         for (const booking of items) {
             if (!showArchived && booking.is_archived === true) continue;
-            if ((booking.status ?? '').toLowerCase() === 'pending') awaiting += 1;
+            if (isAwaitingProviderBooking(booking)) awaiting += 1;
             if (getBookingAnomalies(booking as unknown as Record<string, unknown>).length > 0) {
                 withIssues += 1;
             }

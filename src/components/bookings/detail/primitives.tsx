@@ -168,17 +168,19 @@ export function PersonBlock({
 
 export function JobStatusDropdown({
     status,
+    hireStage,
     disabled,
     updating,
     onChange,
 }: {
     status?: string;
+    hireStage?: string | null;
     disabled?: boolean;
     updating?: boolean;
     onChange: (status: BookedServiceStatus) => void;
 }) {
     const current = status ?? 'pending';
-    const toneClass = getAdminStatusToneClasses(getBookingJobStatusTone(current));
+    const toneClass = getAdminStatusToneClasses(getBookingJobStatusTone(current, hireStage));
 
     return (
         <DropdownMenu>
@@ -194,7 +196,7 @@ export function JobStatusDropdown({
                     aria-label="Change job status"
                 >
                     {updating ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
-                    {formatBookingJobStatusLabel(current)}
+                    {formatBookingJobStatusLabel(current, hireStage)}
                     <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
                 </button>
             </DropdownMenuTrigger>
@@ -215,7 +217,9 @@ export function JobStatusDropdown({
                                     getAdminStatusToneClasses(getBookingJobStatusTone(option.value))
                                 )}
                             >
-                                {option.label}
+                                {option.value === current
+                                    ? formatBookingJobStatusLabel(option.value, hireStage)
+                                    : option.label}
                             </span>
                             {selected ? <Check className="h-4 w-4 shrink-0 text-foreground" aria-hidden /> : null}
                         </DropdownMenuItem>

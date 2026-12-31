@@ -44,10 +44,16 @@ import {
     resolveBookingPaymentSettlement,
 } from '@/lib/booking-payment-progress';
 
-function JobStatusBadge({ status }: { status?: string }) {
+function JobStatusBadge({
+    status,
+    hireStage,
+}: {
+    status?: string;
+    hireStage?: string | null;
+}) {
     return (
-        <AdminStatusBadge tone={getBookingJobStatusTone(status)}>
-            {formatBookingJobStatusLabel(status)}
+        <AdminStatusBadge tone={getBookingJobStatusTone(status, hireStage)}>
+            {formatBookingJobStatusLabel(status, hireStage)}
         </AdminStatusBadge>
     );
 }
@@ -370,7 +376,10 @@ export function BookingsTable({
                                         <PaymentMethodBadge paymentType={booking.paymentType} />
                                     </td>
                                     <td className="px-3 py-3 align-middle">
-                                        <JobStatusBadge status={booking.status} />
+                                        <JobStatusBadge
+                                            status={booking.status}
+                                            hireStage={booking.hire_stage}
+                                        />
                                     </td>
                                     <td className="px-3 py-3 align-middle">
                                         <PaymentStatusBadge

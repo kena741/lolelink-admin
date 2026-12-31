@@ -77,12 +77,40 @@ const BOOKING_PAYMENT_STATUS_LABELS: Record<BookingPaymentStatus, string> = {
     payment_cancelled: 'Cancelled',
 };
 
-export function formatBookingJobStatusLabel(status: string | null | undefined): string {
+function normalizeHireStage(hireStage: string | null | undefined): string {
+    return (hireStage ?? '').trim().toLowerCase();
+}
+
+/**
+ * A booking still on the initial `pending` job status shouldn't read "Awaiting provider"
+ * once ops has moved it into testing or hired on the hire pipeline.
+ */
+export function formatBookingJobStatusLabel(
+    status: string | null | undefined,
+    hireStage?: string | null
+): string {
     if (!status) return 'Unknown';
+    if (status === 'pending') {
+        const stage = normalizeHireStage(hireStage);
+        if (stage === 'hired') return 'Hired';
+        if (stage === 'testing') return 'Testing';
+        if (stage === 'cancelled') return 'Cancelled';
+    }
     if (status in BOOKING_JOB_STATUS_LABELS) {
         return BOOKING_JOB_STATUS_LABELS[status as BookedServiceStatus];
     }
     return status.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+/** True only while a pending booking is still waiting on a provider (not testing/hired/cancelled). */
+export function isAwaitingProviderBooking(booking: {
+    status?: string | null;
+    hire_stage?: string | null;
+    hireStage?: string | null;
+}): boolean {
+    if ((booking.status ?? '').trim().toLowerCase() !== 'pending') return false;
+    const stage = normalizeHireStage(booking.hire_stage ?? booking.hireStage);
+    return stage === '' || stage === 'upcoming';
 }
 
 export function formatBookingPaymentStatusLabel(

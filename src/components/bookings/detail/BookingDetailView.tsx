@@ -295,7 +295,7 @@ export function BookingDetailView({
                 </span>
             ) : null}
             <PaymentStatusBadge booking={booking} />
-            <JobStatusBadge status={booking.status} />
+            <JobStatusBadge status={booking.status} hireStage={booking.hire_stage} />
         </div>
     ) : null;
 

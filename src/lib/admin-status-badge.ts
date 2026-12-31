@@ -31,7 +31,13 @@ export function getAdminStatusToneClasses(tone: AdminStatusTone): string {
     return adminStatusToneClasses[tone];
 }
 
-export function getBookingJobStatusTone(status?: string): AdminStatusTone {
+export function getBookingJobStatusTone(status?: string, hireStage?: string | null): AdminStatusTone {
+    if ((status ?? 'pending') === 'pending') {
+        const stage = (hireStage ?? '').trim().toLowerCase();
+        if (stage === 'hired') return 'success';
+        if (stage === 'testing') return 'info';
+        if (stage === 'cancelled') return 'neutral';
+    }
     switch (status ?? 'pending') {
         case 'pending':
             return 'pending';
