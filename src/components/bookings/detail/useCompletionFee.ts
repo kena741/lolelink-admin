@@ -8,7 +8,10 @@ import {
     computePercentCommissionFee,
     suggestBookingCommission,
 } from '@/lib/booking-admin-commission';
-import { computeProviderPayoutWithPercent } from '@/lib/booking-completion-payout';
+import {
+    commissionPercentForFixedAmount,
+    computeProviderPayoutWithPercent,
+} from '@/lib/booking-completion-payout';
 import { isRecurringBooking } from '@/lib/recurring-payments';
 
 export type CompletionCommissionPreset = '10' | '7' | 'custom';
@@ -83,7 +86,10 @@ export function useCompletionFee(booking: BookedService | null, providerSalary: 
     const completionOptions = bookingIsRecurring
         ? {
               applyCommission: resolvedRecurringCommissionAmount > 0,
-              commissionAmount: resolvedRecurringCommissionAmount,
+              commissionPercent: commissionPercentForFixedAmount(
+                  resolvedRecurringCommissionAmount,
+                  completePayoutPreview?.gross ?? 0
+              ),
           }
         : {
               applyCommission: resolvedCompletionCommissionPercent > 0,

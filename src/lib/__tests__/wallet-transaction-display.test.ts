@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    normalizeWalletHistoryItem,
     parseWalletTransactionEvent,
     resolveWalletPaymentDisplayLabel,
 } from '@/lib/wallet-transaction-display';
@@ -34,6 +35,29 @@ describe('parseWalletTransactionEvent', () => {
                 type: 'provider',
             })
         ).toBe('decline_fee');
+    });
+});
+
+describe('normalizeWalletHistoryItem', () => {
+    it('derives event badge fields from raw staging wallet rows', () => {
+        const item = normalizeWalletHistoryItem({
+            id: 'w1',
+            amount: 450,
+            createdDate: '2026-12-01T10:00:00Z',
+            isCredit: true,
+            note: 'Order #c9aedf completed (payout after admin commission)',
+            paymentType: 'chapa',
+            transactionId: 'b1',
+            type: 'provider',
+        });
+        expect(item).toMatchObject({
+            amount: '450.00',
+            isCredit: true,
+            walletEvent: 'booking_payout',
+            walletEventLabel: 'Booking payout',
+            bookingServiceName: '',
+            bookingProviderName: '',
+        });
     });
 });
 

@@ -49,6 +49,77 @@ export interface ServiceHistoryStats {
     completedRevenue: number;
     firstBookingAt: string | null;
     lastBookingAt: string | null;
+    /** Staging sends repeat customer rate as a percent (0-100). */
+    repeatCustomerRate?: number;
+}
+
+export interface ServiceHistoryRepeatCustomerRow {
+    customerId: string;
+    customerName: string;
+    hireCount: number;
+    completedCount?: number;
+    bookingCount?: number;
+    totalSpent?: number;
+    firstBookingAt?: string;
+    lastBookingAt?: string;
+}
+
+function asNumber(value: unknown): number {
+    const parsed = Number(value ?? 0);
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Accepts staging `{totalBookings, completedBookings, totalEarnings, repeatCustomerRate}` and legacy keys. */
+export function normalizeServiceHistoryStats(
+    raw: Record<string, unknown> | null | undefined
+): ServiceHistoryStats | null {
+    if (!raw) return null;
+    const completedCount = asNumber(raw.completedBookings ?? raw.completedCount);
+    const activeCount = asNumber(raw.activeBookings ?? raw.activeCount);
+    return {
+        bookingCount: asNumber(raw.totalBookings ?? raw.bookingCount),
+        completedCount,
+        rejectedCount: asNumber(raw.rejectedCount),
+        activeCount,
+        uniqueCustomers: asNumber(raw.uniqueCustomers),
+        hiredBeforeCustomers: asNumber(raw.hiredBeforeCustomers),
+        hiredBeforeBookings: asNumber(raw.hiredBeforeBookings),
+        completedRevenue: asNumber(raw.totalEarnings ?? raw.completedRevenue),
+        firstBookingAt: typeof raw.firstBookingAt === 'string' ? raw.firstBookingAt : null,
+        lastBookingAt: typeof raw.lastBookingAt === 'string' ? raw.lastBookingAt : null,
+        repeatCustomerRate:
+            raw.repeatCustomerRate != null ? asNumber(raw.repeatCustomerRate) : undefined,
+    };
+}
+
+/** Accepts staging `{customerId, customerName, hireCount}` and legacy repeat-customer rows. */
+export function normalizeRepeatCustomers(raw: unknown): ServiceHistoryRepeatCustomerRow[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+        .map((value): ServiceHistoryRepeatCustomerRow | null => {
+            if (!value || typeof value !== 'object') return null;
+            const row = value as Record<string, unknown>;
+            const customerId = typeof row.customerId === 'string' ? row.customerId : '';
+            if (!customerId) return null;
+            const completedCount = row.completedCount != null ? asNumber(row.completedCount) : undefined;
+            const bookingCount = row.bookingCount != null ? asNumber(row.bookingCount) : undefined;
+            return {
+                customerId,
+                customerName:
+                    typeof row.customerName === 'string' && row.customerName.trim()
+                        ? row.customerName
+                        : 'Customer',
+                hireCount: row.hireCount != null
+                    ? asNumber(row.hireCount)
+                    : completedCount ?? bookingCount ?? 0,
+                completedCount,
+                bookingCount,
+                totalSpent: row.totalSpent != null ? asNumber(row.totalSpent) : undefined,
+                firstBookingAt: typeof row.firstBookingAt === 'string' ? row.firstBookingAt : undefined,
+                lastBookingAt: typeof row.lastBookingAt === 'string' ? row.lastBookingAt : undefined,
+            };
+        })
+        .filter((row): row is ServiceHistoryRepeatCustomerRow => row !== null);
 }
 
 const COMPLETED = 'completed';

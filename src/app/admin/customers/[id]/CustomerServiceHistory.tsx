@@ -8,12 +8,7 @@ import { BookingClearancePanel } from '@/components/bookings/BookingClearancePan
 import { ClearancePlanFields } from '@/components/bookings/ClearancePlanFields';
 import { BookingCommissionField } from '@/components/bookings/BookingCommissionField';
 import { BookingHistoryDocsPanel } from '@/components/bookings/BookingHistoryDocsPanel';
-import type {
-    ClearanceMeta,
-    PaymentPlan,
-    RecurringClearanceSuggestion,
-} from '@/lib/booking-admin-commission';
-import type { BookingDocumentSummary } from '@/lib/booking-document-types';
+import type { PaymentPlan } from '@/lib/booking-admin-commission';
 import {
     CheckCircle2,
     ExternalLink,
@@ -36,6 +31,10 @@ import {
     formatBookingPaymentStatusLabel,
 } from '@/lib/booking-status';
 import type { ServiceHistoryStats } from '@/lib/provider-service-history';
+import {
+    normalizeCustomerServiceHistory,
+    type CustomerHistoryItem,
+} from '@/lib/customer-service-history';
 import {
     bookingHireState,
     sortHireEngagements,
@@ -63,42 +62,7 @@ import { normalizeLocalEthiopianPhone } from '@/lib/customer-phone-login';
 import { isRecurringPricingType } from '@/lib/recurring-payments';
 import { cn } from '@/lib/utils';
 
-interface CustomerBookingRow {
-    id: string;
-    serviceName: string;
-    status: string;
-    paymentStatus: string;
-    paymentCompleted: boolean;
-    totalAmount?: string | number | null;
-    subTotal?: string | number | null;
-    price?: string | number | null;
-    amount: string;
-    createdAt: string;
-    bookingDate: string;
-    providerId: string;
-    providerName: string;
-    hireStage?: string | null;
-    handymanId?: string | null;
-    handymanName?: string | null;
-    providerMySelf?: boolean;
-    hiredBefore: boolean;
-    priorCompletedCount: number;
-    isPastHire?: boolean;
-    note?: string;
-    followUp?: string;
-    adminCommission?: number | null;
-    suggestedCommission?: number;
-    prePayment?: boolean;
-    prePaymentPercent?: number | null;
-    prePaymentExtraChargePayment?: boolean;
-    bookingDocuments?: BookingDocumentSummary[];
-    documentsPresent?: string[];
-    documentsMissing?: string[];
-    fromEreft?: boolean;
-    companyName?: string | null;
-    clearanceMeta?: ClearanceMeta | null;
-    clearanceSuggestion?: RecurringClearanceSuggestion | null;
-}
+type CustomerBookingRow = CustomerHistoryItem;
 
 function providerPhone(provider: Provider): string {
     return (provider.phoneNumber ?? provider.phone ?? '').trim();
@@ -202,28 +166,17 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
         setError(null);
         try {
             const response = await adminFetch(`/api/admin/customers/${customerId}/bookings`);
-            const raw = (await response.json()) as
-                | CustomerBookingRow[]
-                | {
-                      data?: CustomerBookingRow[];
-                      stats?: ServiceHistoryStats;
-                      repeatProviders?: RepeatProviderRow[];
-                      error?: string;
-                      detail?: string;
-                  };
+            const raw = (await response.json()) as unknown;
             if (!response.ok) {
-                const errObj = Array.isArray(raw) ? null : raw;
-                throw new Error(errObj?.error || errObj?.detail || 'Failed to load service history');
+                const errObj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+                throw new Error(
+                    String(errObj?.error || errObj?.detail || 'Failed to load service history')
+                );
             }
-            if (Array.isArray(raw)) {
-                setItems(raw);
-                setStats(null);
-                setRepeatProviders([]);
-            } else {
-                setItems(raw.data ?? []);
-                setStats(raw.stats ?? null);
-                setRepeatProviders(raw.repeatProviders ?? []);
-            }
+            const normalized = normalizeCustomerServiceHistory(raw);
+            setItems(normalized.items);
+            setStats(normalized.stats);
+            setRepeatProviders(normalized.repeatProviders);
         } catch (loadError: unknown) {
             setError(loadError instanceof Error ? loadError.message : 'Failed to load service history');
             setItems([]);
@@ -1195,7 +1148,7 @@ export function CustomerServiceHistory({ customerId }: CustomerServiceHistoryPro
                                                 </Link>
                                             ) : (
                                                 <span className="text-sm text-gray-500">
-                                                    {item.providerName || 'Provider'}
+                                                    {item.providerName || '—'}
                                                 </span>
                                             )}
                                         </td>

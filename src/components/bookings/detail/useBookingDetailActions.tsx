@@ -186,7 +186,6 @@ export function useBookingDetailActions({
             options?: {
                 applyCommission?: boolean;
                 commissionPercent?: number;
-                commissionAmount?: number;
             }
         ) => {
             setUpdatingStatus(true);
@@ -197,7 +196,6 @@ export function useBookingDetailActions({
                         status,
                         applyCommission: options?.applyCommission,
                         commissionPercent: options?.commissionPercent,
-                        commissionAmount: options?.commissionAmount,
                     })
                 ).unwrap();
                 const payout = result.provider_payout;

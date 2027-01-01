@@ -65,6 +65,13 @@ export function bookingFeeBaseAmount(booking: {
     return bookingGrossAmount(booking);
 }
 
+export function commissionPercentForFixedAmount(amount: number, totalAmount: number): number {
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(totalAmount) || totalAmount <= 0) {
+        return 0;
+    }
+    return Math.min(100, Math.round((amount / totalAmount) * 10000) / 100);
+}
+
 export function computeProviderPayoutAmount(
     gross: number,
     commission: Pick<AdminCommissionConfig, 'value' | 'isFix' | 'active'>,

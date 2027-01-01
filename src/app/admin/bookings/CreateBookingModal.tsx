@@ -705,7 +705,6 @@ export function CreateBookingModal({ open, onClose, onCreated, prefill }: Create
             quantity,
             description: description.trim() || undefined,
             payment_path: path,
-            payment_mode: path,
             unit_price: resolveServiceUnitPrice(unitPriceInput) || undefined,
             bookingAddress: {
                 address: customerAddress.address.trim(),
@@ -946,7 +945,7 @@ export function CreateBookingModal({ open, onClose, onCreated, prefill }: Create
                     bookingDate: new Date(bookingDate).toISOString(),
                     quantity,
                     description: description.trim() || undefined,
-                    payment_mode: path,
+                    payment_path: path,
                     unit_price: resolveServiceUnitPrice(unitPriceInput),
                     bookingAddress: {
                         address: customerAddress.address.trim(),

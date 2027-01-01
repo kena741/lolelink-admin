@@ -88,7 +88,6 @@ export interface BookingDetailViewProps {
         options?: {
             applyCommission?: boolean;
             commissionPercent?: number;
-            commissionAmount?: number;
         }
     ) => Promise<void>;
     updatingStatus?: boolean;

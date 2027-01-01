@@ -48,6 +48,12 @@ import { AdminNoteField } from '@/components/AdminNoteField';
 import { RegisterCustomerAuthModal } from '@/components/RegisterCustomerAuthModal';
 import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 import { adminListHref } from '@/lib/admin-list-cache';
+import {
+    normalizeCustomerDetail,
+    normalizeCustomerStats,
+    type CustomerDetail,
+    type CustomerStats,
+} from '@/lib/customer-detail';
 import { AdminNotifyComposer } from '@/components/admin/AdminNotifyComposer';
 import {
     createAdminNotifyDraft,
@@ -61,38 +67,6 @@ interface CustomerNotifyStatus {
     smsRecipient?: string;
     reason?: string | null;
     debug?: { customerId?: string; phoneRow?: Record<string, unknown> | null };
-}
-
-interface CustomerDetail {
-    id: string;
-    first_name?: string | null;
-    last_name?: string | null;
-    user_name?: string | null;
-    email?: string | null;
-    gender?: string | null;
-    status?: string | null;
-    active?: boolean | null;
-    wallet_amount?: number | null;
-    created_at?: string | null;
-    updated_at?: string | null;
-    archived_at?: string | null;
-    user_id?: string | null;
-    login_type?: string | null;
-    profile_pic?: string | null;
-    promo_code?: string | null;
-    provider_id?: string | null;
-    default_address?: unknown;
-    customer_addresses?: unknown;
-    address?: string | null;
-    admin_note?: string | null;
-    signup_source?: string | null;
-}
-
-interface CustomerStats {
-    bookingCount: number;
-    totalSpent: number;
-    jobRequestCount: number;
-    lastBookingAt: string | null;
 }
 
 interface CustomerJobRequestRow {
@@ -188,17 +162,18 @@ export default function CustomerDetailPage() {
                 throw new Error(payload.error || 'Failed to load customer');
             }
             const nested = payload.data as { customer?: CustomerDetail; stats?: CustomerStats } | undefined;
-            const resolvedCustomer =
+            const rawCustomer =
                 payload.customer ??
                 nested?.customer ??
-                (payload.data && 'id' in payload.data ? (payload.data as CustomerDetail) : null);
-            const resolvedStats = payload.stats ?? nested?.stats ?? null;
+                (payload.data && 'id' in payload.data ? (payload.data as unknown as Record<string, unknown>) : null);
+            const resolvedCustomer = normalizeCustomerDetail(
+                rawCustomer as Record<string, unknown> | null
+            );
+            const resolvedStats = normalizeCustomerStats(
+                (payload.stats ?? nested?.stats ?? null) as Record<string, unknown> | null
+            );
             setCustomer(resolvedCustomer ?? null);
-            if (resolvedStats) {
-                setStats(resolvedStats);
-                return;
-            }
-            setStats(payload.stats ?? null);
+            setStats(resolvedStats);
         } catch (loadError: unknown) {
             setError(loadError instanceof Error ? loadError.message : 'Failed to load customer');
             setCustomer(null);

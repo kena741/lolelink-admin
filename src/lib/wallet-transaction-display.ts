@@ -102,6 +102,71 @@ export function parseWalletTransactionEvent(input: {
     return 'other';
 }
 
+export interface WalletHistoryRawItem {
+    id: string;
+    amount?: string | number | null;
+    createdDate?: string | null;
+    isCredit?: boolean | null;
+    note?: string | null;
+    paymentType?: string | null;
+    transactionId?: string | null;
+    type?: string | null;
+    userId?: string | null;
+    providerId?: string | null;
+    bookingServiceName?: string;
+    bookingProviderName?: string;
+    bookingCustomerName?: string;
+    bookingStatus?: string;
+}
+
+export interface WalletHistoryDisplayItem {
+    id: string;
+    createdDate: string;
+    amount: string;
+    isCredit: boolean;
+    note: string;
+    transactionId: string;
+    paymentType: string;
+    walletEvent: WalletTransactionEventId;
+    walletEventLabel: string;
+    bookingServiceName: string;
+    bookingProviderName: string;
+    bookingCustomerName: string;
+    bookingStatus: string;
+}
+
+/** Staging wallet rows have raw `type`/`paymentType`/`note`; derive the event badge and booking fields. */
+export function normalizeWalletHistoryItem(raw: WalletHistoryRawItem): WalletHistoryDisplayItem {
+    const parsedAmount = Number(raw.amount ?? 0);
+    const amount = Number.isFinite(parsedAmount) ? Math.abs(parsedAmount) : 0;
+    const isCredit = raw.isCredit === true;
+    const transactionId = typeof raw.transactionId === 'string' ? raw.transactionId.trim() : '';
+    const paymentType = raw.paymentType ?? '';
+    const note = raw.note ?? '';
+    const walletEvent = parseWalletTransactionEvent({
+        note,
+        isCredit: raw.isCredit,
+        type: raw.type,
+        paymentType,
+        transactionId,
+    });
+    return {
+        id: raw.id,
+        createdDate: raw.createdDate ?? '',
+        amount: amount.toFixed(2),
+        isCredit,
+        note,
+        transactionId,
+        paymentType,
+        walletEvent,
+        walletEventLabel: formatWalletTransactionEventLabel(walletEvent),
+        bookingServiceName: raw.bookingServiceName ?? '',
+        bookingProviderName: raw.bookingProviderName ?? '',
+        bookingCustomerName: raw.bookingCustomerName ?? '',
+        bookingStatus: raw.bookingStatus ?? '',
+    };
+}
+
 export function formatWalletTransactionEventLabel(eventId: WalletTransactionEventId): string {
     return EVENT_LABELS[eventId];
 }

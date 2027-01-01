@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     bookingGrossAmount,
+    commissionPercentForFixedAmount,
     completionPayoutNote,
     completionPayoutReversalNote,
     completionPayoutReversalTxId,
@@ -27,6 +28,13 @@ describe('booking-completion-payout', () => {
 
     it('supports fixed commission', () => {
         expect(computeProviderPayoutAmount(100, { value: 15, isFix: true })).toBe(85);
+    });
+
+    it('converts a fixed commission amount to the percent the status API accepts', () => {
+        expect(commissionPercentForFixedAmount(1000, 10000)).toBe(10);
+        expect(commissionPercentForFixedAmount(1500, 10000)).toBe(15);
+        expect(commissionPercentForFixedAmount(0, 10000)).toBe(0);
+        expect(commissionPercentForFixedAmount(1000, 0)).toBe(0);
     });
 
     it('can credit full service amount without commission', () => {

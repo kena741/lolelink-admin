@@ -5,8 +5,12 @@ import Link from 'next/link';
 import { ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { formatAdminDateTimeUtc } from '@/lib/admin-datetime';
 import { AdminStatusBadge } from '@/components/admin/data-table';
-import { getWalletTransactionEventTone } from '@/lib/wallet-transaction-display';
-import type { WalletTransactionEventId } from '@/lib/wallet-transaction-display';
+import {
+    getWalletTransactionEventTone,
+    normalizeWalletHistoryItem,
+    type WalletHistoryRawItem,
+    type WalletTransactionEventId,
+} from '@/lib/wallet-transaction-display';
 import { formatBookingShortId } from '@/lib/booking-display';
 import { adminFetch } from '@/lib/admin-api';
 
@@ -58,14 +62,14 @@ export function ProviderWalletHistory({ providerId, fallbackWalletAmount = 0 }: 
         try {
             const response = await adminFetch(`/api/admin/providers/${providerId}/wallet-transactions`);
             const payload = (await response.json()) as {
-                data?: ProviderWalletTransactionItem[];
+                data?: WalletHistoryRawItem[];
                 stats?: ProviderWalletStats;
                 error?: string;
             };
             if (!response.ok) {
                 throw new Error(payload.error || 'Failed to load wallet history');
             }
-            setItems(payload.data ?? []);
+            setItems((payload.data ?? []).map(normalizeWalletHistoryItem));
             setStats(payload.stats ?? null);
         } catch (loadError: unknown) {
             setError(loadError instanceof Error ? loadError.message : 'Failed to load wallet history');

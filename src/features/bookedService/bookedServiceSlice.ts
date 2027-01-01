@@ -242,7 +242,6 @@ export interface CreateBookingInput {
     quantity?: string;
     description?: string;
     payment_path?: PaymentPath;
-    payment_mode?: PaymentPath;
     bookingAddress?: BookingAddressInput;
     coupon_id?: number;
     coupon_code?: string;
@@ -503,13 +502,12 @@ export const updateBookingStatus = createAsyncThunk<
         status: BookedServiceStatus;
         applyCommission?: boolean;
         commissionPercent?: number;
-        commissionAmount?: number;
     },
     { rejectValue: string }
 >(
     'bookedService/updateBookingStatus',
     async (
-        { bookingId, status, applyCommission, commissionPercent, commissionAmount },
+        { bookingId, status, applyCommission, commissionPercent },
         { rejectWithValue }
     ) => {
         try {
@@ -522,7 +520,6 @@ export const updateBookingStatus = createAsyncThunk<
                         status,
                         applyCommission: applyCommission !== false,
                         commissionPercent: commissionPercent,
-                        commissionAmount: commissionAmount,
                     }),
                 }
             );

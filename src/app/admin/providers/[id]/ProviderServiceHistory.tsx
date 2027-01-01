@@ -27,9 +27,11 @@ import {
     formatBookingJobStatusLabel,
     formatBookingPaymentStatusLabel,
 } from '@/lib/booking-status';
-import type {
-    ServiceHistoryRepeatCustomer,
-    ServiceHistoryStats,
+import {
+    normalizeRepeatCustomers,
+    normalizeServiceHistoryStats,
+    type ServiceHistoryRepeatCustomerRow,
+    type ServiceHistoryStats,
 } from '@/lib/provider-service-history';
 import {
     ADMIN_UNPAID_SERVICE_TAG,
@@ -113,9 +115,7 @@ function providerPhone(provider: Provider): string {
     return (provider.phoneNumber ?? provider.phone ?? '').trim();
 }
 
-interface RepeatCustomerRow extends ServiceHistoryRepeatCustomer {
-    customerName: string;
-}
+type RepeatCustomerRow = ServiceHistoryRepeatCustomerRow;
 
 interface ProviderServiceHistoryProps {
     providerId: string;
@@ -195,16 +195,16 @@ export function ProviderServiceHistory({
             const response = await adminFetch(`/api/admin/providers/${providerId}/bookings`);
             const payload = (await response.json()) as {
                 data?: ProviderBookingRow[];
-                stats?: ServiceHistoryStats;
-                repeatCustomers?: RepeatCustomerRow[];
+                stats?: Record<string, unknown> | ServiceHistoryStats;
+                repeatCustomers?: unknown;
                 error?: string;
             };
             if (!response.ok) {
                 throw new Error(payload.error || 'Failed to load service history');
             }
             setItems(payload.data ?? []);
-            setStats(payload.stats ?? null);
-            setRepeatCustomers(payload.repeatCustomers ?? []);
+            setStats(normalizeServiceHistoryStats(payload.stats as Record<string, unknown> | null));
+            setRepeatCustomers(normalizeRepeatCustomers(payload.repeatCustomers));
         } catch (loadError: unknown) {
             setError(loadError instanceof Error ? loadError.message : 'Failed to load service history');
             setItems([]);
@@ -861,20 +861,18 @@ export function ProviderServiceHistory({
                 <span className="font-semibold text-gray-900">{stats?.bookingCount ?? (loading ? '…' : 0)}</span> bookings
                 {' · '}
                 <span className="font-semibold text-gray-900">{stats?.completedCount ?? (loading ? '…' : 0)}</span> completed
-                {' · '}
-                <span className="font-semibold text-gray-900">{stats?.activeCount ?? (loading ? '…' : 0)}</span> active
-                {' · '}
-                <span className="font-semibold text-gray-900">{stats?.uniqueCustomers ?? (loading ? '…' : 0)}</span> customers
-                {' · '}
-                <span className="font-semibold text-gray-900">
-                    {stats?.hiredBeforeCustomers ?? (loading ? '…' : 0)}
-                </span>{' '}
-                hired before ({stats?.hiredBeforeBookings ?? 0} repeats)
+                {typeof stats?.repeatCustomerRate === 'number' ? (
+                    <>
+                        {' · '}
+                        <span className="font-semibold text-gray-900">{stats.repeatCustomerRate}%</span>{' '}
+                        repeat customers
+                    </>
+                ) : null}
                 {' · '}
                 <span className="font-semibold text-gray-900">
                     {stats ? formatCurrency(stats.completedRevenue) : loading ? '…' : formatCurrency(0)}
                 </span>{' '}
-                completed revenue
+                earnings
                 {stats?.firstBookingAt || stats?.lastBookingAt ? (
                     <>
                         {' · '}
@@ -899,10 +897,16 @@ export function ProviderServiceHistory({
                             <thead className="border-b border-gray-200 bg-gray-50">
                                 <tr>
                                     <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Customer</th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Completed</th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Bookings</th>
-                                    <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wide text-gray-500">Spent</th>
-                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">First → last</th>
+                                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Hired</th>
+                                    {repeatCustomers.some((c) => c.completedCount != null) ? (
+                                        <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Completed</th>
+                                    ) : null}
+                                    {repeatCustomers.some((c) => c.totalSpent != null) ? (
+                                        <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wide text-gray-500">Spent</th>
+                                    ) : null}
+                                    {repeatCustomers.some((c) => c.firstBookingAt || c.lastBookingAt) ? (
+                                        <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">First → last</th>
+                                    ) : null}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -916,16 +920,28 @@ export function ProviderServiceHistory({
                                                 {customer.customerName || 'Customer'}
                                             </Link>
                                         </td>
-                                        <td className="px-4 py-3 text-sm tabular-nums text-gray-700">{customer.completedCount}</td>
-                                        <td className="px-4 py-3 text-sm tabular-nums text-gray-700">{customer.bookingCount}</td>
-                                        <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums text-gray-900">
-                                            {formatCurrency(customer.totalSpent)}
-                                        </td>
-                                        <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">
-                                            {formatAdminDateTimeUtc(customer.firstBookingAt)}
-                                            {' → '}
-                                            {formatAdminDateTimeUtc(customer.lastBookingAt)}
-                                        </td>
+                                        <td className="px-4 py-3 text-sm tabular-nums text-gray-700">{customer.hireCount}</td>
+                                        {customer.completedCount != null ? (
+                                            <td className="px-4 py-3 text-sm tabular-nums text-gray-700">
+                                                {customer.completedCount}
+                                            </td>
+                                        ) : null}
+                                        {customer.totalSpent != null ? (
+                                            <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums text-gray-900">
+                                                {formatCurrency(customer.totalSpent)}
+                                            </td>
+                                        ) : null}
+                                        {customer.firstBookingAt || customer.lastBookingAt ? (
+                                            <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">
+                                                {customer.firstBookingAt
+                                                    ? formatAdminDateTimeUtc(customer.firstBookingAt)
+                                                    : '—'}
+                                                {' → '}
+                                                {customer.lastBookingAt
+                                                    ? formatAdminDateTimeUtc(customer.lastBookingAt)
+                                                    : '—'}
+                                            </td>
+                                        ) : null}
                                     </tr>
                                 ))}
                             </tbody>

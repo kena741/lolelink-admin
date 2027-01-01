@@ -16,6 +16,45 @@ function row(
     return { id, customerId, status, createdAt, amount };
 }
 
+describe('staging service history normalizers', () => {
+    it('maps staging stats keys', async () => {
+        const { normalizeServiceHistoryStats } = await import('@/lib/provider-service-history');
+        expect(
+            normalizeServiceHistoryStats({
+                totalBookings: 12,
+                completedBookings: 9,
+                totalEarnings: 5400.5,
+                repeatCustomerRate: 25,
+            })
+        ).toMatchObject({
+            bookingCount: 12,
+            completedCount: 9,
+            completedRevenue: 5400.5,
+            repeatCustomerRate: 25,
+        });
+    });
+
+    it('maps staging repeat customers (hireCount)', async () => {
+        const { normalizeRepeatCustomers } = await import('@/lib/provider-service-history');
+        expect(
+            normalizeRepeatCustomers([
+                { customerId: 'c1', customerName: 'Aster', hireCount: 3 },
+            ])
+        ).toEqual([
+            {
+                customerId: 'c1',
+                customerName: 'Aster',
+                hireCount: 3,
+                completedCount: undefined,
+                bookingCount: undefined,
+                totalSpent: undefined,
+                firstBookingAt: undefined,
+                lastBookingAt: undefined,
+            },
+        ]);
+    });
+});
+
 describe('provider-service-history', () => {
     it('tags past-hire descriptions', () => {
         expect(isPastHireDescription(buildPastHireDescription('Offline'))).toBe(true);
