@@ -83,6 +83,7 @@ export function BookingSettlementPanel({
     const [platformCollected, setPlatformCollected] = useState(
         moneyInputValue(collected > 0 ? collected : obligation > 0 ? obligation / 2 : 0)
     );
+    const [commissionMode, setCommissionMode] = useState<'percent' | 'fixed'>(suggested.mode);
     const [commissionPercent, setCommissionPercent] = useState(String(suggested.percent));
     const [commissionAmount, setCommissionAmount] = useState(moneyInputValue(suggested.fee));
     const [completeJob, setCompleteJob] = useState(!isCompleted);
@@ -107,6 +108,7 @@ export function BookingSettlementPanel({
                 nextCollected > 0 ? nextCollected : nextObligation > 0 ? nextObligation / 2 : 0
             )
         );
+        setCommissionMode(nextSuggested.mode);
         setCommissionPercent(String(nextSuggested.percent));
         setCommissionAmount(moneyInputValue(nextSuggested.fee));
         setCompleteJob(String(booking.status ?? '').toLowerCase() !== 'completed');
@@ -125,20 +127,33 @@ export function BookingSettlementPanel({
         booking.serviceDetails,
     ]);
 
+    const platformIsBlank = platformCollected.trim() === '';
     const preview = useMemo(() => {
-        if (recurring) {
+        const job = Number(jobTotal);
+        // ponytail: blank platform means fully off-platform (0 collected, 0 fee)
+        const platform = platformIsBlank ? 0 : Number(platformCollected);
+        if (commissionMode === 'fixed') {
+            const amount = commissionAmount.trim() === '' ? 0 : Number(commissionAmount);
             return computeHybridSettlement({
-                jobTotal: Number(jobTotal),
-                platformCollected: Number(platformCollected),
-                commissionAmount: Number(commissionAmount),
+                jobTotal: job,
+                platformCollected: platform,
+                commissionAmount: platformIsBlank ? 0 : amount,
             });
         }
+        const percent = commissionPercent.trim() === '' ? 0 : Number(commissionPercent);
         return computeHybridSettlement({
-            jobTotal: Number(jobTotal),
-            platformCollected: Number(platformCollected),
-            commissionPercent: Number(commissionPercent),
+            jobTotal: job,
+            platformCollected: platform,
+            commissionPercent: platformIsBlank ? 0 : percent,
         });
-    }, [jobTotal, platformCollected, commissionPercent, commissionAmount, recurring]);
+    }, [
+        jobTotal,
+        platformCollected,
+        platformIsBlank,
+        commissionMode,
+        commissionPercent,
+        commissionAmount,
+    ]);
 
     const canSubmit = Boolean(preview) && !disabled && !busy;
 
@@ -162,6 +177,7 @@ export function BookingSettlementPanel({
                         {recurring
                             ? ' Recurring fee: ETB 1,000 under 20k / ETB 2,000 at or above.'
                             : ' One-time fee defaults to 10%.'}
+                        {' '}Commission can be a percent or a fixed ETB amount.
                     </p>
                 </div>
                 {remaining > 0 ? (
@@ -191,39 +207,93 @@ export function BookingSettlementPanel({
                         min={0}
                         step={0.01}
                         value={platformCollected}
+                        placeholder="0"
                         disabled={disabled || busy}
                         onChange={(event) => setPlatformCollected(event.target.value)}
                         className={fieldInputClassName}
                     />
                 </label>
-                {recurring ? (
-                    <label className="block text-[12px] font-medium text-text-secondary">
-                        Commission (ETB)
+                <div className="flex flex-col">
+                    <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-text-secondary">
+                        <span>Commission</span>
+                        <div
+                            className="inline-flex rounded-md border border-border bg-card p-0.5"
+                            role="group"
+                            aria-label="Commission input mode"
+                        >
+                            {(['percent', 'fixed'] as const).map((mode) => {
+                                const active = commissionMode === mode;
+                                return (
+                                    <button
+                                        key={mode}
+                                        type="button"
+                                        disabled={disabled || busy}
+                                        aria-pressed={active}
+                                        onClick={() => {
+                                            if (active) return;
+                                            if (mode === 'fixed') {
+                                                const fee = preview?.commissionFee ?? 0;
+                                                const base = Number(jobTotal);
+                                                setCommissionAmount(
+                                                    fee > 0
+                                                        ? moneyInputValue(fee)
+                                                        : String(
+                                                              suggested.mode === 'fixed'
+                                                                  ? suggested.fee
+                                                                  : Number.isFinite(base) && base > 0
+                                                                    ? Math.round(base * 0.1 * 100) / 100
+                                                                    : 0
+                                                          )
+                                                );
+                                            } else {
+                                                const base = Number(jobTotal);
+                                                const fee = Number(commissionAmount);
+                                                setCommissionPercent(
+                                                    Number.isFinite(base) && base > 0 && Number.isFinite(fee)
+                                                        ? String(Math.round((fee / base) * 100 * 100) / 100)
+                                                        : String(suggested.percent)
+                                                );
+                                            }
+                                            setCommissionMode(mode);
+                                        }}
+                                        className={cn(
+                                            'h-6 rounded px-2 text-[11px] font-semibold transition-colors',
+                                            active
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'text-text-secondary hover:text-text-primary'
+                                        )}
+                                    >
+                                        {mode === 'fixed' ? 'ETB' : '%'}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                    {commissionMode === 'fixed' ? (
                         <input
                             type="number"
                             min={0}
                             step={0.01}
+                            aria-label="Commission (ETB)"
                             value={commissionAmount}
                             disabled={disabled || busy}
                             onChange={(event) => setCommissionAmount(event.target.value)}
                             className={fieldInputClassName}
                         />
-                    </label>
-                ) : (
-                    <label className="block text-[12px] font-medium text-text-secondary">
-                        Commission (%)
+                    ) : (
                         <input
                             type="number"
                             min={0}
                             max={100}
                             step={0.01}
+                            aria-label="Commission (%)"
                             value={commissionPercent}
                             disabled={disabled || busy}
                             onChange={(event) => setCommissionPercent(event.target.value)}
                             className={fieldInputClassName}
                         />
-                    </label>
-                )}
+                    )}
+                </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-3 sm:grid-cols-3">
@@ -261,7 +331,8 @@ export function BookingSettlementPanel({
                 </p>
             ) : (
                 <p role="alert" className="-mt-2 text-[12px] font-medium text-rose-700">
-                    Enter a valid job total and platform amount (platform ≤ total).
+                    Enter a valid job total and platform amount (platform ≤ total, commission ≤
+                    platform).
                 </p>
             )}
 
@@ -298,7 +369,10 @@ export function BookingSettlementPanel({
                             platformCollected: preview.platformCollected,
                             cashToProvider: preview.cashToProvider,
                             commissionPercent: preview.commissionPercent,
-                            commissionAmount: recurring ? preview.commissionFee : undefined,
+                            commissionAmount:
+                                commissionMode === 'fixed' && !platformIsBlank
+                                    ? preview.commissionFee
+                                    : undefined,
                             completeJob: isCompleted ? false : completeJob,
                             replaceExistingPayout,
                         });

@@ -33,6 +33,38 @@ describe('computeHybridSettlement', () => {
             })
         ).toBeNull();
     });
+
+    it('accepts a fixed commission amount in ETB', () => {
+        const settlement = computeHybridSettlement({
+            jobTotal: 13800,
+            platformCollected: 5000,
+            commissionAmount: 2000,
+        });
+        expect(settlement).toEqual({
+            jobTotal: 13800,
+            platformCollected: 5000,
+            cashToProvider: 8800,
+            commissionFee: 2000,
+            walletCredit: 3000,
+            commissionPercent: 14.49,
+        });
+    });
+
+    it('accepts zero or empty platform with zero commission (fully off-platform)', () => {
+        const settlement = computeHybridSettlement({
+            jobTotal: 13800,
+            platformCollected: 0,
+            commissionAmount: 0,
+        });
+        expect(settlement).toEqual({
+            jobTotal: 13800,
+            platformCollected: 0,
+            cashToProvider: 13800,
+            commissionFee: 0,
+            walletCredit: 0,
+            commissionPercent: 0,
+        });
+    });
 });
 
 describe('completed underpaid one-time', () => {

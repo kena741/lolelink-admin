@@ -544,11 +544,16 @@ export const archiveProvider = createAsyncThunk<
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "archive" }),
         });
-        const result = (await res.json()) as { archived_at?: string; error?: string };
-        if (!res.ok || !result.archived_at) {
+        const result = (await res.json()) as {
+            archived_at?: string | null;
+            archivedAt?: string | null;
+            error?: string;
+        };
+        const archivedAt = result.archivedAt ?? result.archived_at;
+        if (!res.ok || !archivedAt) {
             return rejectWithValue(result.error || "Failed to archive provider");
         }
-        return { providerId, archived_at: result.archived_at };
+        return { providerId, archived_at: archivedAt };
     } catch {
         return rejectWithValue("Network error while archiving provider");
     }

@@ -89,13 +89,6 @@ export function CycleRemindersBoard({
                 message?: string;
             } | null;
             if (!res.ok) {
-                // Backend matches /bookings/cycle-reminders against /bookings/{booking_id} (422 UUID error)
-                // until the static route is registered before the dynamic one.
-                if (res.status === 422 || res.status === 404 || res.status === 405) {
-                    throw new Error(
-                        'Reminders are not available yet: the backend must register GET /admin/bookings/cycle-reminders before /admin/bookings/{booking_id}.'
-                    );
-                }
                 throw new Error(payload?.error || payload?.message || 'Failed to load reminders');
             }
             setRows(payload?.data ?? []);
@@ -150,12 +143,6 @@ export function CycleRemindersBoard({
                         <h3 className="text-[20px] font-bold leading-[1.2] text-primary">
                             Reminders
                         </h3>
-                        <span
-                            title="Backend routes /api/v1/admin/bookings/cycle-reminders and /{id}/cycle-reminders/send are not implemented yet — loading and sending will fail."
-                            className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
-                        >
-                            API pending
-                        </span>
                     </div>
                     <p className="text-[14px] text-secondary">
                         Payment dues (50%/100% schedule) and cycle-end milestones. Manual send only.

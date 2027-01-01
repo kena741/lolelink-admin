@@ -16,7 +16,9 @@ interface BankDetails {
     branchCity?: string | null;
     branchCountry?: string | null;
     method_code?: string | null;
+    methodCode?: string | null;
     is_default?: boolean | null;
+    isDefault?: boolean | null;
 }
 
 interface ChapaBankOption {
@@ -75,7 +77,7 @@ const EMPTY_FORM: FormState = {
     method_code: '',
 };
 
-function toForm(details: BankDetails | null): FormState {
+export function toForm(details: BankDetails | null): FormState {
     if (!details) return { ...EMPTY_FORM };
     return {
         id: details.id || '',
@@ -85,7 +87,8 @@ function toForm(details: BankDetails | null): FormState {
         swiftCode: details.swiftCode || '',
         branchCity: details.branchCity || '',
         branchCountry: details.branchCountry || '',
-        method_code: details.method_code || '',
+        // Backend serializes method_code as methodCode; keep method_code for old payloads.
+        method_code: details.methodCode ?? details.method_code ?? '',
     };
 }
 

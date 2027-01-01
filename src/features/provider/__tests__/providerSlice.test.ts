@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
-import providerReducer, { fetchProviderById, fetchProviders } from '@/features/provider/providerSlice';
+import providerReducer, {
+    archiveProvider,
+    fetchProviderById,
+    fetchProviders,
+} from '@/features/provider/providerSlice';
+import { toForm } from '@/app/admin/providers/[id]/ProviderBankInfo';
 
 describe('provider detail loading', () => {
     afterEach(() => {
@@ -87,5 +92,45 @@ describe('provider detail loading', () => {
         expect(state.selected).toMatchObject({ id: providerId, firstName: 'Aster' });
         expect(state.selectedError).toBeNull();
         expect(state.selectedLoading).toBe(false);
+    });
+
+    it('accepts the backend archivedAt field when archiving a provider', async () => {
+        const providerId = 'provider-1';
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() =>
+                Promise.resolve(
+                    Response.json(
+                        { ok: true, archivedAt: '2026-12-30T10:00:00Z' },
+                        { status: 200 }
+                    )
+                )
+            )
+        );
+
+        const store = configureStore({ reducer: { provider: providerReducer } });
+        const result = await store.dispatch(archiveProvider(providerId));
+
+        expect(archiveProvider.fulfilled.match(result)).toBe(true);
+        expect(result.payload).toEqual({
+            providerId,
+            archived_at: '2026-12-30T10:00:00Z',
+        });
+    });
+
+    it('reads backend methodCode as method_code for bank details', () => {
+        const form = toForm({
+            id: 'bank-1',
+            holderName: 'Aster Bekele',
+            accountNumber: '1000123456789',
+            bankName: 'Zemen Bank',
+            swiftCode: 'ZEMEETAA',
+            branchCity: 'Addis Ababa',
+            branchCountry: 'Ethiopia',
+            methodCode: '687',
+            isDefault: true,
+        });
+
+        expect(form.method_code).toBe('687');
     });
 });
