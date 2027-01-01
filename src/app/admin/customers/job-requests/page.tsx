@@ -21,6 +21,10 @@ import { useAdminPermissions } from '@/hooks/use-admin-permissions';
 import { useAppDispatch } from '@/store/hooks';
 import { fetchAllCustomers } from '@/features/customer/customerSlice';
 import { markAdminListFetched } from '@/lib/admin-list-cache';
+import {
+    jobRequestColumnVisibility,
+    normalizeJobRequestDisplay,
+} from '@/lib/job-request-display';
 
 interface JobRequestBid {
     price?: string | null;
@@ -37,6 +41,9 @@ interface JobRequestRow {
     createdAt?: string | null;
     accepted?: boolean | null;
     is_paid?: boolean | null;
+    isPaid?: boolean | null;
+    serviceName?: string | null;
+    bidCount?: number | null;
     bidList?: JobRequestBid[] | null;
     price?: string | null;
     customerId?: string | null;
@@ -89,7 +96,12 @@ const JobRequestsPage = () => {
             const payload = (await response.json()) as { data?: JobRequestRow[]; error?: string };
             if (!response.ok)
                 throw new Error(payload.error || 'Failed to load job requests');
-            setItems(payload.data ?? []);
+            setItems(
+                (payload.data ?? []).map((row) => ({
+                    ...row,
+                    ...normalizeJobRequestDisplay(row as unknown as Record<string, unknown>),
+                }))
+            );
         } catch (error: unknown) {
             const message = error instanceof Error ? error.message : 'Failed to load job requests';
             setItems([]);
@@ -221,7 +233,7 @@ const JobRequestsPage = () => {
             if (statusFilter !== 'all' && effectiveStatus !== statusFilter)
                 return false;
             if (!normalized) return true;
-            const serviceName = item.serviceModelList?.[0]?.serviceName || '';
+            const serviceName = item.serviceName || '';
             const customerName = (item.customerDisplayName || '').toLowerCase();
             const customerPhone = (item.customerDisplayPhone || '').toLowerCase();
             return (item.title || '').toLowerCase().includes(normalized)
@@ -241,6 +253,7 @@ const JobRequestsPage = () => {
     const safePage = Math.min(currentPage, totalPages);
     const startIdx = (safePage - 1) * pageSize;
     const paginated = filteredItems.slice(startIdx, startIdx + pageSize);
+    const columns = jobRequestColumnVisibility(items);
     useEffect(() => {
         if (currentPage > totalPages) setCurrentPage(totalPages);
     }, [currentPage, totalPages]);
@@ -352,9 +365,9 @@ const JobRequestsPage = () => {
                                         <TableRow>
                                             <TableHead>Title</TableHead>
                                             <TableHead>Customer</TableHead>
-                                            <TableHead>Service</TableHead>
+                                            {columns.service ? <TableHead>Service</TableHead> : null}
                                             <TableHead>Price</TableHead>
-                                            <TableHead>Bids</TableHead>
+                                            {columns.bids ? <TableHead>Bids</TableHead> : null}
                                             <TableHead>Payment</TableHead>
                                             <TableHead>Status</TableHead>
                                             <TableHead>Created</TableHead>
@@ -365,7 +378,6 @@ const JobRequestsPage = () => {
                                     </TableHeader>
                                     <TableBody>
                                         {paginated.map((item) => {
-                                            const bidsCount = Array.isArray(item.bidList) ? item.bidList.length : 0;
                                             const displayStatus = item.accepted ? 'accepted' : (item.status || 'pending');
                                             const busy = updatingId === item.id || actionBusy;
                                             return (
@@ -382,12 +394,16 @@ const JobRequestsPage = () => {
                                                             {item.customerDisplayPhone?.trim() || '—'}
                                                         </div>
                                                     </TableCell>
-                                                    <TableCell>{item.serviceModelList?.[0]?.serviceName || '—'}</TableCell>
+                                                    {columns.service ? (
+                                                        <TableCell>{item.serviceName || '—'}</TableCell>
+                                                    ) : null}
                                                     <TableCell>{formatBookingAmount(item.price)}</TableCell>
-                                                    <TableCell>{bidsCount}</TableCell>
+                                                    {columns.bids ? (
+                                                        <TableCell>{item.bidCount ?? 0}</TableCell>
+                                                    ) : null}
                                                     <TableCell>
-                                                        <span className={`inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold ${item.is_paid === true ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                                                            {item.is_paid === true ? 'Paid' : 'Unpaid'}
+                                                        <span className={`inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold ${item.isPaid === true ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                            {item.isPaid === true ? 'Paid' : 'Unpaid'}
                                                         </span>
                                                     </TableCell>
                                                     <TableCell>

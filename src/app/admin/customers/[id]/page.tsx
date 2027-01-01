@@ -60,6 +60,10 @@ import {
     sendAdminCustomerNotify,
     type AdminNotifyDraft,
 } from '@/lib/admin-notify';
+import {
+    jobRequestColumnVisibility,
+    normalizeJobRequestDisplay,
+} from '@/lib/job-request-display';
 
 interface CustomerNotifyStatus {
     fcmRegistered: boolean;
@@ -78,8 +82,8 @@ interface CustomerJobRequestRow {
     accepted: boolean;
     isPaid: boolean;
     price: string;
-    serviceName: string;
-    bidCount: number;
+    serviceName: string | null;
+    bidCount: number | null;
 }
 
 type CustomerTab = 'history' | 'reminders' | 'wallet' | 'job_requests' | 'documents' | 'profile' | 'notifications';
@@ -190,7 +194,12 @@ export default function CustomerDetailPage() {
             const response = await adminFetch(`/api/admin/customers/${customerId}/job-requests`);
             const payload = (await response.json()) as { data?: CustomerJobRequestRow[]; error?: string };
             if (!response.ok) throw new Error(payload.error || 'Failed to load job requests');
-            setJobRequests(payload.data ?? []);
+            setJobRequests(
+                (payload.data ?? []).map((row) => ({
+                    ...row,
+                    ...normalizeJobRequestDisplay(row as unknown as Record<string, unknown>),
+                }))
+            );
         } catch {
             setJobRequests([]);
         } finally {
@@ -213,6 +222,7 @@ export default function CustomerDetailPage() {
     const address = formatCustomerAddress(customer);
     const archived = customerIsArchived(customer);
     const walletBalance = Number(customer?.wallet_amount ?? 0);
+    const jobRequestCols = jobRequestColumnVisibility(jobRequests);
     const customerHasPushToken = notifyStatus?.fcmRegistered ?? false;
     const notifyNeedsPush = notifyDraft.channel === 'push' || notifyDraft.channel === 'both';
     const notifyNeedsSms = notifyDraft.channel === 'sms' || notifyDraft.channel === 'both';
@@ -685,9 +695,13 @@ export default function CustomerDetailPage() {
                                                     <tr>
                                                         <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Date</th>
                                                         <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Title</th>
-                                                        <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Service</th>
+                                                        {jobRequestCols.service ? (
+                                                            <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Service</th>
+                                                        ) : null}
                                                         <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Status</th>
-                                                        <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Bids</th>
+                                                        {jobRequestCols.bids ? (
+                                                            <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Bids</th>
+                                                        ) : null}
                                                         <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500">Price</th>
                                                         {canWriteCustomers ? (
                                                             <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wide text-gray-500">Actions</th>
@@ -703,13 +717,17 @@ export default function CustomerDetailPage() {
                                                             <td className="px-4 py-3 text-sm font-medium text-gray-900">
                                                                 {request.title || request.description || '—'}
                                                             </td>
-                                                            <td className="px-4 py-3 text-sm text-gray-700">{request.serviceName || '—'}</td>
+                                                            {jobRequestCols.service ? (
+                                                                <td className="px-4 py-3 text-sm text-gray-700">{request.serviceName || '—'}</td>
+                                                            ) : null}
                                                             <td className="px-4 py-3">
                                                                 <AdminStatusBadge tone={request.accepted ? 'success' : 'neutral'}>
                                                                     {request.status || (request.accepted ? 'accepted' : 'pending')}
                                                                 </AdminStatusBadge>
                                                             </td>
-                                                            <td className="px-4 py-3 text-sm text-gray-700">{request.bidCount}</td>
+                                                            {jobRequestCols.bids ? (
+                                                                <td className="px-4 py-3 text-sm text-gray-700">{request.bidCount}</td>
+                                                            ) : null}
                                                             <td className="px-4 py-3 text-sm font-semibold text-gray-900">
                                                                 {request.price ? formatBookingAmount(request.price) : '—'}
                                                             </td>

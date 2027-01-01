@@ -7,6 +7,7 @@ import { formatAdminDateTimeUtc } from '@/lib/admin-datetime';
 import type { AdminNotifyChannel, AdminNotifyDraft } from '@/lib/admin-notify';
 import { createAdminNotifyDraft } from '@/lib/admin-notify';
 import { Button } from '@/components/ui/button';
+import { isCycleRemindersUnavailableStatus } from '@/lib/cycle-reminders';
 
 interface ReminderRow {
     bookingId: string;
@@ -72,10 +73,12 @@ export function CycleRemindersBoard({
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [sendingId, setSendingId] = useState<string | null>(null);
+    const [unavailable, setUnavailable] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
         setError(null);
+        setUnavailable(false);
         try {
             const params = new URLSearchParams();
             if (providerId) params.set('providerId', providerId);
@@ -89,6 +92,11 @@ export function CycleRemindersBoard({
                 message?: string;
             } | null;
             if (!res.ok) {
+                if (isCycleRemindersUnavailableStatus(res.status)) {
+                    setUnavailable(true);
+                    setRows([]);
+                    return;
+                }
                 throw new Error(payload?.error || payload?.message || 'Failed to load reminders');
             }
             setRows(payload?.data ?? []);
@@ -126,7 +134,13 @@ export function CycleRemindersBoard({
                 error?: string;
                 message?: string;
             } | null;
-            if (!res.ok) throw new Error(payload?.error || payload?.message || 'Send failed');
+            if (!res.ok) {
+                if (isCycleRemindersUnavailableStatus(res.status)) {
+                    setUnavailable(true);
+                    return;
+                }
+                throw new Error(payload?.error || payload?.message || 'Send failed');
+            }
             await load();
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : 'Send failed');
@@ -168,7 +182,11 @@ export function CycleRemindersBoard({
 
             {error ? <p className="text-[14px] text-accent-error">{error}</p> : null}
 
-            {loading && rows.length === 0 ? (
+            {unavailable ? (
+                <p className="text-[14px] text-secondary">
+                    Cycle reminders are not available on this API yet.
+                </p>
+            ) : loading && rows.length === 0 ? (
                 <p className="text-[14px] text-secondary">Loading…</p>
             ) : rows.length === 0 ? (
                 <p className="text-[14px] text-secondary">

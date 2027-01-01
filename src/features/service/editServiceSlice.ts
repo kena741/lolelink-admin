@@ -30,14 +30,36 @@ export function mapServiceRowToEditServiceModel(
     row: Record<string, unknown>,
     fallbackProviderId?: string
 ): ServiceModel {
-    const categoryModel = readRecord(row.categoryModel);
-    const subCategoryModel = readRecord(row.subCategoryModel);
+    const joinedCategory = readRecord(row.categoryModel);
+    const joinedSubCategory = readRecord(row.subCategoryModel);
     const categoryId =
         (typeof row.categoryId === 'string' ? row.categoryId : '') ||
-        (typeof categoryModel?.id === 'string' ? categoryModel.id : '');
+        (typeof row.category_id === 'string' ? row.category_id : '') ||
+        (typeof joinedCategory?.id === 'string' ? joinedCategory.id : '');
     const subCategoryId =
         (typeof row.subCategoryId === 'string' ? row.subCategoryId : '') ||
-        (typeof subCategoryModel?.id === 'string' ? subCategoryModel.id : '');
+        (typeof row.sub_category_id === 'string' ? row.sub_category_id : '') ||
+        (typeof joinedSubCategory?.id === 'string' ? joinedSubCategory.id : '');
+    const categoryName =
+        (typeof row.categoryName === 'string' ? row.categoryName : '') ||
+        (typeof row.category_name === 'string' ? row.category_name : '') ||
+        (typeof joinedCategory?.categoryName === 'string' ? joinedCategory.categoryName : '');
+    const subCategoryName =
+        (typeof row.subCategoryName === 'string' ? row.subCategoryName : '') ||
+        (typeof row.sub_category_name === 'string' ? row.sub_category_name : '') ||
+        (typeof joinedSubCategory?.subCategoryName === 'string'
+            ? joinedSubCategory.subCategoryName
+            : '');
+    const categoryModel =
+        joinedCategory ??
+        (categoryId || categoryName
+            ? { id: categoryId || undefined, categoryName: categoryName || undefined }
+            : null);
+    const subCategoryModel =
+        joinedSubCategory ??
+        (subCategoryId || subCategoryName
+            ? { id: subCategoryId || undefined, subCategoryName: subCategoryName || undefined }
+            : null);
 
     const imgs = normalizeServiceImageUrls(
         row.images ?? row.serviceImage ?? row.serviceImages ?? row.image
@@ -99,8 +121,8 @@ export function mapServiceRowToEditServiceModel(
         approved: Boolean(row.approved),
         categoryId: categoryId || undefined,
         subCategoryId: subCategoryId || undefined,
-        categoryModel: categoryModel as CategoryModel | undefined,
-        subCategoryModel: subCategoryModel as SubCategoryModel | undefined,
+        categoryModel: (categoryModel ?? undefined) as CategoryModel | undefined,
+        subCategoryModel: (subCategoryModel ?? undefined) as SubCategoryModel | undefined,
         location: (() => {
             const loc = readRecord(row.location);
             const lat = loc?.latitude ?? loc?.lat;

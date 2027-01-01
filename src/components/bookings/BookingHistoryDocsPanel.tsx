@@ -94,21 +94,13 @@ export function BookingHistoryDocsPanel({
                     {error}
                 </p>
             ) : null}
-            {DOC_GROUPS.map((group, groupIndex) => {
+            {DOC_GROUPS.map((group) => {
                 const missing = group.types.filter((type) => !byType.get(type)?.url).length;
                 return (
                     <section key={group.title} className="rounded-xl border border-border bg-card">
                         <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
                             <div className="flex items-center gap-2">
                                 <h3 className="text-[13px] font-semibold text-text-primary">{group.title}</h3>
-                                {groupIndex === 0 ? (
-                                    <span
-                                        title="Backend route /api/v1/admin/bookings/{id}/documents is not implemented yet — uploads and deletes will fail."
-                                        className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
-                                    >
-                                        API pending
-                                    </span>
-                                ) : null}
                             </div>
                             {missing > 0 ? (
                                 <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">

@@ -117,6 +117,10 @@ export interface Service {
     billing_interval_count?: number | null;
     duration?: string;
     isArchived?: boolean;
+    categoryId?: string;
+    subCategoryId?: string;
+    categoryName?: string;
+    subCategoryName?: string;
 }
 
 const initialState: ProviderState = {
@@ -308,9 +312,13 @@ type ServiceRow = {
     billing_interval_count?: number | null;
     duration?: string;
     isArchived?: boolean;
+    categoryId?: string;
+    subCategoryId?: string;
+    categoryName?: string;
+    subCategoryName?: string;
 };
 
-const normalizeService = (rows: ServiceRow[] | null | undefined): Service[] =>
+export const normalizeService = (rows: ServiceRow[] | null | undefined): Service[] =>
     (rows ?? []).map((r) => {
         const imagesArr = normalizeServiceImageUrls(
             r.images ??
@@ -350,6 +358,10 @@ const normalizeService = (rows: ServiceRow[] | null | undefined): Service[] =>
             billing_interval_count: r.billing_interval_count,
             duration: r.duration,
             isArchived: r.isArchived === true,
+            categoryId: r.categoryId,
+            subCategoryId: r.subCategoryId,
+            categoryName: r.categoryName,
+            subCategoryName: r.subCategoryName,
         };
     });
 

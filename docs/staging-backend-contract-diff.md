@@ -19,14 +19,18 @@ OpenAPI.
 - Existing local modifications in the staging worktree were not
   overwritten.
 
-## Re-check, 29 Dec 2026
+## Re-check, 1 Jan 2027
 
-Both gaps in section 1 still exist on live staging:
-
-- `GET/POST/DELETE /api/v1/admin/bookings/{booking_id}/documents` return 404.
-- No `cycle-reminders` path is in the live spec.
-
-No other finding in this document changed.
+- `GET/POST/DELETE /api/v1/admin/bookings/{booking_id}/documents` now exist on
+  live staging. The stale "API pending" badge is removed from
+  `BookingHistoryDocsPanel.tsx`.
+- No `cycle-reminders` path is in the live spec yet. `CycleRemindersBoard.tsx`
+  now shows a short "not available yet" note instead of a raw API error.
+- Job-request lists no longer render Service or Bids columns when the API
+  returns no data, and Payment reads the staging `isPaid` field.
+- Edit service keeps the staging `categoryId`, `subCategoryId`,
+  `categoryName` and `subCategoryName` fields, so the Category and Subcategory
+  selects show the current values.
 
 ## Summary
 

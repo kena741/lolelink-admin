@@ -34,3 +34,8 @@ export function reminderLabel(offset: number): string {
     if (offset === 0) return 'Final day';
     return `${offset} days before`;
 }
+
+/** True when the deployed API does not expose the cycle-reminder routes yet. */
+export function isCycleRemindersUnavailableStatus(status: number): boolean {
+    return status === 404 || status === 405 || status === 422;
+}
